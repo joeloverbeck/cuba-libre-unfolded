@@ -811,7 +811,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if transport {
             head_and_pick(choice, "Transport")
         } else if air_strike {
-            (choice.label.clone(), "Air Strike".into())
+            head_and_pick(choice, "Air Strike")
         } else if reprisal {
             (choice.label.clone(), "Reprisal".into())
         } else if muscle {
@@ -844,8 +844,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if assault {
             // The plan's own label: the targeted factions and, when competing
             // exhaust-one-faction-first spillover plans exist, their counts, or
-            // "Removes nothing".
-            (choice.label.clone(), "Assault".into())
+            // "Removes nothing". When Cash distinguishes sibling holder picks,
+            // `head_and_pick` puts the Cash pick beside the head.
+            head_and_pick(choice, "Assault")
         } else if construct {
             (choice.label.clone(), "Construct".into())
         } else if manifesto.is_some() {
@@ -919,7 +920,16 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         choice.label.clone()
                     }
                 } else if air_strike {
-                    choice.label.clone()
+                    // The row's head already names any Cash pick beside it.
+                    if let Some(pick) = &choice.pick {
+                        choice
+                            .label
+                            .strip_suffix(&format!(" · {pick}"))
+                            .unwrap_or(&choice.label)
+                            .to_owned()
+                    } else {
+                        choice.label.clone()
+                    }
                 } else if reprisal {
                     if choice
                         .action()
@@ -4970,6 +4980,150 @@ mod tests {
                     .any(|r| r.kind == "selected" && r.head.contains("holding 2 Cash")),
                 "selected Muscle Cash row should keep its pick label: {:?}",
                 card.rows
+            );
+        }
+    }
+
+    /// #804: Assault, Garrison free Assault and Air Strike popovers with bare vs Cash-holding
+    /// Active Guerrillas label rows via `head_and_pick`, fit cleanly inside the 340 px popover,
+    /// and their Cash-owner and Seizure decision panels fit every row, commit label and seat card.
+    #[test]
+    fn assault_garrison_assault_and_air_strike_cash_popovers_and_panels_fit() {
+        let mut start = crate::Start {
+            current_card: 1,
+            draw_deck: vec![5],
+            ..crate::Start::standard(1)
+        };
+        for space in &mut start.spaces {
+            space.pieces.clear();
+            space.cash.clear();
+        }
+        let oriente = start.spaces.iter_mut().find(|s| s.id == "oriente").unwrap();
+        oriente.pieces.extend([
+            crate::Group {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: State::Ordinary,
+                count: 1,
+            },
+            crate::Group {
+                faction: Faction::Government,
+                kind: crate::Kind::Police,
+                state: State::Ordinary,
+                count: 1,
+            },
+            crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: State::Active,
+                count: 2,
+            },
+            crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: State::Underground,
+                count: 1,
+            },
+            crate::Group {
+                faction: Faction::Syndicate,
+                kind: crate::Kind::Guerrilla,
+                state: State::Underground,
+                count: 1,
+            },
+        ]);
+        oriente.cash.extend([
+            crate::CashHolder {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: State::Active,
+                cash: 2,
+            },
+            crate::CashHolder {
+                faction: Faction::Syndicate,
+                kind: crate::Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            },
+        ]);
+
+        let no_duplicate_pick = |label: &str, card: &Card| {
+            for row in &card.rows {
+                if !row.kind.is_empty() {
+                    assert!(
+                        !row.head.contains(&row.kind),
+                        "{label}: row head {:?} repeats kind {:?}",
+                        row.head,
+                        row.kind
+                    );
+                }
+            }
+        };
+
+        // 1. Assault popover with bare vs Cash-holding Directorio Active Guerrilla.
+        let mut assault = start.clone().game().unwrap();
+        choose(&mut assault, "government:assault");
+        let a_view = assault.observe();
+        for action in [
+            "assault:oriente:directorio",
+            "assault:oriente:directorio:holders:directorio:1",
+        ] {
+            let card = content(&a_view, "oriente", Some(action)).unwrap();
+            no_duplicate_pick("assault", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "assault {action}"
+            );
+        }
+
+        // 2. Assault Cash-owner question panel (Directorio, marker 1 of 2, longest destination
+        // labels including "Syndicate Underground (1 Cash)") and Government Seizure panel.
+        choose(
+            &mut assault,
+            "assault:oriente:directorio:holders:directorio:1",
+        );
+        let owner_view = assault.observe();
+        assert_eq!(
+            super::super::choice::check_panel_row_and_commit_fit(&owner_view),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            super::super::choice::over_the_seat_cards(
+                &owner_view,
+                &super::super::Interface::default()
+            ),
+            None
+        );
+        choose(&mut assault, "assault:cash:remove");
+        choose(&mut assault, "assault:cash:remove");
+        let seize_view = assault.observe();
+        assert_eq!(
+            super::super::choice::check_panel_row_and_commit_fit(&seize_view),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            super::super::choice::over_the_seat_cards(
+                &seize_view,
+                &super::super::Interface::default()
+            ),
+            None
+        );
+
+        // 3. Air Strike popover with bare vs Cash-holding Directorio Active Guerrilla.
+        let mut air = start.game().unwrap();
+        choose(&mut air, "government:assault");
+        choose(&mut air, "air-strike");
+        let air_view = air.observe();
+        for action in [
+            "air-strike:strike:oriente:directorio:guerrilla",
+            "air-strike:strike:oriente:directorio:guerrilla:holder:1",
+        ] {
+            let card = content(&air_view, "oriente", Some(action)).unwrap();
+            no_duplicate_pick("air-strike", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "air-strike {action}"
             );
         }
     }

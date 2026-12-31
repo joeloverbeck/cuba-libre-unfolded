@@ -512,39 +512,42 @@ fn only_the_executing_faction_opens_a_transfer_on_any_card() {
 
 /// Assault removes Active enemy Guerrillas (R 3.2.4), and capturing Cash on removal is not played
 /// yet (#805). So an Assault on Havana's Active Directorio Guerrilla is refused, with that reason,
-/// on an unprepared card where Syndicate's Profit gave it Cash and Directorio's Terror turned it
-/// Active. Once Directorio hands the Cash to a Police cube there, the same Assault is open.
+/// on an unprepared card where Syndicate's Profit gave it Cash. Since #804 handles Assault,
+/// Bribe's removal of that Cash holder is still refused until #805, and opens once Directorio
+/// hands the Cash to a Police cube there.
 #[test]
 fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card() {
-    // Anastasia (45) prints Syndicate, Directorio, Government, 26July; Armored Cars (1) prints
-    // Government first.
-    let mut played = dealt(&[45, 1]);
+    // Anastasia (45) and card 46 print Syndicate first; Armored Cars (1) prints Government first.
+    let mut played = dealt(&[45, 1, 46]);
     played.play(&[
-        "syndicate:construct",
+        "syndicate:rally",
         "profit",
         "profit:place:havana:directorio:underground",
         "profit:commit",
-        "construct:havana:place",
-        "end-construct",
+        "paid-rally:havana:place:1",
+        "paid-rally:finish",
         "directorio:terror",
         "terror:havana:holder:1",
         "terror:finish",
         "advance-card",
-        "government:assault",
+        "government:pass",
+        "pass",
+        "advance-card",
+        "syndicate:terror",
+        "bribe",
     ]);
-    let assault = offered(&played, "assault:havana:directorio");
-    assert!(!assault.supported);
+    let bribe = offered(&played, "bribe:remove:havana:directorio-active");
+    assert!(!bribe.supported);
     assert!(
-        assault.explanation.contains("holds Cash, and this build")
-            && assault.explanation.contains("R 4.5.2"),
+        bribe.explanation.contains("holds Cash") && bribe.explanation.contains("R 4.5.2"),
         "{}",
-        assault.explanation
+        bribe.explanation
     );
-    assert_eq!(assault.remedies, ["Directorio transfers its Cash there"]);
+    assert_eq!(bribe.remedies, ["Directorio transfers its Cash there"]);
     played.play(&[
         "cash-transfer:havana:directorio:active:1:to:government:police",
-        "assault:havana:directorio",
-        "end-assault",
+        "bribe:remove:havana:directorio-active",
+        "bribe:commit",
     ]);
     let active = (Faction::Directorio, Kind::Guerrilla, State::Active);
     assert_eq!(count(&played, "havana", active), 0);

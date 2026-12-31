@@ -8,9 +8,75 @@ use super::{
     *,
 };
 
-/// Before the holders that an Activation turns, `<faction>:<k>` each, where Government could turn
-/// others of their faction instead.
+/// Before the holders that an Activation or Assault picks, `<faction>:<k>` each, where
+/// Government could pick others of their faction instead.
 const HOLDERS: &str = ":holders:";
+
+/// One way to choose `allocation` Guerrillas of `state` in a space when R 3.1 leaves at most
+/// one faction partially selected and some of its Guerrillas hold Cash (R 4.5.2).
+pub(super) struct PickedAllocation {
+    /// Optional `:holders:<faction_key>:<k>,...` suffix when multiple holder picks exist and at
+    /// least one holder is chosen.
+    pub suffix: String,
+    /// Human-readable distinguisher when multiple holder picks exist (`"no Cash"`, `"holding 1 Cash"`).
+    pub pick: Option<String>,
+    /// Exact picks across all factions in `allocation`.
+    pub picks: Vec<Pick>,
+}
+
+/// Every distinct holder pick for `allocation` of `state` Guerrillas in `space` (R 3.1, 4.5.2).
+pub(super) fn pick_allocation_ways(
+    space: &Space,
+    state: State,
+    allocation: &[(Faction, u8)],
+) -> Vec<PickedAllocation> {
+    let group = |faction| guerrilla(faction, state);
+    // Government takes all it can of one faction before another's (R 3.1), so it leaves some
+    // of one faction at most.
+    let some = allocation
+        .iter()
+        .copied()
+        .find(|&(faction, count)| count < space.count(group(faction)));
+    let whole: Vec<Pick> = allocation
+        .iter()
+        .map(|&(faction, _)| faction)
+        .filter(|&faction| some.is_none_or(|(split, _)| split != faction))
+        .map(|f| Pick::all(space, group(f)))
+        .collect();
+    let Some((faction, count)) = some else {
+        return vec![PickedAllocation {
+            suffix: String::new(),
+            pick: None,
+            picks: whole,
+        }];
+    };
+    let ways = Pick::ways(space, group(faction), count);
+    let several = ways.len() > 1;
+    ways.into_iter()
+        .map(|pick| {
+            let holders = pick
+                .holders
+                .iter()
+                .map(|k| format!("{}:{k}", faction_key(faction)))
+                .collect::<Vec<_>>()
+                .join(",");
+            let suffix = if several && !holders.is_empty() {
+                format!("{HOLDERS}{holders}")
+            } else {
+                String::new()
+            };
+            let words = several.then(|| match allocation.len() {
+                1 => pick.words(space),
+                _ => format!("{} {}", faction.name(), pick.words(space)),
+            });
+            PickedAllocation {
+                suffix,
+                pick: words,
+                picks: [&whole[..], &[pick]].concat(),
+            }
+        })
+        .collect()
+}
 
 /// One Activation that Government may choose in a space.
 pub(super) struct Activation {
@@ -36,46 +102,17 @@ impl Activation {
 
     /// Every pick of the Guerrillas of one `allocation` that leaves another position.
     fn ways(space: &Space, allocation: Vec<(Faction, u8)>) -> Vec<Self> {
-        let hidden = |faction| guerrilla(faction, State::Underground);
-        // Government takes all it can of one faction before another's (R 3.1), so it leaves some
-        // of one faction at most.
-        let mut some = allocation.iter().copied();
-        let some = some.find(|&(faction, count)| count < space.count(hidden(faction)));
-        let whole = allocation.iter().map(|&(faction, _)| faction);
-        let whole = whole.filter(|&faction| some.is_none_or(|(split, _)| split != faction));
-        let whole: Vec<Pick> = whole.map(|f| Pick::all(space, hidden(f))).collect();
-        let Some((faction, count)) = some else {
-            return vec![Self {
-                spec: format_target_spec(&allocation),
+        let base_spec = format_target_spec(&allocation);
+        pick_allocation_ways(space, State::Underground, &allocation)
+            .into_iter()
+            .map(|way| Self {
+                spec: format!("{base_spec}{}", way.suffix),
                 label: target_plan_label("Activate", &allocation),
-                pick: None,
-                picks: whole,
-                allocation,
-            }];
-        };
-        let ways = Pick::ways(space, hidden(faction), count);
-        let several = ways.len() > 1;
-        let named = |pick: Pick| {
-            let holders = pick.holders.iter();
-            let holders = holders.map(|k| format!("{}:{k}", faction_key(faction)));
-            let holders = holders.collect::<Vec<_>>().join(",");
-            let mut spec = format_target_spec(&allocation);
-            if several && !holders.is_empty() {
-                spec += &format!("{HOLDERS}{holders}");
-            }
-            let words = several.then(|| match allocation.len() {
-                1 => pick.words(space),
-                _ => format!("{} {}", faction.name(), pick.words(space)),
-            });
-            Self {
-                spec,
-                label: target_plan_label("Activate", &allocation),
-                pick: words,
-                picks: [&whole[..], &[pick]].concat(),
+                pick: way.pick,
+                picks: way.picks,
                 allocation: allocation.clone(),
-            }
-        };
-        ways.into_iter().map(named).collect()
+            })
+            .collect()
     }
 }
 

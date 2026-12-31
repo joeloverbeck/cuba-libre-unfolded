@@ -131,6 +131,10 @@ fn operation_briefing(
         | crate::game::reprisal::CANCEL => "REPRISAL",
         crate::game::actions::TRANSFER => "GIVER'S DECISION",
         crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => "VOLUNTARY REMOVAL",
+        _ if view.cash_question.is_some() => match view.cash_question.as_ref().unwrap().phase {
+            crate::CashQuestionPhase::Owner => "CASH DISPOSAL",
+            crate::CashQuestionPhase::Seize => "SEIZURE",
+        },
         _ if view.transfer.is_some() => "GIVER'S DECISION",
         _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
         _ => default_label,

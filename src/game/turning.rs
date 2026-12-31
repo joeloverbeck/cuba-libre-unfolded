@@ -171,6 +171,20 @@ impl Game {
     }
 
     fn operation_status(&self, operation: &OperationInProgress) -> String {
+        if let Some((kind, removal)) = self.open_cash_removal() {
+            let space_name = &self.space_named(&removal.space).name;
+            return match removal.view(kind).phase {
+                CashQuestionPhase::Owner => format!(
+                    "{} chooses where Cash in {space_name} goes before {}",
+                    removal.owner().name(),
+                    kind.name()
+                ),
+                CashQuestionPhase::Seize => format!(
+                    "Government chooses a cube for Seizure in {space_name} during {}",
+                    kind.name()
+                ),
+            };
+        }
         let name = operation.faction().name();
         if operation.launder_pending() {
             return format!(

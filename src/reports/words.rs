@@ -393,7 +393,9 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 ],
             )),
             Item::AirStrike { space, outcome } => {
-                Some(article("Air Strike", vec![outcome.sentence(space)]))
+                let mut lines = vec![outcome.sentence(space)];
+                lines.extend(outcome.cash_report_sentences());
+                Some(article("Air Strike", lines))
             }
             Item::Reprisal {
                 space,
@@ -579,17 +581,22 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 };
                 Some(article(format!("Activation in {space}"), vec![line]))
             }
-            Item::GarrisonAssault { space, removed } => Some(article(
-                format!("Free Assault in {space}"),
-                vec![format!(
+            Item::GarrisonAssault {
+                space,
+                removed,
+                cash,
+            } => {
+                let mut lines = vec![format!(
                     "Removed {} (0 Resources).",
                     crate::game::garrison::faction_guerrilla_list(
                         removed,
                         "Active Guerrilla",
                         "Active Guerrillas",
                     )
-                )],
-            )),
+                )];
+                lines.extend(cash.iter().map(crate::CashDisposition::report_sentence));
+                Some(article(format!("Free Assault in {space}"), lines))
+            }
             Item::SweepMoves {
                 paid,
                 balance,
@@ -631,6 +638,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 balance,
                 removed,
                 closed,
+                cash,
             } => {
                 let mut lines = vec![pays(faction, *paid, *balance)];
                 lines.extend(removed.iter().map(|group| {
@@ -647,6 +655,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         verb(*closed, "Casino closes", "Casinos close")
                     ));
                 }
+                lines.extend(cash.iter().map(crate::CashDisposition::report_sentence));
                 Some(article(format!("Assault in {space}"), lines))
             }
             Item::Construct {
@@ -833,6 +842,7 @@ fn assaults_that_changed_no_piece(faction: Faction, items: &[Item]) -> Option<Ar
                 balance,
                 removed,
                 closed: 0,
+                ..
             } if removed.is_empty() => Some((space, *paid, *balance)),
             _ => None,
         })

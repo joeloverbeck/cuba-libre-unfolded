@@ -125,6 +125,9 @@ pub struct State {
     /// committed shift.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fangio: Option<crate::FangioView>,
+    /// Open Cash-removal question while another faction's action removes piece(s) holding Cash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cash_question: Option<crate::CashQuestionView>,
     pub eligibility: Eligibility,
     pub passed: [bool; 4],
     pub next: Option<Next>,
@@ -319,6 +322,40 @@ impl Decision {
                     .to_owned()
             }
             Stands::Open
+                if let Some(q) = &seen.cash_question =>
+            {
+                let space_name = seen
+                    .spaces
+                    .iter()
+                    .find(|s| s.id == q.space)
+                    .map_or(q.space.as_str(), |s| s.name.as_str());
+                let marker = if q.total > 1 {
+                    format!("Cash marker {} of {}", q.marker, q.total)
+                } else {
+                    "your Cash".to_owned()
+                };
+                match (yours, q.phase) {
+                    (true, crate::CashQuestionPhase::Owner) => format!(
+                        "Before {} removes your piece in {space_name}, choose where {marker} goes or let it go ({}).",
+                        q.action.name(),
+                        q.action.rule()
+                    ),
+                    (true, crate::CashQuestionPhase::Seize) => format!(
+                        "Choose a Government cube in {space_name} to receive seized Cash ({}).",
+                        q.action.rule()
+                    ),
+                    (false, crate::CashQuestionPhase::Owner) => format!(
+                        "{decider} chooses where its Cash in {space_name} goes before {} removes its piece ({}).",
+                        q.action.name(),
+                        q.action.rule()
+                    ),
+                    (false, crate::CashQuestionPhase::Seize) => format!(
+                        "Government chooses a cube in {space_name} to receive seized Cash ({}).",
+                        q.action.rule()
+                    ),
+                }
+            }
+            Stands::Open
                 if yours
                     && seen.executing.is_none()
                     && let Some(next) = &seen.next =>
@@ -415,6 +452,7 @@ impl State {
             the_twelve: seen.the_twelve.clone(),
             fangio_shaded: seen.fangio_shaded.clone(),
             fangio: seen.fangio.clone(),
+            cash_question: seen.cash_question.clone(),
             eligibility: seen.eligibility.clone(),
             passed: seen.passed,
             next: seen.next.clone(),

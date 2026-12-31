@@ -7,10 +7,12 @@
 //! Bases or closes 1 open Casino (R 1.4.5). It accompanies only Garrison, Sweep or
 //! Assault, once per Operation, never a Limited Operation (R 2.3.5, 4.1), and not while
 //! the US Alliance is Embargoed (R 6.3.1).
+use super::cash::{CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick};
 use super::*;
 
 pub(crate) const OPEN: &str = "air-strike";
 pub(crate) const STRIKE_PREFIX: &str = "air-strike:strike:";
+pub(crate) const CASH_PREFIX: &str = "air-strike:";
 pub(crate) const CANCEL: &str = "air-strike:cancel";
 /// The remedy on Train's disabled row while Back can still reach an Operation it accompanies.
 pub(crate) const BACK_REMEDY: &str = "Go back and choose Garrison, Sweep or Assault";
@@ -69,6 +71,8 @@ pub struct AirStrikeOutcome {
     pub space: String,
     pub faction: Faction,
     pub target: AirStrikeTarget,
+    /// Dispositions of any Cash held by the struck Active Guerrilla (R 4.2.2, 4.5.2).
+    pub cash: Vec<CashDisposition>,
 }
 
 impl AirStrikeOutcome {
@@ -95,6 +99,11 @@ impl AirStrikeOutcome {
         ResultItem::new(self.summary(space_name)).drawn(line.say("Air Strike"))
     }
 
+    /// Any Cash transferred or returned to Available by this Air Strike, as drawn result items.
+    pub fn cash_items(&self) -> Vec<ResultItem> {
+        self.cash.iter().map(CashDisposition::done).collect()
+    }
+
     /// The newspaper and report sentence: "Government's Air Strike removed 1 Active
     /// 26July Guerrilla in Oriente."
     pub fn sentence(&self, space_name: &str) -> String {
@@ -111,11 +120,20 @@ impl AirStrikeOutcome {
             }
         }
     }
+
+    /// Cash disposition sentences for Action reports.
+    pub fn cash_report_sentences(&self) -> Vec<String> {
+        self.cash
+            .iter()
+            .map(CashDisposition::report_sentence)
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum AirStrikePhaseView {
     Selecting,
+    ResolvingCash,
     Used,
 }
 
@@ -137,12 +155,22 @@ impl AirStrikeView {
 #[serde(deny_unknown_fields)]
 pub(super) enum AirStrike {
     Selecting,
+    ResolvingCash {
+        faction: Faction,
+        target: AirStrikeTarget,
+        removal: CashRemoval,
+    },
     Used(AirStrikeOutcome),
 }
 
-/// Whether `action` commits an Air Strike (`air-strike:strike:<space>:<faction>:<target>`).
+/// Whether `action` selects an Air Strike target (`air-strike:strike:...`).
 pub(super) fn resolves(action: &str) -> bool {
     action.starts_with(STRIKE_PREFIX)
+}
+
+/// Whether `action` answers a pending Air Strike Cash question (`air-strike:cash:...`).
+pub(super) fn is_cash_action(action: &str) -> bool {
+    cash::is_disposal_action(CASH_PREFIX, action)
 }
 
 fn count(space: &Space, faction: Faction, kind: Kind, state: Option<State>) -> u8 {
@@ -182,37 +210,17 @@ fn target_of(space: &Space, faction: Faction) -> Option<AirStrikeTarget> {
     None
 }
 
-/// Why striking `faction`'s Active Guerrilla in `space` is refused although the rules
-/// allow it: every such Guerrilla holds Cash, and this build does not let its owner
-/// transfer the Cash during another faction's Air Strike (R 4.5.2; local policy, #554).
-fn cash_refusal(space: &Space, faction: Faction, target: AirStrikeTarget) -> Option<String> {
-    if target != AirStrikeTarget::Guerrilla {
-        return None;
-    }
-    let active = (faction, Kind::Guerrilla, State::Active);
-    (space.free(active) == 0).then(|| {
-        format!(
-            "Every Active {} Guerrilla in {} holds Cash; striking one is not supported in this build (R 4.2.2, 4.5.2; local policy, #554).",
-            faction.name(),
-            space.name
-        )
-    })
-}
-
-/// Every target the map offers in `space`, with the Cash refusal where it applies.
-fn targets(space: &Space) -> Vec<(Faction, AirStrikeTarget, Option<String>)> {
+/// Every exposed target the map offers in `space` (R 4.2.2, 1.4.5).
+fn targets(space: &Space) -> Vec<(Faction, AirStrikeTarget)> {
     INSURGENTS
         .into_iter()
-        .filter_map(|faction| {
-            let target = target_of(space, faction)?;
-            Some((faction, target, cash_refusal(space, faction, target)))
-        })
+        .filter_map(|faction| Some((faction, target_of(space, faction)?)))
         .collect()
 }
 
-fn strike_action(space: &Space, faction: Faction, target: AirStrikeTarget) -> String {
+fn strike_action(space: &Space, faction: Faction, target: AirStrikeTarget, suffix: &str) -> String {
     format!(
-        "{STRIKE_PREFIX}{}:{}:{}",
+        "{STRIKE_PREFIX}{}:{}:{}{suffix}",
         space.id,
         faction.slug(),
         target.slug()
@@ -227,9 +235,27 @@ fn strike_label(faction: Faction, target: AirStrikeTarget) -> String {
     }
 }
 
-fn strike_explanation(space: &Space, faction: Faction, target: AirStrikeTarget) -> String {
+fn strike_explanation(
+    space: &Space,
+    faction: Faction,
+    target: AirStrikeTarget,
+    cash_held: u8,
+    has_other_piece: bool,
+) -> String {
     let name = faction.name();
     match target {
+        AirStrikeTarget::Guerrilla if cash_held > 0 && has_other_piece => format!(
+            "Remove 1 Active {name} Guerrilla holding {} from {} to Available (R 4.2.2). Before it leaves, {name} chooses where each Cash marker goes in {} or removes it to Available (R 4.5.2). Control updates immediately (R 1.7).",
+            cash::cash_words(cash_held),
+            space.name,
+            space.name
+        ),
+        AirStrikeTarget::Guerrilla if cash_held > 0 => format!(
+            "Remove 1 Active {name} Guerrilla holding {} from {} to Available (R 4.2.2). With no other Guerrilla or cube in {}, its Cash goes back to Available (R 4.5.2). Control updates immediately (R 1.7).",
+            cash::cash_words(cash_held),
+            space.name,
+            space.name
+        ),
         AirStrikeTarget::Guerrilla => format!(
             "Remove 1 Active {name} Guerrilla from {} to Available (R 4.2.2). Control updates immediately (R 1.7).",
             space.name
@@ -250,6 +276,20 @@ impl Game {
         self.operations.air_strike() == Some(&AirStrike::Selecting)
     }
 
+    pub(crate) fn resolving_air_strike_cash(&self) -> bool {
+        matches!(
+            self.operations.air_strike(),
+            Some(AirStrike::ResolvingCash { .. })
+        )
+    }
+
+    pub(super) fn air_strike_cash_removal(&self) -> Option<&CashRemoval> {
+        match self.operations.air_strike() {
+            Some(AirStrike::ResolvingCash { removal, .. }) => Some(removal),
+            _ => None,
+        }
+    }
+
     pub(super) fn air_strike_outcome(&self) -> Option<&AirStrikeOutcome> {
         match self.operations.air_strike() {
             Some(AirStrike::Used(outcome)) => Some(outcome),
@@ -263,6 +303,10 @@ impl Game {
                 phase: AirStrikePhaseView::Selecting,
                 outcome: None,
             },
+            AirStrike::ResolvingCash { .. } => AirStrikeView {
+                phase: AirStrikePhaseView::ResolvingCash,
+                outcome: None,
+            },
             AirStrike::Used(outcome) => AirStrikeView {
                 phase: AirStrikePhaseView::Used,
                 outcome: Some(outcome.clone()),
@@ -272,10 +316,7 @@ impl Game {
 
     /// Whether any Province or Economic Center holds a target Air Strike may hit now.
     fn air_strike_has_target(&self) -> bool {
-        self.spaces
-            .iter()
-            .flat_map(targets)
-            .any(|(_, _, refusal)| refusal.is_none())
+        self.spaces.iter().any(|space| !targets(space).is_empty())
     }
 
     /// Why Air Strike cannot be opened in the open Government Operation, before payment
@@ -298,12 +339,6 @@ impl Game {
             ))
         } else if self.air_strike_has_target() {
             None
-        } else if self.spaces.iter().any(|space| !targets(space).is_empty()) {
-            Some((
-                RULE,
-                Said::words("Every Active Guerrilla that Air Strike could remove holds Cash, and this build does not strike one yet (R 4.2.2, 4.5.2).")
-                    .gist(Gist::CashBlocks),
-            ))
         } else {
             Some((
                 RULE,
@@ -379,12 +414,8 @@ impl Game {
         if !strikable_terrain(space) {
             return "City: no Air Strike".into();
         }
-        let found = targets(space);
-        if found.iter().any(|(_, _, refusal)| refusal.is_none()) {
+        if !targets(space).is_empty() {
             return "Air Strike here".into();
-        }
-        if !found.is_empty() {
-            return "Cash on the target".into();
         }
         let protected = INSURGENTS.into_iter().any(|faction| {
             count(space, faction, Kind::Guerrilla, Some(State::Underground)) > 0
@@ -399,23 +430,57 @@ impl Game {
     }
 
     pub(super) fn air_strike_choices(&self) -> Vec<Choice> {
+        if let Some(removal) = self.air_strike_cash_removal() {
+            return removal.choices(
+                self,
+                CASH_PREFIX,
+                "R 4.2.2, 4.5.2",
+                CashQuestionAction::AirStrike,
+            );
+        }
         let mut choices = Vec::new();
         if !self.selecting_air_strike() {
             return choices;
         }
         for space in &self.spaces {
-            for (faction, target, refusal) in targets(space) {
-                let supported = refusal.is_none();
-                choices.push(
-                    self.offer(
-                        &strike_action(space, faction, target),
-                        strike_label(faction, target),
-                        supported,
-                        RULE,
-                        refusal.unwrap_or_else(|| strike_explanation(space, faction, target)),
-                    )
-                    .at(&space.id, supported),
-                );
+            for (faction, target) in targets(space) {
+                if target == AirStrikeTarget::Guerrilla {
+                    let piece = (faction, Kind::Guerrilla, State::Active);
+                    for way in Pick::one(space, piece) {
+                        let cash_held = way.pick.cash(space);
+                        let has_other = cash_held > 0
+                            && space
+                                .without(&way.pick)
+                                .is_some_and(|after| !cash::cash_holders(&after).is_empty());
+                        let rule = if cash_held > 0 {
+                            "R 4.2.2, 4.5.2"
+                        } else {
+                            RULE
+                        };
+                        choices.push(
+                            self.offer(
+                                &strike_action(space, faction, target, &way.id),
+                                strike_label(faction, target),
+                                true,
+                                rule,
+                                strike_explanation(space, faction, target, cash_held, has_other),
+                            )
+                            .picking(way.words.as_deref())
+                            .at(&space.id, true),
+                        );
+                    }
+                } else {
+                    choices.push(
+                        self.offer(
+                            &strike_action(space, faction, target, ""),
+                            strike_label(faction, target),
+                            true,
+                            RULE,
+                            strike_explanation(space, faction, target, 0, false),
+                        )
+                        .at(&space.id, true),
+                    );
+                }
             }
         }
         choices.push(self.offer(
@@ -458,7 +523,8 @@ impl Game {
         if !self.selecting_air_strike() {
             return Err("Air Strike is not open.".into());
         }
-        let mut parts = action
+        let (base, holder) = cash::split_holder(action);
+        let mut parts = base
             .strip_prefix(STRIKE_PREFIX)
             .ok_or("Unknown Air Strike choice.")?
             .split(':');
@@ -472,6 +538,9 @@ impl Game {
             .find(|f| f.slug() == faction)
             .ok_or("Air Strike targets 26July, Directorio or Syndicate (R 4.2.2).")?;
         let target = AirStrikeTarget::from_slug(target).ok_or("Unknown Air Strike target.")?;
+        if holder.is_some() && target != AirStrikeTarget::Guerrilla {
+            return Err("Only an Active Guerrilla can hold Cash (R 4.5.2).".into());
+        }
         let index = self
             .spaces
             .iter()
@@ -490,57 +559,149 @@ impl Game {
                 space.name
             ));
         }
-        if let Some(refusal) = cash_refusal(space, faction, target) {
-            return Err(refusal);
-        }
         match target {
-            AirStrikeTarget::Guerrilla | AirStrikeTarget::Base => {
-                let (kind, state) = match target {
-                    AirStrikeTarget::Guerrilla => (Kind::Guerrilla, State::Active),
-                    _ => (Kind::Base, State::Ordinary),
-                };
-                // Both changes are made on copies and kept together, so a refusal leaves
-                // the board and Available as they were. Available holds Guerrillas
-                // Underground and Bases as they stand.
-                let available_state = match kind {
-                    Kind::Guerrilla => State::Underground,
-                    _ => State::Ordinary,
-                };
+            AirStrikeTarget::Guerrilla => {
+                let piece = (faction, Kind::Guerrilla, State::Active);
+                let pick = Pick::named(space, piece, holder).ok_or_else(|| {
+                    format!(
+                        "{} has no such Active Guerrilla in {} (R 4.2.2, 4.5.2).",
+                        faction.name(),
+                        space.name
+                    )
+                })?;
+                match CashRemoval::start(
+                    space,
+                    LetGoPolicy::Remove,
+                    vec![RemovedPick::from_pick(&pick)],
+                ) {
+                    CashRemovalStart::NoCash => {
+                        self.spaces[index]
+                            .take(&pick)
+                            .ok_or("The Air Strike target is not in the space.")?;
+                        rally::adjust(
+                            &mut self.available,
+                            faction,
+                            Kind::Guerrilla,
+                            State::Underground,
+                            1,
+                        )?;
+                        self.finish_air_strike(space_id, faction, target, vec![]);
+                    }
+                    CashRemovalStart::Immediate(removal) => {
+                        let cash = removal.commit(&mut self.spaces[index]);
+                        rally::adjust(
+                            &mut self.available,
+                            faction,
+                            Kind::Guerrilla,
+                            State::Underground,
+                            1,
+                        )?;
+                        self.finish_air_strike(space_id, faction, target, cash);
+                    }
+                    CashRemovalStart::Pending(removal) => {
+                        self.operations.set_activity(Activity::AirStrike(
+                            AirStrike::ResolvingCash {
+                                faction,
+                                target,
+                                removal,
+                            },
+                        ));
+                        self.operations.mark_side_effect();
+                    }
+                }
+            }
+            AirStrikeTarget::Base => {
                 let mut pieces = self.spaces[index].pieces.clone();
                 let mut available = self.available.clone();
-                rally::adjust(&mut pieces, faction, kind, state, -1)
+                rally::adjust(&mut pieces, faction, Kind::Base, State::Ordinary, -1)
                     .map_err(|_| "The Air Strike target is not in the space.".to_owned())?;
-                rally::adjust(&mut available, faction, kind, available_state, 1)?;
+                rally::adjust(&mut available, faction, Kind::Base, State::Ordinary, 1)?;
                 pieces.retain(|p| p.count > 0);
                 self.spaces[index].pieces = pieces;
                 self.available = available;
+                self.finish_air_strike(space_id, faction, target, vec![]);
             }
             AirStrikeTarget::Casino => {
                 self.spaces[index]
                     .close_casinos(1)
                     .map_err(|_| "No open Casino to close.".to_owned())?;
+                self.finish_air_strike(space_id, faction, target, vec![]);
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn apply_air_strike_cash(&mut self, action: &str) -> Result<(), String> {
+        let Some(AirStrike::ResolvingCash {
+            faction,
+            target,
+            mut removal,
+        }) = self.operations.air_strike().cloned()
+        else {
+            return Err("No Air Strike Cash question is open.".into());
+        };
+        let index = self
+            .spaces
+            .iter()
+            .position(|s| s.id == removal.space)
+            .ok_or("Unknown Air Strike space.")?;
+        removal.apply(&self.spaces[index], CASH_PREFIX, action)?;
+        if removal.is_ready() {
+            let space_id = removal.space.clone();
+            let cash = removal.commit(&mut self.spaces[index]);
+            rally::adjust(
+                &mut self.available,
+                faction,
+                Kind::Guerrilla,
+                State::Underground,
+                1,
+            )?;
+            self.finish_air_strike(&space_id, faction, target, cash);
+        } else {
+            self.operations
+                .set_activity(Activity::AirStrike(AirStrike::ResolvingCash {
+                    faction,
+                    target,
+                    removal,
+                }));
+        }
+        Ok(())
+    }
+
+    fn finish_air_strike(
+        &mut self,
+        space_id: &str,
+        faction: Faction,
+        target: AirStrikeTarget,
+        cash: Vec<CashDisposition>,
+    ) {
         self.operations
             .set_activity(Activity::AirStrike(AirStrike::Used(AirStrikeOutcome {
                 space: space_id.to_owned(),
                 faction,
                 target,
+                cash,
             })));
         self.after_government_activity_commit(false);
-        Ok(())
     }
 
     /// `ON COMMIT` text for an Air Strike preview (used by `results.rs`).
-    pub(super) fn air_strike_commit_items(&self, after: &Game, action: &str) -> Vec<ResultItem> {
-        if !resolves(action) {
+    pub(super) fn air_strike_commit_items(&self, after: &Game, _action: &str) -> Vec<ResultItem> {
+        if self.air_strike_outcome().is_some() {
             return vec![];
         }
-        after
-            .air_strike_outcome()
-            .map(|outcome| outcome.done(&self.space_named(&outcome.space).name))
-            .into_iter()
-            .collect()
+        let Some(outcome) = after.air_strike_outcome() else {
+            return vec![];
+        };
+        let mut items = vec![outcome.done(&self.space_named(&outcome.space).name)];
+        items.extend(outcome.cash_items());
+        if self.cash_available() != after.cash_available() {
+            items.push(results::cash_available_item(
+                self.cash_available(),
+                after.cash_available(),
+            ));
+        }
+        items
     }
 }
 
@@ -791,6 +952,7 @@ mod tests {
                 space: "sierra-maestra".into(),
                 faction: Faction::M26,
                 target: AirStrikeTarget::Base,
+                cash: vec![],
             })
         );
         assert_eq!(
@@ -1115,11 +1277,13 @@ mod tests {
         assert!(assault(&game, 1));
     }
 
-    /// Air Strike has no Seizure (R 3.2.4 gives it to Assault; R 4.2.2, 4.5.2): striking a Guerrilla when every Active one
-    /// of its faction there holds Cash is refused visibly without mutation (local policy).
-    /// A non-holder beside a holder may still be struck.
+    /// Air Strike has no Seizure (R 3.2.4 gives it to Assault; R 4.2.2, 4.5.2): striking a
+    /// Cash-holding Active Guerrilla asks its owner where each marker goes before removal when
+    /// another Guerrilla or cube survives in the space, or returns the Cash to Available directly
+    /// when none does. Beside a bare Active Guerrilla of the same faction, Government chooses
+    /// whether to strike the bare Guerrilla or the holder.
     #[test]
-    fn a_cash_holding_guerrilla_is_refused_but_a_non_holder_beside_it_is_not() {
+    fn striking_a_cash_holder_asks_the_owner_or_returns_cash_when_alone() {
         let mut game = reach_1st_eligible_govt();
         supply(
             &mut game,
@@ -1135,24 +1299,7 @@ mod tests {
             (Faction::M26, Kind::Guerrilla, State::Active),
             1,
         );
-        game.apply("government:sweep").unwrap();
-        game.apply(OPEN).unwrap();
-        let action = strike("oriente", Faction::M26, "guerrilla");
-        let row = game
-            .choices()
-            .into_iter()
-            .find(|c| c.action() == action)
-            .expect("the Cash holder is listed");
-        assert!(!row.supported);
-        assert!(
-            row.explanation.contains("holds Cash"),
-            "{}",
-            row.explanation
-        );
-        let before = game.clone();
-        assert!(game.apply(&action).is_err());
-        assert_eq!(game, before);
-
+        // Add a bare Active 26July Guerrilla alongside the holder: Government chooses between them.
         supply(
             &mut game,
             "oriente",
@@ -1161,11 +1308,20 @@ mod tests {
             State::Active,
             1,
         );
-        assert!(strikes(&game).contains(&action));
-        game.apply(&action).unwrap();
+        game.apply("government:sweep").unwrap();
+        game.apply(OPEN).unwrap();
+        let bare = strike("oriente", Faction::M26, "guerrilla");
+        let holder = format!("{bare}:holder:1");
+        let offered = strikes(&game);
+        assert!(offered.contains(&bare), "{offered:?}");
+        assert!(offered.contains(&holder), "{offered:?}");
+
+        // Striking the bare Guerrilla leaves the holder and its Cash untouched.
+        let mut bare_game = game.clone();
+        bare_game.apply(&bare).unwrap();
         assert_eq!(
             on_map(
-                &game,
+                &bare_game,
                 "oriente",
                 Faction::M26,
                 Kind::Guerrilla,
@@ -1173,6 +1329,17 @@ mod tests {
             ),
             1
         );
+        assert_eq!(space(&bare_game, "oriente").held_cash(), 1);
+        assert_eq!(bare_game.cash_violation(), None);
+
+        // Striking the holder asks 26July first; removing the Cash sends it to Available.
+        game.apply(&holder).unwrap();
+        assert_eq!(game.owner(), Faction::M26);
+        assert_eq!(space(&game, "oriente").held_cash(), 1);
+        game.apply("air-strike:cash:remove").unwrap();
+        assert_eq!(game.owner(), Faction::Government);
+        assert_eq!(space(&game, "oriente").held_cash(), 0);
+        assert_eq!(game.cash_available(), 4);
         assert_eq!(game.cash_violation(), None);
     }
 

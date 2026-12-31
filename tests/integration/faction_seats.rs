@@ -170,7 +170,7 @@ impl Sitting {
         self.poll();
     }
     /// Hand `faction` over to an agent, whose session sits: its identity.
-    fn seat(&mut self, faction: Faction) -> String {
+    pub(super) fn seat(&mut self, faction: Faction) -> String {
         self.sent += 1;
         let (host, table) = (&mut self.host, &mut self.room);
         seated::seat(host, faction, self.sent, table, self.now)
@@ -179,7 +179,7 @@ impl Sitting {
         let answers = self.host.take_back(faction);
         self.collect(answers);
     }
-    fn observe(&mut self, player: &str) -> Value {
+    pub(super) fn observe(&mut self, player: &str) -> Value {
         let seen = self.ask(json!({"op":"observe","player":player}));
         assert_eq!(seen["status"], "observed", "{seen}");
         seen["view"].clone()

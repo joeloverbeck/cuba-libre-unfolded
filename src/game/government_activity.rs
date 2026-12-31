@@ -147,7 +147,8 @@ impl Game {
                 | garrison::GarrisonPhase::OptionalAssault
                 | garrison::GarrisonPhase::AssaultDone => true,
                 garrison::GarrisonPhase::PlanningDestination { .. }
-                | garrison::GarrisonPhase::PlanningQuantity { .. } => false,
+                | garrison::GarrisonPhase::PlanningQuantity { .. }
+                | garrison::GarrisonPhase::ResolvingAssault { .. } => false,
             };
         }
         if let Some(sweep) = self.operations.sweep() {
@@ -159,7 +160,7 @@ impl Game {
                 | sweep::SweepPhase::PlanningQuantity { .. } => false,
             };
         }
-        self.assault_open()
+        self.assault_open() && !self.resolving_assault_cash()
     }
 
     /// Whether the currently open Government Operation has already paid for a space.

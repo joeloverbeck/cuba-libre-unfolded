@@ -177,7 +177,9 @@ impl OperationInProgress {
                 transport::Transport::SelectingOrigin
                 | transport::Transport::SelectingDestination { .. },
             )
-            | Activity::AirStrike(air_strike::AirStrike::Selecting)
+            | Activity::AirStrike(
+                air_strike::AirStrike::Selecting | air_strike::AirStrike::ResolvingCash { .. },
+            )
             | Activity::Reprisal(
                 reprisal::Reprisal::SelectingSpace | reprisal::Reprisal::Relocating { .. },
             ) => None,

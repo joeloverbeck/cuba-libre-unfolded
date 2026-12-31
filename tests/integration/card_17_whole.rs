@@ -1140,9 +1140,10 @@ fn families(
             ["infiltrate", _, "replace"] => part("replaces a cube"),
             ["infiltrate", _, "remove"] => part("removes a cube"),
             ["attack", "ambush", ..] | ["subvert", _] | ["transport", "move", ..] => base(),
-            ["air-strike", "strike", _, _, "guerrilla"] => part("removes a Guerrilla"),
+            ["air-strike", "strike", _, _, "guerrilla", ..] => part("removes a Guerrilla"),
             ["air-strike", "strike", _, _, "base"] => part("removes a Base"),
             ["air-strike", "strike", _, _, "casino"] => part("closes a Casino"),
+            ["air-strike", "cash", ..] => Ok(vec![]),
             ["reprisal", "here", _] => part("finds no Guerrilla"),
             ["reprisal", "move", ..] => part("relocates a Guerrilla"),
             [
@@ -1309,6 +1310,7 @@ fn families(
         ["garrison", "activate", _, "none"] => Ok(vec![]),
         ["garrison", "activate", ..] => named("Activates in an Economic Center"),
         ["garrison", "assault", _, "none"] => Ok(vec![]),
+        ["garrison", "assault", "cash" | "seize", ..] => Ok(vec![]),
         ["garrison", "assault", ..] => named("Assaults in an Economic Center"),
         ["sweep", "commit" | "finish"] => Ok(vec![]),
         ["sweep", "activate", _, "none"] => Ok(vec![]),
@@ -1319,11 +1321,12 @@ fn families(
         }),
         // Assault: what it removes is an outcome.
         ["end-assault"] => Ok(vec![]),
+        ["assault", "cash" | "seize", ..] => Ok(vec![]),
         ["assault", _, "none"] => named("removes nothing"),
         ["assault", _, targets, ..] if targets.contains('+') => {
             named("targets two factions in one space")
         }
-        ["assault", _, "26july" | "directorio" | "syndicate"] => Ok(vec![]),
+        ["assault", _, "26july" | "directorio" | "syndicate", ..] => Ok(vec![]),
         // Construct.
         ["end-construct"] => Ok(vec![]),
         ["construct", _, "place"] => named("places a closed Casino"),
@@ -1503,7 +1506,7 @@ fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
     match *action.split(':').collect::<Vec<_>>().as_slice() {
         ["paid-rally", "exchange", "commit"] | ["construct", _, _] => true,
         ["paid-rally", _, "place" | "flip" | "base", ..] => true,
-        ["assault", _, _, ..] => true,
+        ["assault", space, _, ..] if !matches!(space, "cash" | "seize") => true,
         ["terror", id, ..] => id != "finish",
         ["attack", id] => id != "ambush" && !ATTACK_STEPS.contains(&id),
         ["garrison", "commit-moves"] | ["sweep", "commit"] => true,
@@ -2066,7 +2069,7 @@ impl Reader {
                 turn.selected.remove(&turn.placing);
                 turn.unpaid.clear();
             }
-            ["paid-rally" | "rally", "exchange", ..] => {}
+            ["paid-rally" | "rally", "exchange", ..] | ["assault", "cash" | "seize", ..] => {}
             ["paid-rally" | "rally" | "assault" | "construct", id, _, ..]
             | ["attack", id]
             | ["terror", id, ..]

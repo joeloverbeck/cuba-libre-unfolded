@@ -110,7 +110,10 @@ pub use cards::{
 use cards::{FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED};
 use cash::Pick;
 pub(crate) use cash::returned_cash;
-pub use cash::{CashDestination, CashPlacement, HeldCash, PendingHolderCash, ReturnedCash};
+pub use cash::{
+    CashDestination, CashDisposition, CashPlacement, CashQuestionAction, CashQuestionPhase,
+    CashQuestionView, HeldCash, PendingHolderCash, ReturnedCash,
+};
 pub(crate) use construct::construct_name;
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::places_under_a_holder;
@@ -1450,6 +1453,10 @@ pub struct Observation {
     /// committed in an open Operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalView>,
+    /// Open Cash-removal question while another faction's action removes piece(s) holding Cash
+    /// (R 4.5.2, 3.2.4, 4.2.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cash_question: Option<CashQuestionView>,
     /// Government's finished Operation and its Special Activity, from its
     /// Finish until the card turns, even when another faction acts next (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2276,6 +2283,7 @@ impl Game {
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
             reprisal: self.reprisal_view(),
+            cash_question: self.cash_question_view(),
             finished_operation: self.finished_operation_view(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self
@@ -2303,6 +2311,9 @@ impl Game {
     /// map spaces (#170). In Rally, the map still explains which spaces are paid
     /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
+        if self.open_cash_removal().is_some() {
+            return vec![];
+        }
         let rally = self.operations.rally().filter(|rally| {
             !rally.launder_pending && self.transfer.is_none() && self.removal.is_none()
         });
@@ -2491,6 +2502,7 @@ impl Game {
                 || action.starts_with("rally:beneficiary:")
                 || action == MANIFESTO_DECLINE
                 || Self::assault_payment_space(action).is_some()
+                || assault::is_cash_action(action)
                 || action == assault::FINISH
                 || action == train::PLACE_CONFIRM
                 || action == train::BASE_COMMIT
@@ -2517,6 +2529,7 @@ impl Game {
                 || subvert::resolves(action)
                 || transport::resolves(action)
                 || air_strike::resolves(action)
+                || air_strike::is_cash_action(action)
                 || reprisal::resolves(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() =>
@@ -2818,6 +2831,7 @@ impl Game {
             || subvert::resolves(action)
             || transport::resolves(action)
             || air_strike::resolves(action)
+            || air_strike::is_cash_action(action)
             || reprisal::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
@@ -2845,6 +2859,7 @@ impl Game {
             || action.starts_with(garrison::ASSAULT_PREFIX)
             || action.starts_with(sweep::ACTIVATE_PREFIX)
             || Self::assault_payment_space(action).is_some()
+            || assault::is_cash_action(action)
     }
 
     /// The Operation choices offered now that `action` would leave unavailable, with the
@@ -2914,7 +2929,22 @@ impl Game {
                 .collect();
         }
         let mut notes = said::Notes::default();
-        if manifesto::is_placement(action) {
+        if let Some((kind, removal)) = after.open_cash_removal() {
+            let space_name = &after.space_named(&removal.space).name;
+            let view = removal.view(kind);
+            let note = match view.phase {
+                CashQuestionPhase::Owner => format!(
+                    "Before removal, {} chooses where Cash in {space_name} goes or lets it go ({}).",
+                    removal.owner().name(),
+                    kind.rule()
+                ),
+                CashQuestionPhase::Seize => format!(
+                    "Government chooses a cube in {space_name} to receive seized Cash ({}).",
+                    kind.rule()
+                ),
+            };
+            notes.push(note);
+        } else if manifesto::is_placement(action) {
             notes.extend(self.manifesto_placement_notes(after));
         } else if action.starts_with(attack::REMOVE) {
             notes.extend(after.second_piece_note());
@@ -3527,13 +3557,43 @@ impl Game {
             })
             .collect()
     }
+    /// The open Cash-removal question, if any, paired with the action that opened it
+    /// (R 4.5.2, 3.2.4, 4.2.2).
+    pub(crate) fn open_cash_removal(&self) -> Option<(CashQuestionAction, &cash::CashRemoval)> {
+        if let Some(removal) = self.air_strike_cash_removal() {
+            return Some((CashQuestionAction::AirStrike, removal));
+        }
+        if let Some(removal) = self.assault_cash_removal() {
+            return Some((CashQuestionAction::Assault, removal));
+        }
+        if let Some(removal) = self.garrison_assault_cash_removal() {
+            return Some((CashQuestionAction::GarrisonAssault, removal));
+        }
+        None
+    }
+
+    pub(crate) fn cash_removal_owner(&self) -> Option<Faction> {
+        self.open_cash_removal().map(|(_, removal)| removal.owner())
+    }
+
+    pub(crate) fn pending_cash_removal_space(&self) -> Option<(&str, CashQuestionAction)> {
+        self.open_cash_removal()
+            .map(|(action, removal)| (removal.space.as_str(), action))
+    }
+
+    fn cash_question_view(&self) -> Option<CashQuestionView> {
+        self.open_cash_removal()
+            .map(|(action, removal)| removal.view(action))
+    }
+
     /// Who decides now: a pending giver, the executor of a Manifesto side decision, the faction
     /// placing under the Manifesto, or the owner of another open action.
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
         } else if let Some(operation) = self.operations.current() {
-            self.assassination_owner()
+            self.cash_removal_owner()
+                .or_else(|| self.assassination_owner())
                 .unwrap_or_else(|| self.acting_in(operation))
         } else if self.event_pending() {
             let executor = self
@@ -3800,7 +3860,7 @@ impl Game {
         if self.selecting_transport() {
             return self.transport_choices();
         }
-        if self.selecting_air_strike() {
+        if self.selecting_air_strike() || self.resolving_air_strike_cash() {
             return self.air_strike_choices();
         }
         if self.selecting_reprisal() {
@@ -4578,6 +4638,9 @@ impl Game {
             }
             _ if self.selecting_air_strike() && air_strike::resolves(action) => {
                 self.apply_air_strike(action)?;
+            }
+            _ if self.resolving_air_strike_cash() && air_strike::is_cash_action(action) => {
+                self.apply_air_strike_cash(action)?;
             }
             paid_rally::FINISH => {
                 let rally = self.operations.rally().expect("Paid Rally is open");
