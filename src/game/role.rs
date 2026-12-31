@@ -402,8 +402,8 @@ mod tests {
     use super::*;
 
     /// R 2.3.4 leaves 26July the same Operations and Special Activities after an Event as
-    /// when it is 1st Eligible. Record Government's Event on Armored Cars as a rule fixture.
-    /// Every Event this build plays has 26July first in the printed order.
+    /// when it is 1st Eligible. Every Event this build plays has 26July first in the printed
+    /// order, so record just Government's unshaded Event on Armored Cars in the Sequence of Play.
     #[test]
     fn m26_keeps_all_four_operation_and_activity_pairs_after_an_event() {
         let mut start = Start {
@@ -412,8 +412,10 @@ mod tests {
             ..Start::standard(1)
         };
         let mut game = start.game().unwrap();
-        game.sequence
-            .record(Faction::Government, CardActionKind::Event(None));
+        game.sequence.record(
+            Faction::Government,
+            CardActionKind::Event(Some(EventText::Unshaded)),
+        );
         let after = game.observe();
         assert_eq!(after.owner, Faction::M26);
         assert_eq!(after.choices[0].action(), "pass");
