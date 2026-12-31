@@ -817,6 +817,54 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     muscle.play(&["cash-transfer:santiago:government:police:1:to:26july:underground"]);
     assert!(choice(&muscle, "muscle:commit").supported);
 
+    // When Santiago is the only Police origin outside Havana, Cash landing on it leaves no
+    // other Police to choose, so `muscle:commit` names only the Cash transfer remedy.
+    let mut sole_origin = Start {
+        current_card: 7,
+        draw_deck: vec![45],
+        eligible: [false, false, false, true],
+        resources: [10, 10, 10, 15],
+        ..Start::standard(1)
+    };
+    for s in &mut sole_origin.spaces {
+        if s.id == "santiago" {
+            s.pieces
+                .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+            s.pieces.push(Group {
+                faction: Government,
+                kind: Kind::Police,
+                state: State::Ordinary,
+                count: 1,
+            });
+            s.pieces.push(Group {
+                faction: M26,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                count: 1,
+            });
+            s.cash.push(CashHolder {
+                faction: M26,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+        } else if s.id != "havana" {
+            s.pieces
+                .retain(|g| !(g.faction == Government && g.kind == Kind::Police));
+        }
+    }
+    let mut sole_muscle = Match::at(sole_origin.game().unwrap());
+    sole_muscle.play(&[
+        "syndicate:construct",
+        "muscle",
+        "muscle:to:havana",
+        "muscle:take:santiago:1",
+        "cash-transfer:santiago:26july:underground:1:to:government:police",
+    ]);
+    let blocked = choice(&sole_muscle, "muscle:commit");
+    assert!(!blocked.supported);
+    assert_eq!(blocked.remedies, ["Government transfers its Cash there"]);
+
     let mut transport = start_with(
         7,
         [true, false, false, false],
@@ -884,6 +932,38 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     );
     assassinate.play(&["cash-transfer:camaguey-province:26july:active:1:to:government:troops:2"]);
     assert_eq!(assassinate.now().owner, Government);
+
+    // When Assassinate's target is the only other piece in the space, the refused Cash-transfer
+    // row names Assassinate's Cash question instead of falsely claiming no other piece is there.
+    let mut assassinate_alone = start_with(
+        7,
+        [false, false, true, false],
+        "camaguey-province",
+        &[(DR_U, 1), (TROOPS, 1)],
+        &[(DR_U, 1), (TROOPS, 1)],
+    );
+    assassinate_alone.play(&[
+        "directorio:terror",
+        "directorio:assassinate",
+        "directorio:assassinate:space:camaguey-province",
+        "directorio:assassinate:target:government:troops:1",
+    ]);
+    let refused = choice(
+        &assassinate_alone,
+        "cash-transfer:camaguey-province:directorio:underground:1",
+    );
+    assert!(!refused.supported);
+    assert!(
+        refused.explanation.contains("Assassinate's target")
+            && refused.explanation.contains("comes first"),
+        "{}",
+        refused.explanation
+    );
+    assert!(
+        !refused.explanation.contains("No other Guerrilla or cube"),
+        "{}",
+        refused.explanation
+    );
 
     // 8. Shaded Fangio PlaceCash follows partial (stays holder 1) and full (bare Troop) transfers.
     let mut fangio = start_with(

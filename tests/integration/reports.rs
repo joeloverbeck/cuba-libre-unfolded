@@ -3076,8 +3076,8 @@ mod reader {
     }
 
     /// Whether decision `i` ended the action it belongs to: a Pass, an Event resolved, or a
-    /// Finish with nothing left to Launder and no other faction still to ask about its Cash.
-    /// The *Manifesto* is resolved when all four factions have answered it.
+    /// Finish with nothing left to Launder. The *Manifesto* is resolved when all four factions
+    /// have answered it.
     fn ends_action(played: &Match, i: usize) -> bool {
         let (before, after) = (&played.seen[i], &played.seen[i + 1]);
         let resolved = |seen: &Observation| {

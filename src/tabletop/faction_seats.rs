@@ -483,7 +483,9 @@ impl seats::Table for Sitting<'_> {
     fn commit(&mut self, faction: Faction, revision: u64, choice: &str) -> Result<(), String> {
         match submit(self.play, self.ui, faction, revision, choice) {
             Ok(after) => {
-                self.ui.choice.agent_decided(&after);
+                self.ui
+                    .choice
+                    .agent_decided(&after, self.ui.plays(after.owner));
                 transfer::sync_keyboard(
                     after.revision,
                     after.transfer.as_ref(),

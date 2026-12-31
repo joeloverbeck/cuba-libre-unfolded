@@ -283,22 +283,29 @@ impl State {
         self.done = 0;
         self.planned.decided(view);
     }
-    /// An agent's decision committed: what the human pinned and focused stays (#197,
-    /// correction 2), but the pin of a planned group or a choice no longer offered goes.
-    pub fn agent_decided(&mut self, after: &Observation) {
+    /// An agent's decision committed: while an agent decides, what the human pinned and focused
+    /// stays (#197, correction 2), except a planned group when the plan changed or a Cash
+    /// transfer no longer offered. When the human decides (the agent made an out-of-turn Cash
+    /// transfer), any pin no longer offered goes.
+    pub fn agent_decided(&mut self, after: &Observation, human_decides: bool) {
         self.done = 0;
         // A planned group is pinned by its place, which another group may have taken.
         if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
         }
         if self.pinned.as_deref().is_some_and(|act| {
-            crate::game::cash_transfer::is_transfer(act)
+            (human_decides || crate::game::cash_transfer::is_transfer(act))
                 && after.choices.iter().all(|c| c.action() != act)
         }) {
             self.pinned = None;
         }
-        self.cash_send
-            .retain(|holder, _| after.choices.iter().any(|c| c.action().starts_with(holder)));
+        self.cash_send.retain(|holder, _| {
+            after.choices.iter().any(|c| {
+                c.action()
+                    .strip_prefix(holder.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(":to:"))
+            })
+        });
     }
     /// Closes the pinned tag: a space or piece popover opened on the map wins over it (owner's
     /// clash rule, #58).
@@ -3641,6 +3648,7 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
                 _ => "Choose a holder on the map first",
             }),
         ),
+        muscle::COMMIT if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         muscle::COMMIT => (
             "CHOOSE FIRST",
             Some(match &view.muscle {
@@ -5721,11 +5729,158 @@ mod tests {
         let mut ui = Interface::default();
         ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
         activate(&mut ui, &Action::Pin("kidnap:cancel".into()));
-        ui.choice.agent_decided(&after);
+        ui.choice.agent_decided(&after, ui.plays(after.owner));
         assert_eq!(ui.choice.pinned.as_deref(), Some("kidnap:cancel"));
         assert!(opened(&game, &ui, false));
         ui.choice.decided(&after);
         assert!(!opened(&game, &ui, false));
+    }
+
+    /// #801: when an agent makes an out-of-turn Cash transfer during the human's turn, a pin
+    /// whose choice disappeared goes, while a choice that is still offered stays pinned.
+    #[test]
+    fn an_agents_out_of_turn_cash_transfer_clears_a_vanished_pin_during_the_humans_turn() {
+        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            eligible: [false, false, false, true],
+            resources: [10, 10, 10, 15],
+            ..Start::standard(1)
+        };
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana
+            .pieces
+            .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+        havana.pieces.push(Group {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            count: 1,
+        });
+        havana.pieces.push(Group {
+            faction: Faction::Government,
+            kind: Kind::Police,
+            state: PieceState::Ordinary,
+            count: 1,
+        });
+        havana.cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            cash: 2,
+        });
+        let mut game = start.game().unwrap();
+        for action in [
+            "syndicate:construct",
+            "bribe",
+            "bribe:flip:havana:directorio-underground:cash:2",
+        ] {
+            decide(&mut game, action);
+        }
+        let mut ui = Interface::default();
+        ui.seats[Faction::Directorio.index()] = crate::faction_seats::SeatState::Thinking;
+        activate(
+            &mut ui,
+            &Action::Pin("bribe:drop:flip:havana:directorio-underground:cash:2".into()),
+        );
+        // Directorio's agent transfers 1 of its 2 Cash out of turn while Syndicate decides.
+        let rev = game.observe().revision;
+        game.submit(
+            Faction::Directorio,
+            rev,
+            &format!(
+                "{rev}:cash-transfer:havana:directorio:underground:1:to:government:police:amount:1"
+            ),
+        )
+        .unwrap();
+        let after = game.observe();
+        assert_eq!(after.owner, Faction::Syndicate);
+        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned, None);
+
+        // Pin a choice that stays offered (`bribe:commit`), then Directorio moves its last Cash.
+        activate(&mut ui, &Action::Pin("bribe:commit".into()));
+        let rev = after.revision;
+        game.submit(
+            Faction::Directorio,
+            rev,
+            &format!("{rev}:cash-transfer:havana:directorio:underground:1:to:government:police:1"),
+        )
+        .unwrap();
+        let after = game.observe();
+        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned.as_deref(), Some("bribe:commit"));
+    }
+
+    /// #801: when a Cash transfer blocks Muscle's selected cubes and no other cubes can move,
+    /// the panel's pill and commit read the Cash transfer remedy rather than "Choose other cubes".
+    #[test]
+    fn muscle_commit_blocked_by_cash_reads_its_cash_remedy() {
+        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            eligible: [false, false, false, true],
+            resources: [10, 10, 10, 15],
+            ..Start::standard(1)
+        };
+        for space in &mut start.spaces {
+            if space.id == "santiago" {
+                space
+                    .pieces
+                    .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+                space.pieces.push(Group {
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: PieceState::Ordinary,
+                    count: 1,
+                });
+                space.pieces.push(Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: PieceState::Underground,
+                    count: 1,
+                });
+                space.cash.push(CashHolder {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: PieceState::Underground,
+                    cash: 1,
+                });
+            } else if space.id != "havana" {
+                space
+                    .pieces
+                    .retain(|g| !(g.faction == Faction::Government && g.kind == Kind::Police));
+            }
+        }
+        let mut game = start.game().unwrap();
+        for action in [
+            "syndicate:construct",
+            "muscle",
+            "muscle:to:havana",
+            "muscle:take:santiago:1",
+        ] {
+            decide(&mut game, action);
+        }
+        let rev = game.observe().revision;
+        game.submit(
+            Faction::M26,
+            rev,
+            &format!("{rev}:cash-transfer:santiago:26july:underground:1:to:government:police"),
+        )
+        .unwrap();
+        let view = game.observe();
+        let commit = view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::muscle::COMMIT)
+            .unwrap();
+        assert_eq!(refusal_pill(&view, commit), Some("NOT YET"));
+        assert_eq!(
+            refusal_words(&view, commit),
+            "Government transfers its Cash there"
+        );
     }
 
     /// While an agent's faction decides, no stop submits anything: the strip's Take back

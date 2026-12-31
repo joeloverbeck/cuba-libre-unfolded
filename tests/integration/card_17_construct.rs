@@ -121,9 +121,8 @@ fn three_passes(path: &Path) -> Session {
 /// Worked case: 26July, Directorio and Government Pass, and Syndicate takes Construct
 /// with Profit as 1st Eligible. It pays 5 in Havana (15 → 10); Profit's Place Cash is
 /// offered in Havana alone; Government, which then owns the Cash, may transfer it (#560);
-/// Finish asks Government, which keeps it, and that records Operation + Special Activity
-/// and settles the card once, with Cash on the map, no Launder and Syndicate Ineligible.
-/// Each pending step reopens exactly.
+/// Finish records Operation + Special Activity and settles the card once, with Cash on the map,
+/// no Launder and Syndicate Ineligible. Each pending step reopens exactly.
 #[test]
 fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once() {
     let dir = tempfile::tempdir().unwrap();

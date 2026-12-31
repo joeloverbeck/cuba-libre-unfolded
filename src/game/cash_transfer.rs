@@ -30,6 +30,12 @@ pub(crate) fn is_transfer(action: &str) -> bool {
     action.starts_with(PREFIX)
 }
 
+/// Strips any trailing `:amount:<n>` from the receiver tail of a transfer action.
+#[cfg(feature = "tabletop")]
+pub(crate) fn receiver_without_amount(rest: &str) -> &str {
+    rest.split_once(AMOUNT).map_or(rest, |(to, _)| to)
+}
+
 /// One Cash transfer: the piece that held the Cash and the piece that receives it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CashTransfer {
@@ -107,12 +113,19 @@ pub(crate) struct Held {
     repeats: Vec<(CashPlacement, u8)>,
     /// Transfers that would leave the space unchanged (pieces like the holder).
     unchanged: Vec<(CashPlacement, u8)>,
+    /// Whether Assassinate's current target was skipped as a receiver in this space.
+    blocked_by_assassinate: bool,
 }
 
 impl Held {
     /// Whether any transfer left the space unchanged (only pieces like the holder beside it).
     pub(crate) fn alike(&self) -> bool {
         !self.unchanged.is_empty()
+    }
+
+    /// Whether Assassinate's target stood beside this holder and was excluded as a receiver.
+    pub(crate) fn blocked_by_assassinate(&self) -> bool {
+        self.blocked_by_assassinate
     }
 
     /// The action that transfers `amount` of this holder's Cash to `to` (omitting `:amount:`
@@ -159,16 +172,11 @@ fn piece_label(at: &CashPlacement) -> String {
 }
 
 /// Every Cash holder in `space` with the transfers its Cash may make: any number of its
-/// markers (1..=held) to any other Guerrilla or cube there (R 4.5.2). Transfers that leave the
-/// space unchanged, or that leave the same position as one before them (#824), are withheld.
-#[cfg(feature = "tabletop")]
+/// markers (1..=held) to any other Guerrilla or cube there (R 4.5.2), excluding a piece
+/// currently being removed by Assassinate (and its group as givers, since only holder order
+/// tells them apart). Transfers that leave the space unchanged, or that leave the same
+/// position as one before them (#824), are withheld.
 pub(crate) fn held(space: &Space, assassinated: Option<&CashPlacement>) -> Vec<Held> {
-    held_excluding(space, assassinated)
-}
-
-/// As [`held`], excluding a piece currently being removed by Assassinate (and its group as
-/// givers, since only holder order tells them apart).
-fn held_excluding(space: &Space, assassinated: Option<&CashPlacement>) -> Vec<Held> {
     let before = canonical_holders(space);
     let mut left: Vec<Vec<CashHolder>> = vec![];
     cash_holders(space)
@@ -182,13 +190,15 @@ fn held_excluding(space: &Space, assassinated: Option<&CashPlacement>) -> Vec<He
                 return None;
             }
             let beside = space.without(&Pick::holder(at.piece(), holder))?;
-            let others = cash_holders(&beside)
-                .into_iter()
-                .filter(|to| assassinated.is_none_or(|asked| asked != to));
             let mut moves = vec![];
             let mut repeats = vec![];
             let mut unchanged = vec![];
-            for to in others {
+            let mut blocked_by_assassinate = false;
+            for to in cash_holders(&beside) {
+                if assassinated.is_some_and(|asked| asked == &to) {
+                    blocked_by_assassinate = true;
+                    continue;
+                }
                 let holds = beside.held_by(&to);
                 for amount in 1..=total {
                     let after = holders_after(space, &at, &to, amount);
@@ -214,6 +224,7 @@ fn held_excluding(space: &Space, assassinated: Option<&CashPlacement>) -> Vec<He
                 moves,
                 repeats,
                 unchanged,
+                blocked_by_assassinate,
             })
         })
         .collect()
@@ -254,6 +265,15 @@ fn parse_action(action: &str) -> Option<(&str, CashPlacement, CashPlacement, Opt
     Some((id, from, to, explicit_amount))
 }
 
+/// Resolves an optional explicit `:amount:<n>` against a holder's `total` Cash.
+fn resolve_amount(total: u8, explicit: Option<u8>) -> Option<u8> {
+    match explicit {
+        Some(n) if n < total => Some(n),
+        Some(_) => None,
+        None => Some(total),
+    }
+}
+
 /// The holder in `spaces` that `action` names, the receiving piece, and the Cash amount.
 fn pieces_named(
     spaces: &[Space],
@@ -262,14 +282,10 @@ fn pieces_named(
 ) -> Option<(Held, CashPlacement, u8)> {
     let (id, from, to, explicit_amount) = parse_action(action)?;
     let space = spaces.iter().find(|s| s.id == id)?;
-    let held = held_excluding(space, assassinated)
+    let held = held(space, assassinated)
         .into_iter()
         .find(|held| held.at == from)?;
-    let amount = match explicit_amount {
-        Some(n) if n < held.cash => n,
-        Some(_) => return None,
-        None => held.cash,
-    };
+    let amount = resolve_amount(held.cash, explicit_amount)?;
     Some((held, to, amount))
 }
 
@@ -308,11 +324,7 @@ pub(crate) fn transferred_cash(before: &[Space], action: &str) -> Option<CashTra
     if total == 0 {
         return None;
     }
-    let amount = match explicit_amount {
-        Some(n) if n < total => n,
-        Some(_) => return None,
-        None => total,
-    };
+    let amount = resolve_amount(total, explicit_amount)?;
     // Verify `to` exists in `beside` without needing Assassinate context (reports replay
     // accepted decisions that already passed `named`).
     let beside = space.without(&Pick::holder(from.piece(), from.holder?))?;
@@ -361,7 +373,7 @@ impl Game {
         let effect = "It costs nothing, moves no piece and leaves the open decision as it is.";
         let assassinated = self.assassinated_holder();
         for space in &self.spaces {
-            for held in held_excluding(space, assassinated) {
+            for held in held(space, assassinated) {
                 let cash = held.cash;
                 let giver = piece_label(&held.at);
                 let mut offer = |to: Option<(&CashPlacement, u8)>, label: String, said: Said| {
@@ -377,7 +389,19 @@ impl Game {
                         cash_words(cash),
                         space.name
                     );
-                    let why = if held.alike() {
+                    let why = if held.blocked_by_assassinate() {
+                        if held.alike() {
+                            format!(
+                                "Only pieces like the one that holds the Cash and Assassinate's target are in {}, and Assassinate's Cash question comes first (R 4.4.3).",
+                                space.name
+                            )
+                        } else {
+                            format!(
+                                "The only other Guerrilla or cube in {} is Assassinate's target, whose Cash question comes first (R 4.4.3).",
+                                space.name
+                            )
+                        }
+                    } else if held.alike() {
                         format!(
                             "Only pieces like the one that holds the Cash are in {}, so a transfer would change nothing.",
                             space.name

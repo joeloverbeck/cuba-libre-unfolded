@@ -3104,22 +3104,16 @@ impl Game {
         })
     }
 
-    /// The Operation that its faction executes now, or whose Finish asks others about Cash.
-    /// None is while a Launder decision (R 2.3.6) holds the end of one. Who executes and which
-    /// Special Activity is committed both read it (`CODING_STANDARDS.md`, "One authority").
+    /// The Operation that its faction executes now. None is while a Launder decision
+    /// (R 2.3.6) holds the end of one. Who executes and which Special Activity is committed
+    /// both read it (`CODING_STANDARDS.md`, "One authority").
     fn executing_operation(&self) -> Option<&OperationInProgress> {
         self.operations
             .current()
             .filter(|operation| !operation.launder_pending())
     }
 
-    /// The Operation whose steps its faction may still take.
-    fn open_operation(&self) -> Option<&OperationInProgress> {
-        self.executing_operation()
-    }
-
-    /// The faction executing now: an Operation's, also while its Finish asks about Cash, or an
-    /// open Event's.
+    /// The faction executing now: an Operation's or an open Event's.
     pub(crate) fn executing(&self) -> Option<Faction> {
         self.executing_operation()
             .map(|operation| self.acting_in(operation))
@@ -4321,7 +4315,7 @@ impl Game {
 
     /// What `faction` executes now: its open Operation, the free Rally it makes, or the Event.
     fn execution_name(&self, faction: Faction) -> &'static str {
-        match self.open_operation() {
+        match self.executing_operation() {
             Some(operation)
                 if self.operations.event_rally().is_none() || operation.faction() == faction =>
             {
@@ -4885,10 +4879,10 @@ impl Game {
         // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of
         // 2026-12-10, #530 for Limited Operations and #531 for the others).
     }
-    /// The kind of [`Self::open_operation`], which [`Observation::active_operation`] publishes
-    /// to the tabletop surfaces (#550 retro).
+    /// The kind of [`Self::executing_operation`], which [`Observation::active_operation`]
+    /// publishes to the tabletop surfaces (#550 retro).
     pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
-        Some(match self.open_operation()?.steps() {
+        Some(match self.executing_operation()?.steps() {
             Steps::Terror(_) => ActiveOperation::Terror,
             Steps::Attack(_) => ActiveOperation::Attack,
             Steps::March(_) => ActiveOperation::March,
@@ -4907,7 +4901,7 @@ impl Game {
     /// open Operation before its first real effect. A transfer is not one (R 1.5.1;
     /// #530, #531, #550).
     pub(super) fn operation_may_go_back(&self) -> bool {
-        self.open_operation()
+        self.executing_operation()
             .is_some_and(|operation| !operation.committed())
     }
     /// The terms of the transfers the executing faction may make now (R 1.5.1, 1.8 and the accepted

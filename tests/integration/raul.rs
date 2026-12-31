@@ -3190,8 +3190,7 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
         false,
     );
 
-    // 3. Open Limited Construct (unpaid & paid), the question of Directorio's Cash, and settled
-    //    Cash-bearing Construct.
+    // 3. Open Limited Construct (unpaid & paid) and settled Cash-bearing Construct.
     let path_cash = dir.path().join("raul-construct-boundaries.json");
     let mut session_cash = played_syndicate_cash_raul_handoff(&path_cash, true, true);
     act(&mut session_cash, "syndicate:limited-operation");

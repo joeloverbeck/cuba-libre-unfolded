@@ -658,7 +658,7 @@ impl Game {
         };
         if relocation.from.is_empty() {
             choice = choice.after_step(TAKE_REMEDY);
-        } else if !choice.supported {
+        } else if !choice.supported && self.relocations_refusal(destination).is_none() {
             choice = choice.after_step(OTHER_CUBES_REMEDY);
         }
         choice
