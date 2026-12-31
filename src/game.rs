@@ -3583,83 +3583,10 @@ impl Game {
     }
 }
 
-/// 26July's eight 1st Eligible Operation and Special Activity rows (R 3.3.1–3.3.4,
-/// 4.3.1–4.3.3).
-#[derive(Clone, Copy)]
-enum M26FirstAction {
-    Rally,
-    RallyInfiltrate,
-    March,
-    MarchInfiltrate,
-    Attack,
-    AttackAmbush,
-    Terror,
-    TerrorKidnap,
-}
-
-/// Card-specific presentation and availability for one of 26July's eight shared rows.
-struct M26FirstRow {
-    label: String,
-    /// Why the row is refused, or `None` where it is offered.
-    refusal: Option<Refusal>,
-    rule: &'static str,
-    said: Said,
-    remedies: Vec<String>,
-}
-
-/// Single production definition of 26July's eight 1st Eligible Operation and Special
-/// Activity rows: order, action ID, base label and accompanying Operation (R 4.3.1–4.3.3).
-const M26_FIRST_ACTIONS: [(M26FirstAction, &str, &str, Option<&str>); 8] = [
-    (M26FirstAction::Rally, "rally", "Rally · Operation", None),
-    (
-        M26FirstAction::RallyInfiltrate,
-        "rally:infiltrate",
-        "Infiltrate · with Rally",
-        Some("rally"),
-    ),
-    (M26FirstAction::March, "march", "March · Operation", None),
-    (
-        M26FirstAction::MarchInfiltrate,
-        "march:infiltrate",
-        "Infiltrate · with March",
-        Some("march"),
-    ),
-    (M26FirstAction::Attack, "attack", "Attack · Operation", None),
-    (
-        M26FirstAction::AttackAmbush,
-        "attack:ambush",
-        "Ambush · with Attack",
-        Some("attack"),
-    ),
-    (M26FirstAction::Terror, "terror", "Terror · Operation", None),
-    (
-        M26FirstAction::TerrorKidnap,
-        "terror:kidnap",
-        "Kidnap · with Terror",
-        Some("terror"),
-    ),
-];
-
 /// What 26July's Terror opens when no Eligible faction follows.
 const NO_EVENT_AFTER_26JULY: &str = "No Event: no Eligible faction follows 26July (R 2.3.4).";
 
 impl Game {
-    /// 26July's eight 1st Eligible Operation and Special Activity rows in Living Rules
-    /// order, with revision-bound `accompanies` links (R 3.3.1–3.3.4, 4.3.1–4.3.3).
-    fn m26_first_operations_and_activities(
-        &self,
-        mut row: impl FnMut(M26FirstAction, &'static str) -> M26FirstRow,
-    ) -> [Choice; 8] {
-        M26_FIRST_ACTIONS.map(|(action, id, base_label, accompanies)| {
-            let entry = row(action, base_label);
-            let offered = entry.refusal.is_none();
-            let mut choice = self.offer(id, entry.label, offered, entry.rule, entry.said);
-            choice.accompanies = accompanies.map(|op| format!("{}:{op}", self.revision));
-            choice.remedies = entry.remedies;
-            choice.refusal = entry.refusal;
-            choice
-        })
-    }
     /// `faction`'s Pass, which hands `role` to the next Eligible faction or ends the card
     /// (R 1.8, 2.3.3, 2.3.7).
     fn pass_choice(&self, faction: Faction, role: &str) -> Choice {

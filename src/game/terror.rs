@@ -10,9 +10,7 @@ mod assassinate;
 mod kidnap;
 pub(crate) use assassinate::{AssassinatePhase, Assassination};
 pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
-pub(super) use kidnap::{
-    OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, ROLL as KIDNAP_ROLL, RULE as KIDNAP_RULE,
-};
+pub(super) use kidnap::{OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, ROLL as KIDNAP_ROLL};
 
 /// Opens 26July's Terror, Directorio's and Syndicate's.
 pub(super) const M26_TERROR: &str = "terror";
