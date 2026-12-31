@@ -710,16 +710,13 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         );
     };
 
-    // Assault asks 26July where its Cash goes instead of refusing (#804).
+    // Assault handles Cash holders (#804); with only 1 Police cube in Santiago, AC 6
+    // auto-seizes the single marker onto Police without asking a one-outcome question.
     let mut start = santiago_holding(&[(State::Active, 1, 1)]);
     start.eligible = [true, false, false, true];
     let mut assault = played(&start, &["government:assault"]);
     assert!(offered(&assault, "assault:santiago:26july").supported);
-    assault.play(&[
-        "assault:santiago:26july",
-        "assault:cash:remove",
-        "end-assault",
-    ]);
+    assault.play(&["assault:santiago:26july", "end-assault"]);
     assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
 
     // Infiltrate is still blocked when Santiago's Police holds Cash (#805), naming the Cash
@@ -1127,10 +1124,10 @@ fn a_space_of_infiltrate_is_supported_when_the_free_march_carries_cash() {
     assert!(offered(&held, "infiltrate:matanzas:remove").supported);
 }
 
-/// Transport moves Cash-holding Troops (#803), while Air Strike still refuses an Active Guerrilla
-/// holding Cash until #804 and names the transfer that opens it (R 4.2.1, 4.2.2, 4.5.2).
+/// Transport moves Cash-holding Troops (#803) and Air Strike removes a Cash-holding Active
+/// Guerrilla after asking its owner where the Cash goes (R 4.2.1, 4.2.2, 4.5.2; #804).
 #[test]
-fn transport_allows_troop_cash_while_air_strike_says_when_cash_blocks_it() {
+fn transport_and_air_strike_both_work_with_cash_holders() {
     let assault = ["pass", "directorio:pass", "government:assault"];
     let mut start = Start::prepared(5);
     for space in &mut start.spaces {

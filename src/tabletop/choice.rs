@@ -1762,11 +1762,7 @@ const TWELVE_NONE: &str =
 /// decision's action, so it is a rule note (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(q) = &view.cash_question {
-        let space = view
-            .spaces
-            .iter()
-            .find(|s| s.id == q.space)
-            .map_or(q.space.as_str(), |s| s.name.as_str());
+        let space = view.space_name(&q.space);
         let line = match q.phase {
             crate::CashQuestionPhase::Owner => format!(
                 "Before {} removes a piece in {space}, transfer its Cash or let it go.",
@@ -2898,11 +2894,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
 /// works the rows, which an `agent`'s panel says above its strip instead.
 pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool) -> String {
     if let Some(q) = &view.cash_question {
-        let space = view
-            .spaces
-            .iter()
-            .find(|s| s.id == q.space)
-            .map_or(q.space.as_str(), |s| s.name.as_str());
+        let space = view.space_name(&q.space);
         let action = match q.action {
             crate::CashQuestionAction::Assault => "Assault",
             crate::CashQuestionAction::GarrisonAssault => "Free Assault",

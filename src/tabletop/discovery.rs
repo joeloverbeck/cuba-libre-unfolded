@@ -3395,8 +3395,9 @@ const DRAWN: [&str; 26] = [
 /// The same for commits that shuffled games reach too seldom: the free Rally of card 17's
 /// unshaded Event, an Assassinate whose target holds Cash, a paid Rally Base exchange whose
 /// returned Guerrilla holds Cash, Syndicate's March with Cash, a mixed-face March that
-/// Activates Cash-holding Guerrillas, and worked Garrison, Sweep, Transport and Muscle moves
-/// carrying Cash (#803).
+/// Activates Cash-holding Guerrillas, worked Garrison, Sweep, Transport and Muscle moves
+/// carrying Cash (#803), and Assault, Garrison's free Assault and Air Strike resolving Cash
+/// disposal and Seizure (#804).
 #[test]
 fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
@@ -3747,7 +3748,6 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         "directorio:pass",
         "government:garrison",
         "garrison:commit-moves",
-        "garrison:assault:ec-oriente-sierra:m26=1",
     ] {
         explore::choose(&mut garrison_assault_cash, action);
     }
@@ -3806,7 +3806,10 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         (transport_cash, "transport:move:sierra-maestra:2:cash:2"),
         (muscle_cash, "muscle:commit"),
         (assault_cash, "assault:seize:government:police"),
-        (garrison_assault_cash, "garrison:assault:cash:remove"),
+        (
+            garrison_assault_cash,
+            "garrison:assault:ec-oriente-sierra:m26=1",
+        ),
         (air_strike_cash, "air-strike:cash:remove"),
     ] {
         let before = game.observe();

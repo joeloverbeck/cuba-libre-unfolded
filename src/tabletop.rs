@@ -1895,11 +1895,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         "end-assault" | "end-construct" => format!("{}. Saved.", after.operation),
         _ if crate::Game::assault_payment_space(action).is_some() => {
             if let Some(q) = &after.cash_question {
-                let space = after
-                    .spaces
-                    .iter()
-                    .find(|s| s.id == q.space)
-                    .map_or(q.space.as_str(), |s| s.name.as_str());
+                let space = after.space_name(&q.space);
                 format!(
                     "Assault paid in {space}; {} decides Cash. Saved.",
                     after.owner.name()

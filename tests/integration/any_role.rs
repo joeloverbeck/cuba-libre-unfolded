@@ -510,11 +510,10 @@ fn only_the_executing_faction_opens_a_transfer_on_any_card() {
     assert_eq!(openers, [true; 4], "each faction opened one somewhere");
 }
 
-/// Assault removes Active enemy Guerrillas (R 3.2.4), and capturing Cash on removal is not played
-/// yet (#805). So an Assault on Havana's Active Directorio Guerrilla is refused, with that reason,
-/// on an unprepared card where Syndicate's Profit gave it Cash. Since #804 handles Assault,
-/// Bribe's removal of that Cash holder is still refused until #805, and opens once Directorio
-/// hands the Cash to a Police cube there.
+/// Bribe removes enemy Guerrillas (R 4.5.4), and asking the Cash owner on Bribe removal is
+/// left to #805. So Bribe's removal of Havana's Active Directorio Cash holder is refused with
+/// that reason on an unprepared card where Syndicate's Profit gave it Cash, and opens once
+/// Directorio hands the Cash to a Police cube there.
 #[test]
 fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card() {
     // Anastasia (45) and card 46 print Syndicate first; Armored Cars (1) prints Government first.

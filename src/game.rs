@@ -1553,6 +1553,14 @@ impl ActiveOperation {
 }
 
 impl Observation {
+    /// Display name of the space with id `id`, falling back to `id`.
+    pub(crate) fn space_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.spaces
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(id, |s| s.name.as_str())
+    }
+
     /// The other executing faction, while the authority offers it a removal or a transfer of
     /// its own beside the decision of `executing` (R 1.4.1, 1.5.1; #737).
     pub(crate) fn also_may_act(&self) -> Option<Faction> {

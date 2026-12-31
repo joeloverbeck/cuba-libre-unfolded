@@ -37,17 +37,15 @@ pub(super) fn pick_allocation_ways(
         .iter()
         .copied()
         .find(|&(faction, count)| count < space.count(group(faction)));
-    let whole: Vec<Pick> = allocation
-        .iter()
-        .map(|&(faction, _)| faction)
-        .filter(|&faction| some.is_none_or(|(split, _)| split != faction))
-        .map(|f| Pick::all(space, group(f)))
-        .collect();
     let Some((faction, count)) = some else {
+        let picks = allocation
+            .iter()
+            .map(|&(f, _)| Pick::all(space, group(f)))
+            .collect();
         return vec![PickedAllocation {
             suffix: String::new(),
             pick: None,
-            picks: whole,
+            picks,
         }];
     };
     let ways = Pick::ways(space, group(faction), count);
@@ -69,10 +67,20 @@ pub(super) fn pick_allocation_ways(
                 1 => pick.words(space),
                 _ => format!("{} {}", faction.name(), pick.words(space)),
             });
+            let picks = allocation
+                .iter()
+                .map(|&(f, _)| {
+                    if f == faction {
+                        pick.clone()
+                    } else {
+                        Pick::all(space, group(f))
+                    }
+                })
+                .collect();
             PickedAllocation {
                 suffix,
                 pick: words,
-                picks: [&whole[..], &[pick]].concat(),
+                picks,
             }
         })
         .collect()

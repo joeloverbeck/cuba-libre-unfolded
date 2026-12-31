@@ -921,15 +921,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if air_strike {
                     // The row's head already names any Cash pick beside it.
-                    if let Some(pick) = &choice.pick {
-                        choice
-                            .label
-                            .strip_suffix(&format!(" · {pick}"))
-                            .unwrap_or(&choice.label)
-                            .to_owned()
-                    } else {
-                        choice.label.clone()
-                    }
+                    head_and_pick(choice, "Air Strike").0
                 } else if reprisal {
                     if choice
                         .action()
@@ -5109,7 +5101,51 @@ mod tests {
             None
         );
 
-        // 3. Air Strike popover with bare vs Cash-holding Directorio Active Guerrilla.
+        // 3. Garrison free Assault popover with bare vs Cash-holding Directorio Active Guerrilla.
+        let mut g_start = start.clone();
+        let ec = g_start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "ec-oriente-sierra")
+            .unwrap();
+        ec.pieces.extend([
+            crate::Group {
+                faction: Faction::Government,
+                kind: crate::Kind::Troops,
+                state: State::Ordinary,
+                count: 1,
+            },
+            crate::Group {
+                faction: Faction::Directorio,
+                kind: crate::Kind::Guerrilla,
+                state: State::Active,
+                count: 2,
+            },
+        ]);
+        ec.cash.push(crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: State::Active,
+            cash: 1,
+        });
+        let mut garrison = g_start.game().unwrap();
+        choose(&mut garrison, "government:garrison");
+        choose(&mut garrison, "garrison:commit-moves");
+        let g_view = garrison.observe();
+        for action in [
+            "garrison:assault:ec-oriente-sierra:directorio=1",
+            "garrison:assault:ec-oriente-sierra:directorio=1:holders:directorio:1",
+        ] {
+            let card = content(&g_view, "ec-oriente-sierra", Some(action)).unwrap();
+            no_duplicate_pick("garrison-assault", &card);
+            assert_eq!(
+                check_card_fit(&card),
+                Vec::<String>::new(),
+                "garrison-assault {action}"
+            );
+        }
+
+        // 4. Air Strike popover with bare vs Cash-holding Directorio Active Guerrilla.
         let mut air = start.game().unwrap();
         choose(&mut air, "government:assault");
         choose(&mut air, "air-strike");

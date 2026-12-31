@@ -324,11 +324,7 @@ impl Decision {
             Stands::Open
                 if let Some(q) = &seen.cash_question =>
             {
-                let space_name = seen
-                    .spaces
-                    .iter()
-                    .find(|s| s.id == q.space)
-                    .map_or(q.space.as_str(), |s| s.name.as_str());
+                let space_name = seen.space_name(&q.space);
                 let marker = if q.total > 1 {
                     format!("Cash marker {} of {}", q.marker, q.total)
                 } else {

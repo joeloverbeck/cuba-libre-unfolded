@@ -570,19 +570,23 @@ impl Game {
         self.operations.set_steps(Steps::Garrison(garrison));
     }
 
-    /// Keeps an open unpaid Garrison plan consistent when Cash moves onto or off a Government
-    /// cube: drops uncommitted planned moves or a quantity selection leaving that space so
-    /// Government re-plans with the new Cash holders.
-    pub(in crate::game) fn garrison_follows(&mut self, moved: &cash::CashMoved) {
+    pub(super) fn garrison_clear_unpaid_plan_in(&mut self, space_id: &str) {
         let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
         if garrison.paid.is_some() {
             return;
         }
+        garrison.clear_plan_in(space_id);
+        self.operations.set_steps(Steps::Garrison(garrison));
+    }
+
+    /// Keeps an open unpaid Garrison plan consistent when Cash moves onto or off a Government
+    /// cube: drops uncommitted planned moves or a quantity selection leaving that space so
+    /// Government re-plans with the new Cash holders.
+    pub(in crate::game) fn garrison_follows(&mut self, moved: &cash::CashMoved) {
         if moved.touches(|f, k| f == FACTION && matches!(k, Kind::Troops | Kind::Police)) {
-            garrison.clear_plan_in(&moved.from.space);
-            self.operations.set_steps(Steps::Garrison(garrison));
+            self.garrison_clear_unpaid_plan_in(&moved.from.space);
         }
     }
 
@@ -1091,11 +1095,7 @@ impl Game {
                                 "Active Guerrillas",
                             );
                             let has_cash = plan.picks.iter().any(|p| p.cash(space) > 0);
-                            let cash_note = if has_cash {
-                                " Before removal, its owner chooses where each Cash marker goes or lets Government seize it (R 3.2.4, 4.5.2)."
-                            } else {
-                                ""
-                            };
+                            let cash_note = if has_cash { cash::SEIZE_CASH_NOTE } else { "" };
                             let rule = if has_cash {
                                 "R 3.2.2, 3.2.4, 4.5.2, 3.1, 1.4.1"
                             } else {
@@ -1355,7 +1355,7 @@ impl Game {
                     .into(),
             ]);
         }
-        if action.starts_with(ASSAULT_PREFIX) {
+        if action.starts_with(ASSAULT_PREFIX) && !cash::is_disposal_action(ASSAULT_PREFIX, action) {
             return Some(vec![
                 "R 3.2.2, 3.2.4: optional free Assault in 1 EC (Troops + Police count 1-for-1, 0 Resources)."
                     .into(),
@@ -2381,13 +2381,22 @@ mod tests {
         assert_eq!(game.space_named("havana").cash_of(FACTION), 0);
         assert_eq!(game.space_named("ec-pinar-la-habana").cash_of(FACTION), 1);
 
-        // Assaulting an Active Guerrilla holding Cash asks its owner and supports Seizure (#804).
+        // Assaulting an Active Guerrilla holding Cash asks its owner when a real choice exists
+        // and supports Seizure (#804); with only 1 Troop alone, AC 6 auto-seizes without asking.
         let mut assault_game = reach_first_eligible_govt();
         put_piece(
             &mut assault_game,
             "ec-pinar-la-habana",
             FACTION,
             Kind::Troops,
+            State::Ordinary,
+            1,
+        );
+        put_piece(
+            &mut assault_game,
+            "ec-pinar-la-habana",
+            FACTION,
+            Kind::Police,
             State::Ordinary,
             1,
         );
@@ -2421,6 +2430,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(assault_game.owner(), FACTION);
+        submit(
+            &mut assault_game,
+            "garrison:assault:seize:government:police",
+        );
         assert_eq!(
             assault_game
                 .space_named("ec-pinar-la-habana")

@@ -465,7 +465,7 @@ fn construct_opens(view: &Observation, limited: bool) -> bool {
                 || (muscle_spaces(view).iter()).any(|to| muscle_leaves_construct(view, to)))
 }
 
-/// Whether a Base exchange waits to hear where the Cash of the Guerrillas it replaces goes.
+/// Whether a Base exchange or a removal-time Cash/Seizure question waits to hear where Cash goes.
 pub(super) fn asks_for_cash(view: &Observation) -> bool {
     view.cash_question.is_some()
         || view.choices.iter().any(|c| {

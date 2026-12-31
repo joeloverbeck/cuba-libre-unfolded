@@ -19,6 +19,8 @@ use crate::game::*;
 const CASH_TRANSFER: &str = "cash:transfer:";
 const CASH_REMOVE: &str = "cash:remove";
 const SEIZE: &str = "seize:";
+/// Shared explanation suffix for Assault and Garrison free Assault plans that remove Cash holders.
+pub(in crate::game) const SEIZE_CASH_NOTE: &str = " Before removal, its owner chooses where each Cash marker goes or lets Government seize it (R 3.2.4, 4.5.2).";
 
 /// What happens to Cash that its owner lets go when another faction removes its piece.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,11 +256,11 @@ fn seize_destinations(walked: &Space) -> Vec<(CashPlacement, u8)> {
 /// `COMMIT_SIZE` as well as `LABEL_SIZE`, #849).
 fn destination_words(to: &CashPlacement, holds: u8) -> String {
     let base = match (to.faction, to.kind, to.state) {
-        (Faction::Government, Kind::Troops, _) => "Government Troops".to_owned(),
+        (Faction::Government, Kind::Troops, _) => "Government Troop".to_owned(),
         (Faction::Government, Kind::Police, _) => "Government Police".to_owned(),
         (faction, Kind::Guerrilla, State::Active) => format!("{} Active", faction.name()),
         (faction, Kind::Guerrilla, _) => format!("{} Underground", faction.name()),
-        (faction, kind, _) => format!("{} {:?}", faction.name(), kind),
+        _ => unreachable!("cash_holders only yields Guerrillas or Government cubes"),
     };
     if holds == 0 {
         base
@@ -327,14 +329,26 @@ impl CashRemoval {
         }
     }
 
-    /// Advances past any step that has only one legal answer: an owner with no surviving Guerrilla
-    /// or cube in the space (AC 6), or a Government Seizure with only one distinct cube in the
-    /// space.
+    /// Advances past any step that has only one legal outcome: an owner with no surviving
+    /// Guerrilla or cube in the space (Air Strike, AC 6), an Assault/Garrison owner step where
+    /// the only surviving piece(s) are identical Government cubes and transferring vs Seizure
+    /// cannot differ (last marker, or a single cube holding everything), or a Government Seizure
+    /// with only one distinct cube in the space.
     fn auto_advance(&mut self, space: &Space) {
         loop {
             if self.decisions.len() < self.owners.len() {
                 let walked = self.walked_space(space);
-                if owner_destinations(&walked).is_empty() {
+                let destinations = owner_destinations(&walked);
+                if destinations.is_empty() {
+                    self.decisions.push(MarkerChoice::LetGo);
+                    continue;
+                }
+                if self.policy == LetGoPolicy::Seize
+                    && destinations.len() == 1
+                    && seize_destinations(&walked) == destinations
+                    && (self.decisions.len() + 1 == self.owners.len()
+                        || walked.count(destinations[0].0.piece()) == 1)
+                {
                     self.decisions.push(MarkerChoice::LetGo);
                     continue;
                 }
@@ -445,9 +459,10 @@ impl CashRemoval {
                         format!("{} owns it", to.faction.name())
                     };
                     let explanation = format!(
-                        "{}{marker_tag}: transfer 1 Cash {}, {ownership}, before {} removes the piece ({rule}).",
+                        "{}{marker_tag}: transfer 1 Cash {}{}, {ownership}, before {} removes the piece ({rule}).",
                         space.name,
                         to.under(),
+                        to.face_parenthetical(),
                         action_kind.name()
                     );
                     choices.push(game.offer(&action, label, true, rule, explanation));

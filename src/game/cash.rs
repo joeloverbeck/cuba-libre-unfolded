@@ -11,7 +11,8 @@ mod pick;
 
 pub use disposal::{CashDisposition, CashQuestionAction, CashQuestionPhase, CashQuestionView};
 pub(super) use disposal::{
-    CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick, is_action as is_disposal_action,
+    CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick, SEIZE_CASH_NOTE,
+    is_action as is_disposal_action,
 };
 pub use exchange::PendingHolderCash;
 pub(super) use exchange::{

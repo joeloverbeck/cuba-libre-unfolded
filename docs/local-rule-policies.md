@@ -176,7 +176,7 @@ be transferred voluntarily under the reprint, or on refusing Cash. The later car
 the transfer for inspection only under specs [#343](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343), [#398](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/398) and [#432](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/432),
 with the [2026-11-30 ruling](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/343#issuecomment-7290409652) on a removed holder's Cash,
 which stands ([#348](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/348)). Accepted spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785) opens it on
-every card, and [#801](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/801) adds partial stacked transfers and ends the Finish question.
+every card, and [#801](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/801) adds partial stacked transfers and ends the Finish question. The implementing agent for [#804](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/804) adopted pausing voluntary Cash transfers in the active space (while keeping other spaces open) during an open Assault, Garrison free Assault, or Air Strike Cash question so pending holder ordinals stay stable; no separate owner ruling on that pause is recorded.
 
 ### Transfers between one player's factions
 

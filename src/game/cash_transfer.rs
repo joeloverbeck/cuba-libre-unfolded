@@ -482,7 +482,7 @@ impl Game {
                 && paused_id == id
             {
                 return Some(format!(
-                    "{} asks where the Cash in {} goes; that answer comes first ({}).",
+                    "{} asks where the Cash in {} goes; that answer comes first ({}; local policy, #804).",
                     question_action.name(),
                     self.space_named(paused_id).name,
                     question_action.rule()

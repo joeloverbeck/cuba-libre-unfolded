@@ -675,6 +675,21 @@ impl Game {
         target: AirStrikeTarget,
         cash: Vec<CashDisposition>,
     ) {
+        let touched_cube = cash.iter().any(|d| {
+            matches!(
+                &d.destination,
+                CashDestination::Holder(to)
+                    if to.faction == Faction::Government
+                        && matches!(to.kind, Kind::Troops | Kind::Police)
+            )
+        });
+        let touched_troops = cash.iter().any(|d| {
+            matches!(
+                &d.destination,
+                CashDestination::Holder(to)
+                    if to.faction == Faction::Government && to.kind == Kind::Troops
+            )
+        });
         self.operations
             .set_activity(Activity::AirStrike(AirStrike::Used(AirStrikeOutcome {
                 space: space_id.to_owned(),
@@ -682,6 +697,12 @@ impl Game {
                 target,
                 cash,
             })));
+        if touched_cube {
+            self.garrison_clear_unpaid_plan_in(space_id);
+        }
+        if touched_troops {
+            self.sweep_clear_unpaid_plan_in(space_id);
+        }
         self.after_government_activity_commit(false);
     }
 

@@ -374,16 +374,20 @@ impl Game {
     /// Keeps an open unpaid Sweep plan consistent when Cash moves onto or off Government Troops:
     /// drops uncommitted planned Troop moves or a quantity selection leaving that space while
     /// preserving selected Sweep destinations.
-    pub(in crate::game) fn sweep_follows(&mut self, moved: &cash::CashMoved) {
+    pub(super) fn sweep_clear_unpaid_plan_in(&mut self, space_id: &str) {
         let Some(mut sweep) = self.operations.sweep().cloned() else {
             return;
         };
         if sweep.paid.is_some() {
             return;
         }
+        sweep.clear_plan_in(space_id);
+        self.operations.set_steps(Steps::Sweep(sweep));
+    }
+
+    pub(in crate::game) fn sweep_follows(&mut self, moved: &cash::CashMoved) {
         if moved.touches(|f, k| f == FACTION && k == Kind::Troops) {
-            sweep.clear_plan_in(&moved.from.space);
-            self.operations.set_steps(Steps::Sweep(sweep));
+            self.sweep_clear_unpaid_plan_in(&moved.from.space);
         }
     }
 

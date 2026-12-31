@@ -6,6 +6,7 @@ use super::{
     cash_holders::cash_faults,
     faction_seats::Sitting,
     m26_march::{board, playing},
+    persistence::reseal,
     random_play::Match,
     seated,
     session::act,
@@ -311,17 +312,15 @@ fn assault_chooses_holder_lets_owner_save_or_government_seize_on_chosen_cube() {
 }
 
 /// R 3.2.4, 4.5.2 (#804 AC 1, AC 2, AC 3, AC 7): Multi-faction, multi-marker Assault removing
-/// Cash holders of two factions alongside a Base and an open Casino excludes every removed
-/// piece from both owners' destination lists, asks per marker in order, offers stacking vs
-/// splitting on the second Seizure marker, commits Base/Casino atomically at the end, and
-/// records pre-payment balance + Cash dispositions in Action reports.
+/// Cash holders of two factions alongside a Base excludes every removed piece from both owners'
+/// destination lists, asks per marker in canonical order, offers stacking vs splitting on the
+/// second Seizure marker, commits the Base atomically at the end, and records pre-payment
+/// balance + Cash dispositions in Action reports.
 #[test]
 fn assault_multi_faction_multi_marker_excludes_removed_pieces_and_seizes_in_order() {
     // Havana (City): 3 Troops + 1 Police = capacity 4.
-    // Targets: 26July (1 Active holding 2 Cash + 1 Base), Directorio (1 Active holding 1 Cash),
-    // Syndicate (1 open Casino + 1 Underground Guerrilla — note Syndicate's Underground protects
-    // its Casino, so let's put 26July Base + Directorio Active + 26July Active = 3 removals,
-    // plus Syndicate Underground surviving to receive Cash!).
+    // Targets: 26July (1 Active holding 2 Cash + 1 Base) and Directorio (1 Active holding 1 Cash),
+    // plus Syndicate Underground surviving to receive Cash.
     let start = board(
         &[1, 5],
         &[(
@@ -454,10 +453,9 @@ fn assault_multi_faction_multi_marker_excludes_removed_pieces_and_seizes_in_orde
 #[test]
 fn garrison_free_assault_asks_owner_seizes_and_pauses_voluntary_transfer_only_in_that_space() {
     let ec = "ec-oriente-sierra";
-    // EC has 1 Troop + 1 Police (Wait: capacity 2 if both there, so put 1 Troop + 1 Police
-    // and 3 Active 26July Guerrillas (1 holding 1 Cash, 2 bare) so capacity=2 tests AC 5 split!),
-    // plus 1 Underground Directorio Guerrilla in the EC, plus 26July Cash in Oriente (another
-    // space) with a surviving Underground 26July Guerrilla to verify non-paused transfer.
+    // EC has 1 Troop + 1 Police (capacity 2) and 3 Active 26July Guerrillas (1 holding 1 Cash,
+    // 2 bare) so capacity 2 tests AC 5 split picking, plus 1 Underground Directorio Guerrilla in
+    // the EC, plus 26July Cash in Oriente (another space) to verify non-paused voluntary transfer.
     let start = board(
         &[1, 5],
         &[
@@ -789,4 +787,339 @@ fn acting_agent_waits_and_disconnected_owner_seat_comes_back_to_cash_question() 
     let final_view = s.observe(&gov);
     assert!(final_view["state"]["cash_question"].is_null());
     assert_cash_clean(&s.room.session.observe());
+}
+
+/// Regression for #804 Spec Review (c)(1): An early Air Strike whose Cash owner transfers Cash
+/// onto a Government cube inside an unpaid Garrison or Sweep clears that origin's uncommitted
+/// cube-move plan cleanly instead of panicking in `pick::unassigned_cash` or leaving a broken
+/// move plan behind.
+#[test]
+fn early_air_strike_cash_transfer_to_govt_cube_clears_unpaid_garrison_and_sweep_plans() {
+    // 1. Unpaid Garrison: planned move from Oriente carries a Troop holding 1 Cash (with a
+    // second Troop still unassigned in Oriente). Early Air Strike hits 26July's Cash-holding
+    // Active Guerrilla in Oriente and 26July transfers its 1 Cash onto Government's 1-Cash
+    // Troop (now 2 Cash). Oriente's stale plan must clear without panicking.
+    let garrison_start = holding(
+        board(
+            &[1, 5],
+            &[(
+                "oriente",
+                0,
+                &[
+                    (Government, Troops, Ordinary, 2),
+                    (M26, Guerrilla, Active, 1),
+                ],
+            )],
+        ),
+        "oriente",
+        &[
+            ((Government, Troops, Ordinary), 1),
+            ((M26, Guerrilla, Active), 1),
+        ],
+    );
+    let mut g = playing(garrison_start);
+    g.play(&[
+        "government:garrison",
+        "garrison:origin:oriente",
+        "garrison:destination:ec-oriente-sierra",
+        "garrison:quantity:troops:cash:1:add",
+        "garrison:plan-move",
+        "air-strike",
+        "air-strike:strike:oriente:26july:guerrilla",
+        "air-strike:cash:transfer:government:troops:1",
+    ]);
+    assert_cash_clean(g.now());
+    assert_eq!(g.now().owner, Government);
+    assert!(
+        g.now().garrison.as_ref().unwrap().moves.is_empty(),
+        "stale origin plan in Oriente must be cleared"
+    );
+    // Government can re-plan with the 2-Cash Troop and commit cleanly.
+    g.play(&[
+        "garrison:origin:oriente",
+        "garrison:destination:ec-oriente-sierra",
+        "garrison:quantity:troops:cash:2:add",
+        "garrison:plan-move",
+        "garrison:commit-moves",
+        "garrison:finish",
+    ]);
+    assert_eq!(
+        held_in(&g, "ec-oriente-sierra"),
+        vec![(Government, Troops, Ordinary, 2)]
+    );
+
+    // 2. Unpaid Sweep: planned move from Oriente takes the sole bare Troop out of Oriente into
+    // adjacent Sierra Maestra. Early Air Strike's owner transfers Cash onto that bare Troop;
+    // Oriente's stale plan clears (keeping Sierra Maestra selected) and Government re-plans with
+    // the 1-Cash Troop and commits.
+    let sweep_start = holding(
+        board(
+            &[1, 5],
+            &[(
+                "oriente",
+                0,
+                &[
+                    (Government, Troops, Ordinary, 1),
+                    (M26, Guerrilla, Active, 1),
+                ],
+            )],
+        ),
+        "oriente",
+        &[((M26, Guerrilla, Active), 1)],
+    );
+    let mut sw = playing(sweep_start);
+    sw.play(&[
+        "government:sweep",
+        "sweep:dest:add:sierra-maestra",
+        "sweep:move:sierra-maestra",
+        "sweep:origin:oriente",
+        "sweep:quantity:troops:add",
+        "sweep:plan-move",
+        "air-strike",
+        "air-strike:strike:oriente:26july:guerrilla",
+        "air-strike:cash:transfer:government:troops",
+    ]);
+    assert_cash_clean(sw.now());
+    assert!(sw.now().sweep.as_ref().unwrap().moves.is_empty());
+    assert_eq!(
+        sw.now().sweep.as_ref().unwrap().destinations,
+        vec!["sierra-maestra"]
+    );
+    sw.play(&[
+        "sweep:move:sierra-maestra",
+        "sweep:origin:oriente",
+        "sweep:quantity:troops:cash:1:add",
+        "sweep:plan-move",
+        "sweep:commit",
+        "sweep:activate:sierra-maestra:none",
+        "sweep:finish",
+    ]);
+    assert_eq!(
+        held_in(&sw, "sierra-maestra"),
+        vec![(Government, Troops, Ordinary, 1)]
+    );
+}
+
+/// #804 AC 5, AC 6 & UI space-tag check:
+/// - With 3 distinct Active Guerrillas (bare, 1 Cash, 2 Cash), Government gets all 3 picks in
+///   both Assault and Air Strike, and Assault's space tag still reads `"Can remove 1 Guerrilla"`
+///   (not `"Can remove up to 1 Guerrilla"`).
+/// - With only 1 Government cube surviving in an Assault space (even against a 2-Cash holder),
+///   AC 6 auto-seizes all markers without asking a one-outcome question; with 2 bare Troops and
+///   2 markers, the owner IS asked because stacking vs splitting differs.
+#[test]
+fn distinct_cash_amounts_space_tag_and_single_cube_auto_seizure() {
+    let three_way = holding(
+        board(
+            &[1, 5],
+            &[(
+                "oriente",
+                0,
+                &[
+                    (Government, Troops, Ordinary, 1),
+                    (M26, Guerrilla, Active, 3),
+                ],
+            )],
+        ),
+        "oriente",
+        &[((M26, Guerrilla, Active), 2), ((M26, Guerrilla, Active), 1)],
+    );
+
+    // Assault offers bare, holder 1 (2 Cash) and holder 2 (1 Cash), and tag omits "up to ".
+    let mut assault = playing(three_way.clone());
+    assault.play(&["government:assault"]);
+    let picks: Vec<(&str, Option<&str>)> = assault
+        .now()
+        .choices
+        .iter()
+        .filter(|c| c.supported && c.action().starts_with("assault:oriente:26july"))
+        .map(|c| (c.action(), c.pick.as_deref()))
+        .collect();
+    assert_eq!(
+        picks,
+        vec![
+            ("assault:oriente:26july", Some("no Cash")),
+            (
+                "assault:oriente:26july:holders:m26:1",
+                Some("holding 2 Cash")
+            ),
+            (
+                "assault:oriente:26july:holders:m26:2",
+                Some("holding 1 Cash")
+            ),
+        ]
+    );
+    let reason = assault
+        .now()
+        .space_reasons
+        .iter()
+        .find(|r| r.space == "oriente")
+        .unwrap()
+        .reason
+        .as_str();
+    assert_eq!(reason, "Can remove 1 Guerrilla");
+
+    // Air Strike also offers bare, holder 1 (2 Cash) and holder 2 (1 Cash).
+    assault.play(&["air-strike"]);
+    let air_picks: Vec<(&str, Option<&str>)> = assault
+        .now()
+        .choices
+        .iter()
+        .filter(|c| c.supported && c.action().starts_with("air-strike:strike:oriente:26july:"))
+        .map(|c| (c.action(), c.pick.as_deref()))
+        .collect();
+    assert_eq!(
+        air_picks,
+        vec![
+            (
+                "air-strike:strike:oriente:26july:guerrilla",
+                Some("no Cash")
+            ),
+            (
+                "air-strike:strike:oriente:26july:guerrilla:holder:1",
+                Some("holding 2 Cash")
+            ),
+            (
+                "air-strike:strike:oriente:26july:guerrilla:holder:2",
+                Some("holding 1 Cash")
+            ),
+        ]
+    );
+
+    // AC 6 single-cube Assault: 1 Troop vs 1 Active 26July holding 2 Cash (no other piece).
+    // Every path puts both markers on that 1 Troop -> auto-seizes immediately without asking.
+    let one_cube = holding(
+        board(
+            &[1, 5],
+            &[(
+                "oriente",
+                0,
+                &[
+                    (Government, Troops, Ordinary, 1),
+                    (M26, Guerrilla, Active, 1),
+                ],
+            )],
+        ),
+        "oriente",
+        &[((M26, Guerrilla, Active), 2)],
+    );
+    let mut auto = playing(one_cube);
+    auto.play(&["government:assault", "assault:oriente:26july"]);
+    assert!(auto.now().cash_question.is_none());
+    assert_eq!(auto.now().owner, Government);
+    assert_eq!(count(&auto, "oriente", (M26, Guerrilla, Active)), 0);
+    assert_eq!(
+        held_in(&auto, "oriente"),
+        vec![(Government, Troops, Ordinary, 2)]
+    );
+    assert_cash_clean(auto.now());
+
+    // AC 6 contrast: 2 bare Troops vs 1 Active 26July holding 2 Cash -> 26July IS asked
+    // because stacking [2] vs splitting [1, 1] across the 2 Troops is a real choice.
+    let two_cubes = holding(
+        board(
+            &[1, 5],
+            &[(
+                "oriente",
+                0,
+                &[
+                    (Government, Troops, Ordinary, 2),
+                    (M26, Guerrilla, Active, 1),
+                ],
+            )],
+        ),
+        "oriente",
+        &[((M26, Guerrilla, Active), 2)],
+    );
+    let mut asked = playing(two_cubes);
+    asked.play(&["government:assault", "assault:oriente:26july"]);
+    assert_eq!(asked.now().owner, M26);
+    assert!(asked.now().cash_question.is_some());
+}
+
+/// #804 AC 3 + Format 66 refusal: Limited Garrison's free Assault in its destination Economic
+/// Center asks the Cash owner and supports Seizure, and a Format-65 save is refused leaving both
+/// the save and `.previous` byte-for-byte intact.
+#[test]
+fn limited_garrison_free_assault_seizes_and_format_65_save_is_refused_intact() {
+    // Card 17: 26July, Directorio, Government, Syndicate.
+    // 26July takes Rally (1st Eligible Operation Only) -> Directorio Passes -> Government is
+    // 2nd Eligible with Limited Operation (Limited Garrison!).
+    let ec = "ec-oriente-sierra";
+    let start = holding(
+        board(
+            &[17, 5],
+            &[
+                (
+                    "havana",
+                    0,
+                    &[
+                        (Government, Troops, Ordinary, 1),
+                        (Government, Police, Ordinary, 1),
+                    ],
+                ),
+                ("sierra-maestra", 0, &[(M26, Base, Ordinary, 1)]),
+                (ec, 0, &[(M26, Guerrilla, Active, 1)]),
+            ],
+        ),
+        ec,
+        &[((M26, Guerrilla, Active), 1)],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("limited-garrison.json");
+    let mut session = Session::create_from(&path, start).unwrap();
+    for action in [
+        "rally",
+        "paid-rally:sierra-maestra:place:1",
+        "paid-rally:finish",
+        "paid-rally:decline-launder",
+        "directorio:pass",
+        "government:garrison",
+        "garrison:origin:havana",
+        &format!("garrison:destination:{ec}"),
+        "garrison:quantity:troops:add",
+        "garrison:quantity:police:add",
+        "garrison:plan-move",
+        "garrison:commit-moves",
+        &format!("garrison:assault:{ec}:m26=1"),
+    ] {
+        act(&mut session, action);
+    }
+    assert_eq!(session.observe().owner, M26);
+    assert_eq!(
+        session.observe().cash_question.as_ref().unwrap().action,
+        CashQuestionAction::GarrisonAssault
+    );
+    act(&mut session, "garrison:assault:cash:remove");
+    assert_eq!(session.observe().owner, Government);
+    act(&mut session, "garrison:assault:seize:government:police");
+    let after = session.observe();
+    assert!(after.cash_question.is_none());
+    assert_cash_clean(&after);
+    let ec_space = after.spaces.iter().find(|s| s.id == ec).unwrap();
+    assert_eq!(
+        ec_space.cash,
+        vec![CashHolder {
+            faction: Government,
+            kind: Police,
+            state: Ordinary,
+            cash: 1,
+        }]
+    );
+    drop(session);
+
+    // Format-65 save refusal preserves both save and `.previous` byte-for-byte intact.
+    let previous = unfolded_record_replacement::previous_path(&path);
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["identity"]["format"] = serde_json::json!("65");
+    std::fs::write(&path, reseal(&record)).unwrap();
+    let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
+    let before = files();
+    let error = Session::open(&path, None).err().unwrap().to_string();
+    assert!(
+        error.contains("in format 65; this build reads format 66"),
+        "{error}"
+    );
+    assert_eq!(files(), before);
 }

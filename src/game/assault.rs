@@ -534,7 +534,26 @@ fn best_outcome(space: &Space) -> String {
         (of(Kind::Guerrilla), of(Kind::Base), plan.detail.closed)
     };
     let total = |(guerrillas, bases, casinos): (u8, u8, u8)| guerrillas + bases + casinos;
-    let all: Vec<_> = plans(space).iter().map(outcome).collect();
+    // Deduplicate sibling Cash-holder picks (`:holders:...`) so picking bare vs holder of the
+    // same targeting plan does not add "up to " to the space tag's best outcome.
+    let mut seen_base: Vec<String> = vec![];
+    let all: Vec<_> = plans(space)
+        .iter()
+        .filter(|plan| {
+            let base = plan
+                .action
+                .split(":holders:")
+                .next()
+                .unwrap_or(&plan.action);
+            if seen_base.iter().any(|seen| seen == base) {
+                false
+            } else {
+                seen_base.push(base.to_owned());
+                true
+            }
+        })
+        .map(outcome)
+        .collect();
     let most = all.iter().map(|one| total(*one)).max().unwrap_or_default();
     let best: Vec<_> = all.into_iter().filter(|one| total(*one) == most).collect();
     let up_to = if best.len() > 1 { "up to " } else { "" };
@@ -767,11 +786,7 @@ impl Game {
                 plans(space).into_iter().map(move |plan| {
                     let effect = plan.detail.effect(false);
                     let has_cash = plan.cash_held(space) > 0;
-                    let cash_note = if has_cash {
-                        " Before removal, its owner chooses where each Cash marker goes or lets Government seize it (R 3.2.4, 4.5.2)."
-                    } else {
-                        ""
-                    };
+                    let cash_note = if has_cash { cash::SEIZE_CASH_NOTE } else { "" };
                     let explanation = if funded {
                         format!(
                             "{arithmetic} {} Government pays {} ({balance} → {}). {effect}.{cash_note}",
