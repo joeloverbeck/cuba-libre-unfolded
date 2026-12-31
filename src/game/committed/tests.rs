@@ -15,8 +15,8 @@ fn play(game: &mut Game, actions: &[&str]) {
     }
 }
 
-/// Play the whole route once for each possible timing. Each group gives the decisions
-/// up to a pause and the number of steps that should precede Transport at that pause.
+/// Play the whole route once for each supplied pause, taking Transport after that
+/// group of decisions. The number says how many steps should precede Transport.
 fn check_transport(start: &Start, route: &[(&[&str], usize)]) {
     let total = route.last().unwrap().1 + 1; // All the Operation's steps and Transport.
     for (pause, &(actions, expected)) in route.iter().enumerate() {
