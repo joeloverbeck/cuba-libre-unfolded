@@ -922,7 +922,11 @@ fn a_transfer_to_the_piece_that_bribe_would_remove_asks_to_clear_the_selection()
     let mut choices = played.now().choices.iter();
     let commit = choices.find(|c| c.action() == "bribe:commit").unwrap();
     assert!(!commit.supported);
-    assert_eq!(commit.remedies, ["Clear Bribe's selection"]);
+    let ways_on = [
+        "Clear Bribe's selection",
+        "Government transfers its Cash there",
+    ];
+    assert_eq!(commit.remedies, ways_on);
     played.play(&["bribe:clear", "bribe:remove:havana:police", "bribe:commit"]);
     assert_eq!(cash(&played, "havana"), ["Government Troops Ordinary 1"]);
     assert_eq!(count(at(&played, "havana"), police), 0);

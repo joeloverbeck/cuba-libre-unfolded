@@ -575,6 +575,21 @@ impl Game {
         }
     }
 
+    /// Why neither `bribe` nor any Bribe of it and a second piece can commit; `None` where one can.
+    fn completed_refusal(&self, bribe: &Bribe) -> Option<Said> {
+        let space = self.space_named(&bribe.space);
+        let mut refusal = self.bribe_commit_refusal(bribe);
+        for second in targets(space) {
+            if refusal.is_none() {
+                break;
+            }
+            if selection_refusal(space, Some(bribe), &second).is_none() {
+                refusal = self.bribe_commit_refusal(&bribe.with(&second));
+            }
+        }
+        refusal
+    }
+
     /// Why `piece` in `space` cannot join the selection now, with whether clearing it would
     /// change that; `None` where a Bribe that includes it can commit.
     fn piece_refusal(
@@ -600,17 +615,7 @@ impl Game {
                 clearing_helps && self.piece_refusal(None, space, piece).is_none(),
             ));
         }
-        let one = Bribe::adding(selected, &space.id, piece);
-        let mut refusal = self.bribe_commit_refusal(&one);
-        for second in targets(space) {
-            if refusal.is_none() {
-                break;
-            }
-            if selection_refusal(space, Some(&one), &second).is_none() {
-                refusal = self.bribe_commit_refusal(&one.with(&second));
-            }
-        }
-        let refusal = refusal?;
+        let refusal = self.completed_refusal(&Bribe::adding(selected, &space.id, piece))?;
         let reason = if needs_cash() {
             Said::words(NEEDS_CASH).gist(Gist::CashBlocks)
         } else {
@@ -841,13 +846,20 @@ impl Game {
             self.space_named(&bribe.space).name
         );
         if let Some(refusal) = self.bribe_commit_refusal(bribe) {
-            // A piece joins the selection only where some Bribe with it can commit, so a selection
-            // that cannot commit has one piece and a second that serves, unless a piece that it
-            // would remove has received Cash since.
-            let stands = self.after_bribe(bribe).is_ok();
-            return self
-                .offer(COMMIT, label, false, RULE, refusal)
-                .after_step(if stands { SECOND_REMEDY } else { CLEAR_REMEDY });
+            if self.completed_refusal(bribe).is_none() {
+                return self
+                    .offer(COMMIT, label, false, RULE, refusal)
+                    .after_step(SECOND_REMEDY);
+            }
+            // A piece joins the selection only where some Bribe with it can commit, so Cash that
+            // has moved since is in the way.
+            let reason = Said::words(NEEDS_CASH).gist(Gist::CashBlocks);
+            let blocked = self.offer(COMMIT, label, false, RULE, reason);
+            return if self.bribe_is_possible() {
+                blocked.after_step(CLEAR_REMEDY)
+            } else {
+                blocked
+            };
         }
         let owed = self
             .activity_before_payment()

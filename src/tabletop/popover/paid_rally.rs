@@ -475,16 +475,20 @@ fn pending_commit_card(
         .map(|c| c.id.clone());
     let effect = pending.action();
     let preview = payment_preview(view, place, commit);
+    // No holder is left where their owner has transferred the Cash since they were picked.
     let summary = if preview.is_some() {
         match pending.holders.len() {
-            // Their owner has transferred the Cash since they were picked.
             0 => "Neither holds Cash now.",
             1 => "1 Cash holder · Cash destination ready.",
             _ => "2 Cash holders · Cash destination ready.",
         }
         .into()
     } else if stopped_by_cost(commit) {
-        "Cash destination ready · needs 1 Resource.".into()
+        match pending.holders.len() {
+            0 => "Neither holds Cash now · needs 1 Resource.",
+            _ => "Cash destination ready · needs 1 Resource.",
+        }
+        .into()
     } else {
         "Pending Base exchange is obsolete.".into()
     };
@@ -1657,6 +1661,13 @@ mod tests {
         let card = super::super::content(&given.observe(), "camaguey-province", None).unwrap();
         let pending = card.rally.as_ref().unwrap().pending.as_ref().unwrap();
         assert_eq!(pending.summary, "Neither holds Cash now.");
+        given.resources[FACTION.index()] = 0;
+        let card = super::super::content(&given.observe(), "camaguey-province", None).unwrap();
+        let pending = card.rally.as_ref().unwrap().pending.as_ref().unwrap();
+        assert_eq!(
+            pending.summary,
+            "Neither holds Cash now · needs 1 Resource."
+        );
         let view = game.observe();
         let slot1 = super::super::content(&view, "camaguey-province", None).unwrap();
         assert_eq!(slot1.kind, CardKind::HolderReturn);

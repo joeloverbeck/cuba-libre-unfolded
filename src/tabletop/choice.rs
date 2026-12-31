@@ -3657,6 +3657,7 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
                 _ => "Choose other cubes first",
             }),
         ),
+        bribe::COMMIT if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         bribe::COMMIT => ("CHOOSE FIRST", Some("Choose a second piece first")),
         fangio_shaded::COMMIT => match &view.fangio_shaded {
             Some(event) if !event.obsolete.is_empty() => {
