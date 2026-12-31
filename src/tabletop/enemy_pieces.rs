@@ -411,7 +411,9 @@ pub(super) fn draw(
                 ..default()
             },
             BackgroundColor(DESK),
-            GlobalZIndex(3),
+            // Above the panel's frame and below a piece's ring: equal levels have no order.
+            GlobalZIndex(2),
+            ZIndex(1),
             Pickable::IGNORE,
             Part("enemy-pieces:band".into()),
         ));
