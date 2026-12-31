@@ -63,6 +63,7 @@ mod discovery;
 mod double_press;
 mod eligibility;
 mod emblems;
+mod enemy_pieces;
 mod execution;
 mod faction_seats;
 mod flight;

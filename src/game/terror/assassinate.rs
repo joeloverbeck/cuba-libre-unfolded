@@ -315,8 +315,8 @@ impl Game {
                 removal_group(group.kind, group.state)
             );
             let target = target_label(group.faction, group.kind, group.state);
-            let held = space.holders_of(group.piece()).len() as u8;
-            if group.count > held {
+            let held = space.holders_of(group.piece());
+            if usize::from(group.count) > held.len() {
                 let (verb, explanation) = if group.kind == Kind::Casino {
                     (
                         "Close",
@@ -328,18 +328,20 @@ impl Game {
                         "Return one chosen enemy piece to its Available Forces.",
                     )
                 };
-                let label = if held == 0 {
+                let label = if held.is_empty() {
                     format!("{verb} {target}")
                 } else {
                     format!("{verb} {target}, no Cash")
                 };
-                choices.push(self.offer(&key, label, true, RULE, explanation));
+                let take = self.offer(&key, label, true, RULE, explanation);
+                choices.push(take.for_enemy(group, 0));
             }
             let holder = holder_label(&target);
-            for ordinal in 1..=held {
+            for (ordinal, cash) in (1..).zip(held) {
                 choices.push(self.offer(&format!("{key}:{ordinal}"),
                     format!("Remove {holder} · Cash holder {ordinal}"), true, RULE,
-                    "The Cash owner chooses to transfer or remove its Cash before the piece leaves (R 4.5.2)."));
+                    "The Cash owner chooses to transfer or remove its Cash before the piece leaves (R 4.5.2).")
+                    .for_enemy(group, cash));
             }
         }
         choices

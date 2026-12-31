@@ -66,19 +66,10 @@ impl CashPlacement {
     /// for a piece already holding Cash, "… · holding Cash" and from the group's 2nd
     /// such piece "… · 2nd holding Cash".
     pub fn row_label(&self) -> String {
-        let face = match (self.kind, self.state) {
-            (Kind::Guerrilla, State::Active) => " · Active",
-            (Kind::Guerrilla, _) => " · Underground",
-            _ => "",
-        };
         let held = self
             .holder
             .map_or(String::new(), |n| format!(" · {}holding Cash", nth(n)));
-        format!(
-            "{} {}{face}{held}",
-            self.faction.name(),
-            holder_kind(self.kind)
-        )
+        held_piece(self.piece()) + &held
     }
 
     /// Single-line row label for compact panel rows and commit buttons (such as
@@ -150,6 +141,30 @@ impl CashPlacement {
             self.under(),
             self.faction.name()
         )
+    }
+}
+
+/// A piece that can hold Cash, whether it does or not: "Government Police", "Directorio
+/// Guerrilla · Underground".
+pub(in crate::game) fn held_piece((faction, kind, state): Piece) -> String {
+    let face = match (kind, state) {
+        (Kind::Guerrilla, State::Active) => " · Active",
+        (Kind::Guerrilla, _) => " · Underground",
+        _ => "",
+    };
+    format!("{} {}{face}", faction.name(), holder_kind(kind))
+}
+
+/// `piece` with the Cash it holds, 0 for none: "Government Police · holding 2 Cash". Where the words
+/// stand for several holders it gives each amount, "holding 1 or 2 Cash".
+pub(in crate::game) fn holding(piece: String, amounts: &[u8]) -> String {
+    match amounts {
+        [] | [0] => piece,
+        [others @ .., most] => {
+            let mut amounts: Vec<String> = others.iter().map(u8::to_string).collect();
+            amounts.push(super::cash_words(*most));
+            format!("{piece} · holding {}", amounts.join(" or "))
+        }
     }
 }
 

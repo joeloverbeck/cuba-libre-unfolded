@@ -99,14 +99,17 @@ fn check_attack_panel(view: &Value, actions: &[&str]) {
         "active Attack should have no menu section headings"
     );
     let instruction = choice_part(view, "attack instruction");
-    let mut bottom = rect_of(&instruction["bounds"])[3];
+    let mut before = rect_of(&instruction["bounds"]);
+    let content = before[3];
     for action in actions {
-        let row = choice_part(view, &format!("option:{action}"));
-        let [_, top, _, row_bottom] = rect_of(&row["bounds"]);
+        let option = choice_part(view, &format!("option:{action}"));
+        let bounds = rect_of(&option["bounds"]);
+        let [left, top, ..] = bounds;
+        // An option row stands below the one before it, and an enemy piece may stand beside it.
         assert!(
-            top >= bottom,
-            "{action} at {top} overlaps the preceding content ending at {bottom}"
+            top >= content && (top >= before[3] || left >= before[2]),
+            "{action} at {bounds:?} overlaps the preceding content at {before:?}"
         );
-        bottom = row_bottom;
+        before = bounds;
     }
 }

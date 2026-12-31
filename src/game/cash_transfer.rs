@@ -8,7 +8,8 @@
 //! the holder. The receiver's ordinal among its group's holders is counted with the giving
 //! piece set aside.
 use super::cash::{
-    CashDestination, CashMoved, CashPlacement, Pick, cash_holders, cash_words, holder_kind,
+    CashDestination, CashMoved, CashPlacement, Pick, cash_holders, cash_words, held_piece,
+    holder_kind, holding,
 };
 use super::*;
 
@@ -153,22 +154,8 @@ impl Receiver {
     /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
     /// alike but for their Cash, so the amount says which one is meant.
     pub(crate) fn label(&self) -> String {
-        let piece = piece_label(&self.at);
-        match self.holds {
-            0 => piece,
-            holds => format!("{piece} · holding {}", cash_words(holds)),
-        }
+        holding(held_piece(self.at.piece()), &[self.holds])
     }
-}
-
-/// A piece's faction, kind and face, whether it holds Cash or not: "Government Police",
-/// "Directorio Guerrilla · Underground".
-fn piece_label(at: &CashPlacement) -> String {
-    let bare = CashPlacement {
-        holder: None,
-        ..at.clone()
-    };
-    bare.row_label()
 }
 
 /// Every Cash holder in `space` with the transfers its Cash may make: any number of its
@@ -387,7 +374,7 @@ impl Game {
         for space in &self.spaces {
             for held in held(space, assassinated, paused) {
                 let cash = held.cash;
-                let giver = piece_label(&held.at);
+                let giver = held_piece(held.at.piece());
                 let mut offer = |to: Option<(&CashPlacement, u8)>, label: String, said: Said| {
                     let mut choice = self
                         .offer(&held.action(to), label, to.is_some(), RULE, said)

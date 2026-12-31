@@ -17,6 +17,7 @@ mod committed;
 pub(crate) use committed::CommittedStep;
 mod construct;
 mod counts;
+mod enemy_piece;
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
@@ -123,6 +124,7 @@ pub use construct::{
     CONSTRUCT_COST, CloseItem, CloseTag, CloseTarget, ConstructPlan, ConstructResolution,
     HolderRow, ProfitSide, ProfitView, Selection,
 };
+pub use enemy_piece::EnemyPiece;
 pub use fangio::{Fangio, FangioCity, FangioShift, FangioView};
 pub use fangio_shaded::{FangioShaded, FangioShadedRow, FangioShadedView, ShadedEffect};
 pub use garrison::{
@@ -1725,6 +1727,9 @@ pub struct Choice {
     /// of several such choices: "no Cash", "holding 2 Cash". Its label ends with it.
     #[serde(skip)]
     pub pick: Option<String>,
+    /// The enemy piece that a choice of Attack, Ambush or Assassinate removes, or refuses to.
+    #[serde(skip)]
+    pub enemy: Option<EnemyPiece>,
 }
 impl Choice {
     /// This choice for the pieces that `words` tell from others of their kind.
@@ -3680,6 +3685,7 @@ impl Game {
             preview: None,
             rule_notes: vec![],
             pick: None,
+            enemy: None,
         }
     }
 }
