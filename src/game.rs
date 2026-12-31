@@ -876,9 +876,6 @@ pub struct Game {
     operations: Operations,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) transfer: Option<Transfer>,
-    /// The question a Finish puts to each other Cash owner (R 4.5.2).
-    #[serde(deserialize_with = "Option::deserialize")]
-    cash_ask: Option<cash_transfer::CashAsk>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) removal: Option<Removal>,
     pub(crate) action: ActionChoice,
@@ -1422,10 +1419,6 @@ pub struct Observation {
     /// The Sequence of Play box Construct's Finish records, while Construct is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construct_box: Option<SequenceBox>,
-    /// The Cash owner a Finish asks now: it transfers its Cash or
-    /// keeps it before the action ends (R 4.5.2; local policy).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cash_ask: Option<Faction>,
     /// The last card has settled and the draw deck is empty, so the game has ended. This
     /// build names no winner.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1476,6 +1469,9 @@ pub struct Observation {
     pub(crate) committed_steps: Vec<CommittedStep>,
     #[serde(skip_serializing)]
     pub(crate) assassinate_phase: Option<AssassinatePhase>,
+    #[serde(skip_serializing)]
+    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+    pub(crate) assassinated_holder: Option<CashPlacement>,
     #[serde(skip_serializing)]
     pub(crate) assassination: Option<Assassination>,
     /// The Operation currently executing, decided once by [`Game::active_operation`]
@@ -2271,7 +2267,6 @@ impl Game {
             muscle: self.muscle_view(),
             bribe: self.bribe_view(),
             owed_terror: self.owed_terror().map(str::to_owned),
-            cash_ask: self.cash_asked(),
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
             kidnap: self.kidnap().cloned(),
@@ -2280,6 +2275,7 @@ impl Game {
             terror: self.terror_view(),
             committed_steps: self.committed_steps(),
             assassinate_phase: self.assassinate_phase(),
+            assassinated_holder: self.assassinated_holder().cloned(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),
             subvert_open: self.selecting_subvert(),
@@ -2308,13 +2304,6 @@ impl Game {
     }
     /// Where the play stands: who executes what, or who decides next and why.
     fn status(&self) -> String {
-        if let Some(asked) = self.cash_asked() {
-            return format!(
-                "{} {}",
-                cash_transfer::asks(asked),
-                cash_transfer::before_the_action_ends(self.executing())
-            );
-        }
         self.card_status()
     }
 
@@ -2323,10 +2312,7 @@ impl Game {
     /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
         let rally = self.operations.rally().filter(|rally| {
-            !rally.launder_pending
-                && self.cash_ask.is_none()
-                && self.transfer.is_none()
-                && self.removal.is_none()
+            !rally.launder_pending && self.transfer.is_none() && self.removal.is_none()
         });
         if !self.selecting_infiltrate()
             && !self.selecting_subvert()
@@ -2533,7 +2519,7 @@ impl Game {
                 || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
                 || action == paid_rally::FINISH
                 || action == paid_rally::DECLINE_LAUNDER
-                || cash_transfer::commits(action)
+                || cash_transfer::is_transfer(action)
                 || manifesto::is_placement(action)
                 || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
                 || subvert::resolves(action)
@@ -2836,7 +2822,7 @@ impl Game {
             || action.starts_with(attack::PREFIX) && action != attack::ROLL
             || action.starts_with(terror::PREFIX)
             || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
-            || cash_transfer::commits(action)
+            || cash_transfer::is_transfer(action)
             || subvert::resolves(action)
             || transport::resolves(action)
             || air_strike::resolves(action)
@@ -2986,8 +2972,6 @@ impl Game {
             notes.extend(terror);
         } else if let Some(rally) = self.paid_rally_notes(after, action) {
             notes.extend(rally);
-        } else if let Some(cash) = self.cash_transfer_notes(after, action) {
-            notes.extend(cash);
         } else if let Some(construct) = self.construct_notes(after, action) {
             notes.extend(construct);
         } else if let Some(train) = self.train_notes(after, action) {
@@ -3129,11 +3113,9 @@ impl Game {
             .filter(|operation| !operation.launder_pending())
     }
 
-    /// The Operation whose steps its faction may still take: not one that has finished and
-    /// waits for the answers about Cash.
+    /// The Operation whose steps its faction may still take.
     fn open_operation(&self) -> Option<&OperationInProgress> {
         self.executing_operation()
-            .filter(|_| self.cash_ask.is_none())
     }
 
     /// The faction executing now: an Operation's, also while its Finish asks about Cash, or an
@@ -3559,13 +3541,10 @@ impl Game {
             })
             .collect()
     }
-    /// Who decides now: the Cash owner a Finish asks, a pending giver, the
-    /// executor of a Manifesto side decision, the faction placing under the Manifesto, or
-    /// the owner of another open action.
+    /// Who decides now: a pending giver, the executor of a Manifesto side decision, the faction
+    /// placing under the Manifesto, or the owner of another open action.
     pub(crate) fn owner(&self) -> Faction {
-        if let Some(asked) = self.cash_asked() {
-            asked
-        } else if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
+        if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
         } else if let Some(operation) = self.operations.current() {
             self.assassination_owner()
@@ -3855,9 +3834,6 @@ impl Game {
 
     /// Every choice offered now: the open decision's, then each Cash owner's transfers.
     pub(crate) fn choices(&self) -> Vec<Choice> {
-        if let Some(asked) = self.cash_asked() {
-            return self.cash_ask_choices(asked);
-        }
         let mut choices = self.decision_choices();
         choices.extend(self.cash_transfer_choices());
         self.refuse_what_cash_blocks(&mut choices);
@@ -4609,10 +4585,6 @@ impl Game {
         if cash_transfer::is_transfer(action) {
             return self.apply_cash_transfer(action);
         }
-        if action == cash_transfer::KEEP {
-            self.record_or_ask_cash_owner();
-            return Ok(());
-        }
         // Withdrawing a request leaves the open Operation or Event as it is, so it comes
         // before the Operations' own handlers (local policy, #757); nothing has moved.
         if action == actions::WITHDRAW {
@@ -4700,7 +4672,7 @@ impl Game {
                     let rally = self.operations.rally_mut().expect("Paid Rally is open");
                     rally.launder_pending = true;
                 } else {
-                    self.record_or_ask_cash_owner();
+                    self.finish_operation();
                 }
                 self.transfer = None;
             }
@@ -4710,7 +4682,7 @@ impl Game {
                     .rally_mut()
                     .expect("Paid Rally Launder is pending");
                 rally.launder_pending = false;
-                self.record_or_ask_cash_owner();
+                self.finish_operation();
             }
             MANIFESTO_DECLINE => {
                 self.manifesto

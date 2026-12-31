@@ -907,7 +907,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "62", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "63", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1349,7 +1349,6 @@ fn paid_rally_cash_fields_serialize_explicitly_and_refuse_missing_fields() {
         "profit:place:havana:directorio:underground",
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
         "event:unshaded",
         "fangio:shift:havana",
@@ -5571,7 +5570,6 @@ fn a_save_reopens_in_the_middle_of_each_kind_of_operation() {
                 "profit:place:havana:government:police",
                 "profit:commit",
                 "end-construct",
-                "keep-cash",
             ],
             Syndicate,
             with(Operation::Construct, SpecialActivity::Profit),

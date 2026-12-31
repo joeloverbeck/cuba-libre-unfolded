@@ -304,6 +304,29 @@ impl Space {
         holder.map_or(0, |index| self.cash.remove(index).cash)
     }
 
+    /// Moves `amount` Cash from `from` to `to` (counted with `from` set aside, as
+    /// `cash_holders` lists the remaining pieces), returning how much Cash stays with `from`.
+    pub(in crate::game) fn transfer_cash(
+        &mut self,
+        from: &CashPlacement,
+        to: &CashPlacement,
+        amount: u8,
+    ) -> u8 {
+        let index = from
+            .holder
+            .and_then(|k| self.holder_index(from.piece(), k))
+            .expect("the named holder");
+        let mut giver = self.cash.remove(index);
+        debug_assert!(amount > 0 && amount <= giver.cash);
+        self.give_cash(to, amount);
+        giver.cash -= amount;
+        let remained = giver.cash;
+        if remained > 0 {
+            self.cash.insert(index, giver);
+        }
+        remained
+    }
+
     /// Takes 1 Cash from under each of the `holders`, which may name one more than once. All are
     /// counted as they stand before any marker goes.
     pub(in crate::game) fn take_each(&mut self, holders: &[(Piece, u8)]) {

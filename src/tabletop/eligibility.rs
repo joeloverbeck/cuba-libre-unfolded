@@ -1499,7 +1499,6 @@ mod tests {
             "profit:commit",
             "construct:havana:place",
             "end-construct",
-            "keep-cash",
         ] {
             submit(&mut game, action);
         }

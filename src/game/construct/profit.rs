@@ -231,10 +231,14 @@ impl CloseItem {
         };
         let holder = space.placement((SYNDICATE, Kind::Guerrilla, state), Some(holder));
         let (holder, n) = if holder == moved.from {
-            // It went with the rest of its holder's, on top of what the piece that took it had.
-            let taker = moved.taker(space)?;
-            let had = space.held_by(&taker) - moved.cash;
-            (taker, had + self.n)
+            if self.n <= moved.remained {
+                (holder, self.n)
+            } else {
+                // Moved markers sit on top of what the piece that took them had.
+                let taker = moved.taker(space)?;
+                let had = space.held_by(&taker) - moved.cash;
+                (taker, had + (self.n - moved.remained))
+            }
         } else {
             (moved.follow(&holder, space)?, self.n)
         };

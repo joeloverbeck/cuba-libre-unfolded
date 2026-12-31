@@ -1180,7 +1180,6 @@ fn families(
             _ => "returns its Guerrillas",
         }),
         ["close-casino", ..] => named("closes its own Casino"),
-        ["keep-cash"] => Ok(vec![]),
         ["cash-transfer", _, from, _, _, "to", to, ..] => {
             let faction = |slug| Faction::ALL.into_iter().find(|f| f.slug() == slug).unwrap();
             let (from, to) = (faction(from), faction(to));
@@ -3177,15 +3176,12 @@ const ROUTES: &[Route] = &[
     },
 ];
 
-/// Plays a route, then a Pass by each faction still Eligible. An owner asked at the end
-/// about its Cash keeps it (R 4.5.2).
+/// Plays a route, then a Pass by each faction still Eligible.
 fn route_play(route: &Route) -> Play {
     let (name, seed) = (route.name, route.seed);
     let mut played = Match::played(seed, route.decisions);
     while played.now().current_card == 17 {
-        let ends = |action: &str| {
-            action.ends_with("pass") || ["advance-card", "keep-cash"].contains(&action)
-        };
+        let ends = |action: &str| action.ends_with("pass") || action == "advance-card";
         let mut choices = played.now().choices.iter().filter(|c| c.supported);
         let next = choices.find(|c| ends(c.action()));
         let next = next.unwrap_or_else(|| panic!("{name} does not settle"));

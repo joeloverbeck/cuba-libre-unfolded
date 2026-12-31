@@ -140,9 +140,6 @@ pub struct State {
     pub removal: Option<Removal>,
     pub transfer: Option<Transfer>,
     pub transfer_terms: Vec<TransferTerms>,
-    /// The Cash owner a Finish asks now (R 4.5.2; local policy).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cash_ask: Option<Faction>,
     /// Indexed by a faction's number.
     pub resources: [u8; 4],
     pub standings: Vec<Standing>,
@@ -317,19 +314,6 @@ impl Decision {
                 "You set this Transfer request aside. It stays yours to answer until it is answered or withdrawn."
                     .to_owned()
             }
-            Stands::Open if yours && seen.cash_ask.is_some() => {
-                format!(
-                    "{}. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, {} (local policy; R 4.5.2).",
-                    crate::game::cash_transfer::has_finished(seen.executing),
-                    crate::game::cash_transfer::before_the_action_ends(seen.executing)
-                )
-            }
-            Stands::Open if let Some(asked) = seen.cash_ask => format!(
-                "{}. {} {} (local policy; R 4.5.2).",
-                crate::game::cash_transfer::has_finished(seen.executing),
-                crate::game::cash_transfer::asks(asked),
-                crate::game::cash_transfer::before_the_action_ends(seen.executing)
-            ),
             Stands::Open if yours && rally_launder_pending => {
                 "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to finish the Rally."
                     .to_owned()
@@ -442,7 +426,6 @@ impl State {
             removal: seen.removal.clone(),
             transfer: seen.transfer.clone(),
             transfer_terms: seen.transfer_terms.clone(),
-            cash_ask: seen.cash_ask,
             resources: seen.resources,
             standings: seen.standings.clone(),
             spaces: seen.spaces.iter().map(Space::of).collect(),

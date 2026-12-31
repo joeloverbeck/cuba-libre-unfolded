@@ -115,7 +115,13 @@ pub(super) fn walk(seed: u64, most: usize, at: impl FnMut(&Match, &mut Picks)) {
                 picks,
                 first_word,
                 |_| true,
-                &["pass", "terror:finish", "end-assault", "done-removal"],
+                &[
+                    "pass",
+                    "terror:finish",
+                    "end-assault",
+                    "done-removal",
+                    "cash-transfer",
+                ],
             )
         },
         at,

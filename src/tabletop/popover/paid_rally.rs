@@ -1654,7 +1654,10 @@ mod tests {
             let give =
                 "cash-transfer:camaguey-province:directorio:underground:1:to:government:troops";
             let view = given.observe();
-            let give = view.choices.iter().find(|c| c.action().starts_with(give));
+            let give = view
+                .choices
+                .iter()
+                .find(|c| c.action().starts_with(give) && !c.action().contains(":amount:"));
             let give = give.unwrap();
             given.submit(FACTION, view.revision, &give.id).unwrap();
         }

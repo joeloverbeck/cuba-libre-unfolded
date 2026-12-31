@@ -478,10 +478,9 @@ impl Game {
                     format!(" and using {}", activity.name())
                 });
             format!(
-                "Record {} after paying in {spaces} {unit}{used}. {name} becomes Ineligible{} (R 2.3.4, 2.3.7).{}",
+                "Record {} after paying in {spaces} {unit}{used}. {name} becomes Ineligible{} (R 2.3.4, 2.3.7).",
                 self.finishing().box_taken.record_words(),
                 self.for_preview_card(),
-                self.cash_ask_note()
             )
         };
         let owes = rally.resolutions.is_empty();
@@ -873,6 +872,8 @@ impl Game {
                 notes.push(
                     "Closes Rally's payment step. Because Cash is held on the map after a paid space, R 2.3.6 opens the Launder decision.",
                 );
+            } else if after.card_adjustment().is_some() {
+                notes.push(self.card_ends_note());
             }
         } else if action == DECLINE_LAUNDER {
             notes.push(self.paid_rally_decline_note());
@@ -923,9 +924,6 @@ impl Game {
             .any(|c| c.action() == DECLINE_LAUNDER)
         {
             self.apply(DECLINE_LAUNDER).unwrap();
-        }
-        while self.cash_ask.is_some() {
-            self.apply("keep-cash").unwrap();
         }
     }
 }
@@ -2714,9 +2712,6 @@ pub(crate) mod tests {
             );
             assert!(view.eligibility.next_card.is_none());
             game.apply(DECLINE_LAUNDER).unwrap();
-            // Government may still transfer its Cash in Havana before the card ends (R 4.5.2).
-            assert_eq!(game.observe().cash_ask, Some(Faction::Government));
-            game.apply("keep-cash").unwrap();
             assert!(game.observe().eligibility.next_card.is_some());
         }
     }

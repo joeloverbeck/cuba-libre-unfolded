@@ -1275,7 +1275,7 @@ fn every_report_of_random_matches_says_what_was_committed() {
                     // through its action, and for the rest the bound set before them (#207).
                     let (most_words, most_articles) = match report.action {
                         Action::Construct => (1835, 14),
-                        Action::PaidRally => (2473, 18),
+                        Action::PaidRally => (2950, 24),
                         Action::March => (2221, 18),
                         Action::Attack => (2502, 21),
                         Action::Manifesto => (2471, 20),
@@ -2373,7 +2373,13 @@ mod reader {
                         let to = pieces.iter().position(|part| *part == "to").unwrap();
                         let space = seen.spaces.iter().find(|s| s.id == *id).unwrap();
                         let from = CashPiece::named(&pieces[..to]);
-                        let to = CashPiece::named(&pieces[to + 1..]);
+                        let rest = &pieces[to + 1..];
+                        let (to_parts, amount) =
+                            match rest.iter().position(|part| *part == "amount") {
+                                Some(at) => (&rest[..at], rest[at + 1].parse::<u8>().unwrap()),
+                                None => (rest, from.cash(space)),
+                            };
+                        let to = CashPiece::named(to_parts);
                         let still = if from.faction == to.faction {
                             "still "
                         } else {
@@ -2383,7 +2389,7 @@ mod reader {
                         done.cash_moved.push(format!(
                             "{}: {} Cash goes from {} to {}, {} {still}owns it.",
                             space.name,
-                            from.cash(space),
+                            amount,
                             from.whose(),
                             to.whose(),
                             to.faction.name(),
@@ -3082,7 +3088,6 @@ mod reader {
             .concat()
             .contains(&action)
             && !(after.paid_rally.as_ref()).is_some_and(|rally| rally.launder_pending);
-        let answered = before.cash_ask.is_some();
         let on_card = played.decisions[..=i].iter().rev();
         let placed = on_card
             .take_while(|(_, a)| a != "advance-card")
@@ -3091,7 +3096,7 @@ mod reader {
         if resolves_event(action) || (placement_decision(action) && placed == 4) {
             return true;
         }
-        after.cash_ask.is_none() && (finished || answered || (resolved(after) && !resolved(before)))
+        finished || (resolved(after) && !resolved(before))
     }
 
     /// Whether `report` says what `played` committed between its revisions, all of it and
@@ -3488,14 +3493,6 @@ mod reader {
     }
 
     fn summary(executor: Faction, done: &Done, after: &Observation) -> Option<String> {
-        // Local policy, "Voluntary Cash transfers": a Finish asks each other Cash owner once.
-        if let Some(asked) = after.cash_ask {
-            return Some(format!(
-                "{} has finished. {} transfers its Cash or keeps it.",
-                executor.name(),
-                asked.name()
-            ));
-        }
         for ((giver, recipient), told) in &done.transfers {
             if let Some(request) = pending(*giver, *recipient, told) {
                 return Some(request);

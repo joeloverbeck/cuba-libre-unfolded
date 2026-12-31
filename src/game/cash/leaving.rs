@@ -167,11 +167,13 @@ pub(in crate::game) fn destinations_after_return(
 pub(in crate::game) struct CashMoved {
     /// That piece, by its order until then.
     pub from: CashPlacement,
-    /// How much it held, all of which moved.
+    /// How much Cash moved off it.
     pub cash: u8,
-    /// Whether it has left the space too. Otherwise it stays there and holds no Cash.
+    /// How much Cash stayed on `from` (0 when all Cash left or `from` left the space).
+    pub remained: u8,
+    /// Whether it has left the space too. Otherwise it stays there with `remained` Cash.
     pub left: bool,
-    /// Where the Cash went, by the receiving piece's order once the Cash had left its holder.
+    /// Where the Cash went, by the receiving piece's order with `from` set aside.
     pub to: CashDestination,
 }
 
@@ -181,9 +183,21 @@ impl CashMoved {
         let CashDestination::Holder(to) = &self.to else {
             return None;
         };
-        // One that held none is now the last of its group's holders.
-        let last = space.holders_of(to.piece()).len() as u8;
-        Some(space.placement(to.piece(), Some(to.holder.unwrap_or(last))))
+        // One that held none is now the last of its group's holders. Where `from` kept some Cash
+        // at its original index, an existing holder of the same group at or after `from` sits one
+        // place later than its ordinal with `from` set aside.
+        let holder = match to.holder {
+            None => space.holders_of(to.piece()).len() as u8,
+            Some(k)
+                if self.remained > 0
+                    && to.piece() == self.from.piece()
+                    && self.from.holder.is_some_and(|from| k >= from) =>
+            {
+                k + 1
+            }
+            Some(k) => k,
+        };
+        Some(space.placement(to.piece(), Some(holder)))
     }
 
     /// The piece that a choice named as `chosen`, by its order now that this Cash has moved in its
@@ -191,15 +205,19 @@ impl CashMoved {
     pub fn follow(&self, chosen: &CashPlacement, space: &Space) -> Option<CashPlacement> {
         let piece = chosen.piece();
         let emptied = self.from.holder.expect("the piece that held the Cash");
-        let holder = match chosen.holder {
-            Some(k) if piece == self.from.piece() && k == emptied => {
-                if self.left {
-                    return None;
+        let holder = if self.remained > 0 {
+            chosen.holder
+        } else {
+            match chosen.holder {
+                Some(k) if piece == self.from.piece() && k == emptied => {
+                    if self.left {
+                        return None;
+                    }
+                    None
                 }
-                None
+                Some(k) if piece == self.from.piece() && k > emptied => Some(k - 1),
+                holder => holder,
             }
-            Some(k) if piece == self.from.piece() && k > emptied => Some(k - 1),
-            holder => holder,
         };
         // With every piece of the group holding Cash now, a chosen one that held none is the one
         // that took it.
@@ -405,6 +423,7 @@ impl Game {
         self.follow_cash(&CashMoved {
             from: taken.holder,
             cash: taken.cash,
+            remained: 0,
             left: true,
             to: destination,
         });

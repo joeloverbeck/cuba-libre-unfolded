@@ -497,10 +497,7 @@ impl Game {
     fn finish_terror_choice(&self, terror: &Terror, choices: &[Choice]) -> Choice {
         let owed = self.terror_reserve(terror).map(|(space, _)| space);
         if owed.is_none() && !terror.resolved.is_empty() {
-            let mut explanation = self.finishing().to_record();
-            if terror.faction == Faction::Syndicate {
-                explanation.push_str(&self.cash_ask_note());
-            }
+            let explanation = self.finishing().to_record();
             return self.offer(FINISH, "Finish Terror", true, "R 2.3.4, 2.3.7", explanation);
         }
         let finish = self
@@ -674,15 +671,7 @@ impl Game {
 
     pub(super) fn apply_terror(&mut self, action: &str) -> Result<(), String> {
         if action == FINISH {
-            if self
-                .operations
-                .terror()
-                .is_some_and(|t| t.faction == Faction::Syndicate)
-            {
-                self.record_or_ask_cash_owner();
-            } else {
-                self.finish_operation();
-            }
+            self.finish_operation();
             return Ok(());
         }
         let (id, toward, holder) = target(action).ok_or("Unknown Terror choice.")?;

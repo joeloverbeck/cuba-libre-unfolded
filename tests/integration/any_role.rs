@@ -525,7 +525,6 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card(
         "profit:commit",
         "construct:havana:place",
         "end-construct",
-        "keep-cash",
         "directorio:march",
         "march:origin:havana",
         "march:destination:la-habana",
@@ -575,20 +574,26 @@ fn an_owner_may_hand_over_its_cash_at_every_decision_on_any_card() {
         let mut choices = view.choices.iter().filter(|c| c.supported);
         let open = choices.any(|c| c.action() != "advance-card");
         for space in view.spaces.iter().filter(|_| open) {
-            let to = |holder: &str| -> Vec<String> {
-                let held = space.cash.iter();
-                let held = held.filter_map(|p| group(p.faction, p.kind, p.state));
-                let several = held.filter(|held| held == holder).count() > 1;
-                let groups = space.pieces.iter();
-                let groups = groups.filter_map(|p| group(p.faction, p.kind, p.state));
-                groups.filter(|to| to != holder || several).collect()
-            };
             for held in &space.cash {
-                if view.cash_ask.is_some_and(|asked| asked != held.faction) {
-                    continue;
-                }
                 let from = group(held.faction, held.kind, held.state).unwrap();
-                for to in to(&from) {
+                let same_holders = space
+                    .cash
+                    .iter()
+                    .filter(|p| p.piece() == held.piece())
+                    .count();
+                let same_count = space
+                    .pieces
+                    .iter()
+                    .filter(|p| p.piece() == held.piece())
+                    .map(|p| p.count)
+                    .sum::<u8>();
+                let within_group = same_holders > 1 || (held.cash > 1 && same_count > 1);
+                for to in space
+                    .pieces
+                    .iter()
+                    .filter_map(|p| group(p.faction, p.kind, p.state))
+                    .filter(|to| *to != from || within_group)
+                {
                     expected.insert((held.faction.name(), space.id.clone(), from.clone(), to));
                 }
             }

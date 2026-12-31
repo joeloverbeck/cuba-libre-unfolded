@@ -404,7 +404,6 @@ const TOLD: &[&str] = &[
     "cards",
     "carried_cash",
     "cash",
-    "cash_ask",
     "cash_available",
     "cash_moves",
     "choice",
@@ -3160,11 +3159,13 @@ fn syndicate_s_seat_plays_muscle_and_government_s_sees_its_cubes_move() {
     }
 }
 
-/// #560: Cash that reaches a seat's faction does not wake it, and its view names the Cash,
-/// the piece that holds it and the transfers it may make while Syndicate decides. Finish
-/// wakes the owner it asks; a new owner is asked in turn; keeping the Cash settles the card.
+/// #560, #801: Cash that reaches a seat's faction does not wake it, and its view names the
+/// Cash, the piece that holds it and the transfers it may make while another faction decides.
+/// An agent moves Cash during a human's turn, a human moves Cash during an agent's turn, a
+/// stale request is refused without effect, and Syndicate's Finish settles directly without
+/// asking separately.
 #[test]
-fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question() {
+fn a_cash_owner_s_seat_and_the_human_transfer_during_each_other_s_turns() {
     let mut s = Sitting::new();
     for action in [
         "pass",
@@ -3190,7 +3191,7 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     assert_eq!(actions(&s.observe(&directorio)), [""; 0]);
     let asleep = [s.wait(&government), s.wait(&directorio)];
 
-    // Profit gives Directorio the Cash: Syndicate still decides, so nobody wakes.
+    // Profit gives Directorio the Cash: human Syndicate still decides, so nobody wakes.
     s.human("profit:commit");
     assert_eq!(asleep.map(|wait| s.answer(wait)), [None, None]);
     let view = s.observe(&directorio);
@@ -3207,11 +3208,22 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     let wrong = s.choice(&government, to_police);
     s.refused(wrong);
 
-    // Directorio gives it to Government while Syndicate decides. Government now owns it
-    // and is not woken; Directorio has nothing left to transfer.
+    // Agent Directorio gives Cash to agent Government during human Syndicate's turn.
+    let rev_before_transfer = s.room.session.observe().revision;
     s.applied(&directorio, to_police);
     assert_eq!(asleep.map(|wait| s.answer(wait)), [None, None]);
     assert_eq!(actions(&s.observe(&directorio)), [""; 0]);
+    // Stale transfer request at the earlier revision is refused without effect.
+    let stale_id = format!("{rev_before_transfer}:{to_troops}");
+    let before_stale = s.room.session.observe();
+    s.refused(json!({
+        "op": "choose",
+        "player": directorio,
+        "revision": rev_before_transfer,
+        "id": stale_id,
+    }));
+    assert_eq!(s.room.session.observe(), before_stale);
+
     let view = s.observe(&government);
     assert_eq!(view["decision"]["yours"], false);
     assert_eq!(holders(&view), [("Government".into(), "Police".into(), 1)]);
@@ -3219,79 +3231,120 @@ fn a_cash_owner_s_seat_transfers_at_any_time_and_is_woken_only_by_the_question()
     let own = "cash-transfer:havana:government:police:1:to:government:troops";
     assert_eq!(actions(&view), [own, back]);
 
-    // Its brief says that it may.
+    // Its brief says that it may, and mentions no separate Finish question.
     let brief = json!(Brief::of(&s.room.session.observe(), Government)).to_string();
-    let said = "Until the card settles, the owner of Cash may also transfer it";
+    let said = "Until the card settles, the owner of Cash may also transfer any number of a holder's markers";
     assert!(brief.contains(said), "{brief}");
+    assert!(!brief.contains("asked once"), "{brief}");
 
-    // Syndicate finishes: Government is asked, and only it wakes.
-    s.human("end-construct");
-    let told = s.answer(asleep[0]).expect("Government is asked");
-    assert_eq!(told["status"], "decision");
-    assert!(s.answer(asleep[1]).is_none());
-    let view = &told["view"];
-    assert_eq!(view["state"]["cash_ask"], "Government");
-    assert_eq!(
-        view["decision"]["note"],
-        "Syndicate has finished. Transfer your Cash to another Guerrilla or cube in its space, or keep it. You are asked once, before Syndicate's action ends (local policy; R 4.5.2)."
-    );
-    assert_eq!(actions(view), [own, back, "keep-cash"]);
-    same_choices_as_the_table(&mut s, &government, "end-construct");
-    let waiting = s.observe(&directorio);
-    assert_eq!(waiting["decision"]["yours"], false);
-    assert_eq!(
-        waiting["decision"]["note"],
-        "Syndicate has finished. Government transfers its Cash or keeps it before Syndicate's action ends (local policy; R 4.5.2)."
-    );
-
-    // The report so far tells the asked faction where its Cash came from.
-    let line = "Havana: 1 Cash goes from Directorio's Guerrilla (Underground) to Government's Police, Government owns it.";
-    assert!(view["results"].to_string().contains(line), "{view}");
-
-    // Government gives it back, so Directorio is asked in turn and keeps it.
-    s.applied(&government, back);
-    let told = s.answer(asleep[1]).expect("Directorio is asked");
-    assert_eq!(actions(&told["view"]), [to_troops, to_police, "keep-cash"]);
-    let settled = s.applied(&directorio, "keep-cash");
-    assert!(settled["view"]["state"].get("cash_ask").is_none());
+    // Hand Syndicate to an agent and take Government back: now the human moves Government's
+    // Cash during agent Syndicate's turn, and agent Syndicate's stale Finish is refused.
+    let syndicate = s.seat(Syndicate);
+    s.take_back(Government);
+    let syn_view = s.observe(&syndicate);
+    assert_eq!(syn_view["decision"]["yours"], true);
+    let stale_rev = syn_view["revision"].as_u64().unwrap();
+    // Human moves Government's Cash from Police to Troops while agent Syndicate decides.
+    let rev = s.room.session.observe().revision;
+    s.room
+        .session
+        .submit(Government, rev, &format!("{rev}:{own}"))
+        .unwrap();
+    assert_eq!(s.room.session.observe().owner, Syndicate);
+    // Agent Syndicate's stale submission at `stale_rev` is refused without mutating state.
+    let before_stale = s.room.session.observe();
+    s.refused(json!({
+        "op": "choose",
+        "player": syndicate,
+        "revision": stale_rev,
+        "id": format!("{stale_rev}:end-construct"),
+    }));
+    assert_eq!(s.room.session.observe(), before_stale);
+    // Agent Syndicate finishes at the new revision -> settles card 17 directly (#801).
+    let settled = s.applied(&syndicate, "end-construct");
+    assert_eq!(settled["view"]["decision"]["stands"], "card");
     assert_eq!(
         holders(&settled["view"]),
-        [("Directorio".into(), "Guerrilla".into(), 1)]
+        [("Government".into(), "Troops".into(), 1)]
     );
+    let line = "Havana: 1 Cash goes from Directorio's Guerrilla (Underground) to Government's Police, Government owns it.";
+    assert!(settled["view"]["results"].to_string().contains(line));
     assert_eq!(s.room.session.game().observe().current_card, 17);
 }
 
-/// #560: the question survives a change of player. A session that joins while its faction
-/// is asked sees it, and the human who takes the faction back answers it.
+/// #801 (AC 6, AC 7): Partial stacked Cash transfers work across human and agent seats in
+/// both directions (agent during human's turn, human during agent's turn), stale requests are
+/// refused without effect, and reopening the save restores the exact same open decision.
 #[test]
-fn the_question_at_finish_passes_between_the_human_and_a_seat() {
-    let mut s = Sitting::new();
-    for action in [
-        "pass",
-        "directorio:pass",
-        "government:pass",
-        "syndicate:construct",
-        "construct:havana:place",
-        "profit",
-        "profit:place:havana:government:troops",
-        "profit:commit",
-        "end-construct",
-    ] {
-        s.human(action);
-    }
+fn partial_cash_transfers_work_between_human_and_agent_and_reopen_same_decision() {
+    let mut start = cuba_libre_unfolded::Start {
+        current_card: 7,
+        draw_deck: vec![45],
+        eligible: [false, false, false, true],
+        resources: [20; 4],
+        ..cuba_libre_unfolded::Start::standard(1)
+    };
+    let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    havana.cash.push(cuba_libre_unfolded::CashHolder {
+        faction: Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 2,
+    });
+    let mut s = Sitting::starting(start);
+    s.human("syndicate:construct");
+    s.human("construct:havana:place");
     let government = s.seat(Government);
-    let view = s.observe(&government);
-    assert_eq!(view["decision"]["yours"], true);
-    assert_eq!(actions(&view).last().unwrap(), "keep-cash");
+
+    // 1. Agent Government moves 1 of 2 Cash during human Syndicate's open Construct.
+    let split = "cash-transfer:havana:government:police:1:to:directorio:underground:amount:1";
+    let all = "cash-transfer:havana:government:police:1:to:directorio:underground";
+    let rev_before = s.room.session.observe().revision;
+    s.applied(&government, split);
+    assert_eq!(s.room.session.observe().owner, Syndicate);
+    assert_eq!(s.room.session.observe().executing, Some(Syndicate));
+    // Stale transfer at the earlier revision is refused without mutating state.
+    let snapshot = s.room.session.observe();
+    s.refused(json!({
+        "op": "choose",
+        "player": government,
+        "revision": rev_before,
+        "id": format!("{rev_before}:{all}"),
+    }));
+    assert_eq!(s.room.session.observe(), snapshot);
+
+    // 2. Hand Syndicate to an agent, take Government back: human Government moves its remaining
+    // 1 Cash during agent Syndicate's open Construct, and agent Syndicate's stale Finish fails.
+    let syndicate = s.seat(Syndicate);
     s.take_back(Government);
-    let gone = s.choice(&government, "keep-cash");
-    assert_eq!(s.ask(gone)["status"], "closed");
-    assert!(s.room.session.game().observe().cash_ask.is_some());
-    s.human("keep-cash");
-    assert_eq!(
-        s.room.session.game().observe().choices[0].action(),
-        "advance-card"
-    );
+    let stale_rev = s.observe(&syndicate)["revision"].as_u64().unwrap();
+    let rev = s.room.session.observe().revision;
+    s.room
+        .session
+        .submit(
+            Government,
+            rev,
+            &format!("{rev}:cash-transfer:havana:government:police:1:to:government:troops"),
+        )
+        .unwrap();
+    assert_eq!(s.room.session.observe().owner, Syndicate);
+    let after_human = s.room.session.observe();
+    s.refused(json!({
+        "op": "choose",
+        "player": syndicate,
+        "revision": stale_rev,
+        "id": format!("{stale_rev}:end-construct"),
+    }));
+    assert_eq!(s.room.session.observe(), after_human);
+
+    // 3. Save reopens with the exact same open Construct decision and split Cash holders.
+    let reopened = Session::open(&s.room.path, None).unwrap();
+    assert_eq!(reopened.observe(), after_human);
+    drop(reopened);
+
+    // Agent Syndicate finishes at the new revision cleanly.
+    let settled = s.applied(&syndicate, "end-construct");
+    assert_eq!(settled["view"]["decision"]["stands"], "card");
 }
 
 // --- Recovery -----------------------------------------------------------------------

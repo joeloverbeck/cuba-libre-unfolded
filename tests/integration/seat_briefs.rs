@@ -619,7 +619,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             | "authorize" | "decline" | "wait" | "reopen" | "back" | "back-to-choice"
             | "remove" | "done-removal" | "terror:finish" | "end-assault" | "end-construct"
             | "advance-card" | "manifesto" | "the-twelve" | "fangio" | "cash-transfer"
-            | "keep-cash" | "withdraw-request" => vec![],
+            | "withdraw-request" => vec![],
             _ => panic!("{action}"),
         },
     }
@@ -692,7 +692,6 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
         "profit:place:havana:government:troops",
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
     ] {
         explore::choose(&mut game, action);
@@ -733,7 +732,6 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
         "paid-rally:decline-launder",
-        "keep-cash",
         "advance-card",
     ] {
         explore::choose(&mut shaded, action);

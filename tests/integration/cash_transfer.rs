@@ -105,7 +105,6 @@ fn a_returned_holder_s_cash_goes_where_syndicate_chooses_and_restarts_exactly() 
     // Construct finishes as before; the Cash stays Directorio's.
     act(&mut session, "done-removal");
     act(&mut session, "end-construct");
-    super::raul::keep_cash(&mut session);
     let ended = session.observe();
     assert_eq!(ended.choices.len(), 1);
     assert_eq!(ended.choices[0].action(), "advance-card");
@@ -171,7 +170,6 @@ fn syndicate_returns_the_holder_while_its_other_guerrilla_stays() {
     assert_eq!(session.observe(), after);
     act(&mut session, "done-removal");
     act(&mut session, "end-construct");
-    super::raul::keep_cash(&mut session);
     let ended = session.observe();
     assert_eq!(ended.choices.len(), 1);
     assert_eq!(ended.choices[0].action(), "advance-card");

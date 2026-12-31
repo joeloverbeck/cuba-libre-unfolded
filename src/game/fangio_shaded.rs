@@ -878,9 +878,6 @@ mod tests {
             .chain(extra.iter().copied())
             .chain(["end-construct", "advance-card"])
         {
-            while action == "advance-card" && game.observe().cash_ask.is_some() {
-                game.apply("keep-cash").unwrap();
-            }
             game.apply(action)
                 .unwrap_or_else(|e| panic!("{action}: {e}"));
         }

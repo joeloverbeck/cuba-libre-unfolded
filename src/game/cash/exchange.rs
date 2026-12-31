@@ -214,27 +214,29 @@ pub(in crate::game) fn exchange_follows(
     let from = moved.from.piece();
     let emptied = moved.from.holder.expect("the piece that held the Cash");
     let mut kept_piece = None;
-    for (slot, holder) in holders.iter_mut().enumerate() {
-        if (faction, holder.kind, holder.state) != from || holder.obsolete {
-            continue;
+    if moved.remained == 0 {
+        for (slot, holder) in holders.iter_mut().enumerate() {
+            if (faction, holder.kind, holder.state) != from || holder.obsolete {
+                continue;
+            }
+            if holder.holder > emptied {
+                holder.holder -= 1;
+            } else if holder.holder == emptied && moved.left {
+                holder.obsolete = true;
+            } else if holder.holder == emptied {
+                kept_piece = Some(slot);
+            }
         }
-        if holder.holder > emptied {
-            holder.holder -= 1;
-        } else if holder.holder == emptied && moved.left {
-            holder.obsolete = true;
-        } else if holder.holder == emptied {
-            kept_piece = Some(slot);
+        // The chosen piece stays in the exchange, and holds no Cash now.
+        if let Some(slot) = kept_piece {
+            holders.remove(slot);
+            holders[slot..]
+                .iter_mut()
+                .for_each(PendingHolderCash::ask_again);
         }
-    }
-    // The chosen piece stays in the exchange, and holds no Cash now.
-    if let Some(slot) = kept_piece {
-        holders.remove(slot);
-        holders[slot..]
-            .iter_mut()
-            .for_each(PendingHolderCash::ask_again);
-    }
-    if kept_piece.is_none() {
-        renumbered(holders, from, 0);
+        if kept_piece.is_none() {
+            renumbered(holders, from, 0);
+        }
     }
     let CashDestination::Holder(to) = &moved.to else {
         return;

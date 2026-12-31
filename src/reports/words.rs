@@ -26,16 +26,6 @@ pub(super) fn returned_cash(returned: &crate::ReturnedCash) -> String {
     }
 }
 
-/// The question a Finish puts to `owner` before the action ends, under the
-/// headline of the `finished` faction's Action report.
-pub(super) fn cash_ask(finished: Faction, owner: Faction) -> String {
-    format!(
-        "{} has finished. {}.",
-        finished.name(),
-        crate::game::cash_transfer::asks(owner)
-    )
-}
-
 /// The most spaces a headline names; it counts more.
 const NAMED: usize = 3;
 
