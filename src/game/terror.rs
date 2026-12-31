@@ -1,7 +1,10 @@
 //! 26July's, Directorio's and Syndicate's Terror (R 3.3.4): any spaces with one of its
 //! Underground Guerrillas, one after the other, with Kidnap, Assassinate or Bribe (R 4.3.3,
 //! 4.4.3, 4.5.4).
-use super::*;
+use super::{
+    cash::{Way, split_holder},
+    *,
+};
 
 mod assassinate;
 mod kidnap;
@@ -15,8 +18,8 @@ pub(super) use kidnap::{
 pub(super) const M26_TERROR: &str = "terror";
 pub(super) const DIRECTORIO_TERROR: &str = "directorio:terror";
 pub(super) const SYNDICATE_TERROR: &str = "syndicate:terror";
-/// Every action of an open Terror. Followed by the space, and by [`OPPOSITION`] or [`NEUTRAL`]
-/// where 26July chooses between them.
+/// Every action of an open Terror. Followed by the space, by [`OPPOSITION`] or [`NEUTRAL`]
+/// where 26July chooses between them, and by the holder that turns ([`Way::id`]).
 pub(crate) const PREFIX: &str = "terror:";
 pub(crate) const FINISH: &str = "terror:finish";
 const OPPOSITION: &str = ":opposition";
@@ -166,22 +169,27 @@ fn ways(space: &Space, faction: Faction) -> &'static [(&'static str, Toward)] {
     }
 }
 
-/// The space and the way that `action` names.
-fn target(action: &str) -> Option<(&str, Toward)> {
-    let target = action.strip_prefix(PREFIX)?;
+/// The space and the way that `action` names, and the holder that it Activates.
+fn target(action: &str) -> Option<(&str, Toward, Option<u8>)> {
+    let (target, holder) = split_holder(action.strip_prefix(PREFIX)?);
     Some(if let Some(id) = target.strip_suffix(OPPOSITION) {
-        (id, Toward::ActiveOpposition)
+        (id, Toward::ActiveOpposition, holder)
     } else {
         let id = target.strip_suffix(NEUTRAL).unwrap_or(target);
-        (id, Toward::Neutral)
+        (id, Toward::Neutral, holder)
     })
+}
+
+/// The Guerrillas of which `faction`'s Terror Activates one.
+fn activated(faction: Faction) -> cash::Piece {
+    (faction, Kind::Guerrilla, State::Underground)
 }
 
 /// The way that `action` names, where 26July chooses between two in its space.
 #[cfg(feature = "tabletop")]
 pub(crate) fn way(action: &str) -> Option<&'static str> {
-    let (id, toward) = target(action)?;
-    let named = action.len() > PREFIX.len() + id.len();
+    let (id, toward, _) = target(action)?;
+    let named = split_holder(action).0.len() > PREFIX.len() + id.len();
     named.then(|| toward.words())
 }
 
@@ -296,21 +304,6 @@ impl Game {
                     )
                     .refused_as(Refusal::NoSpace);
             }
-            let can_bribe_active = self.spaces.iter().any(bribe::has_bribable_active_syndicate);
-            if !has_underground && !can_bribe_active {
-                return self
-                    .offer(
-                        id,
-                        label,
-                        false,
-                        rule,
-                        Said::stop(
-                            "No space has an Underground Syndicate Guerrilla, and every Active one holds Cash, which this build does not let Bribe flip (R 4.5.2, 4.5.4; local policy, #559).",
-                        )
-                        .gist(Gist::CashBlocks),
-                    )
-                    .refused_as(Refusal::NoSpace);
-            }
             let said = if limited {
                 Said::words(format!(
                     "Activate 1 Underground Syndicate Guerrilla in one space. {effects} No Special Activity (R 2.3.5)."
@@ -406,9 +399,13 @@ impl Game {
         let needs = price + owed.map_or(0, |(_, reserve)| reserve);
         let balance = self.resources[faction.index()];
         if closed.is_none() && balance >= needs {
-            let ways = ways(space, faction).iter();
-            return ways
-                .map(|(way, toward)| self.terror_way(space, way, *toward))
+            let picks = Pick::one(space, activated(faction));
+            return ways(space, faction)
+                .iter()
+                .flat_map(|(way, toward)| {
+                    let pick = |pick| self.terror_way(space, way, *toward, pick);
+                    picks.iter().map(pick).collect::<Vec<_>>()
+                })
                 .collect();
         }
         let short = closed.is_none();
@@ -439,18 +436,22 @@ impl Game {
         vec![choice.at(&space.id, true).stopped_by_cost(unpayable)]
     }
 
-    /// Terror in `space`, which shifts it `toward` where it is a City or Province.
-    fn terror_way(&self, space: &Space, way: &str, toward: Toward) -> Choice {
+    /// Terror in `space` by the Guerrilla of `pick`, which shifts it `toward` where it is a City or
+    /// Province.
+    fn terror_way(&self, space: &Space, way: &str, toward: Toward, pick: &Way) -> Choice {
         let populated = space.terrain != Terrain::EconomicCenter;
         let direction = toward.words();
         let name = &space.name;
-        let label = if way.is_empty() {
-            format!("Terror · {name}")
-        } else {
-            format!("Terror · {name} · {direction}")
-        };
+        let mut label = format!("Terror · {name}");
+        if !way.is_empty() {
+            label += &format!(" · {direction}");
+        }
         let pay = if populated { "1 Resource" } else { "nothing" };
         let mut does = format!("Pay {pay}. Activate 1 Underground Guerrilla");
+        if let Some(words) = &pick.words {
+            label += &format!(" · {words}");
+            does += &format!(" ({words})");
+        }
         if self.marker_supply().available > 0 && !space.sabotage {
             let marker = if populated { "Terror" } else { "Sabotage" };
             does += &format!("; place a {marker} marker");
@@ -463,7 +464,7 @@ impl Game {
         for stays in self.terror_leaves(space, toward) {
             does += &format!(" {stays}");
         }
-        let id = format!("{PREFIX}{}{way}", space.id);
+        let id = format!("{PREFIX}{}{way}{}", space.id, pick.id);
         self.offer(&id, label, true, RULE, does).at(&space.id, true)
     }
 
@@ -487,7 +488,7 @@ impl Game {
 
     /// The notes of the preview of `action`, where it takes Terror in a space.
     pub(super) fn terror_notes(&self, action: &str) -> Option<Vec<String>> {
-        let (id, toward) = target(action)?;
+        let (id, toward, _) = target(action)?;
         let space = self.spaces.iter().find(|space| space.id == id)?;
         Some(self.terror_leaves(space, toward))
     }
@@ -562,12 +563,11 @@ impl Game {
     }
 
     /// The least that a Syndicate Terror space could cost after an early Bribe: 0 if an economic
-    /// center already holds an Underground or bribable Active Syndicate Guerrilla, else 1.
+    /// center already holds a Syndicate Guerrilla, which Bribe can flip where it is Active, else 1.
     pub(super) fn syndicate_terror_early_bribe_cost(&self) -> u8 {
         let free_ec = self.spaces.iter().any(|space| {
             space.terrain == Terrain::EconomicCenter
-                && (underground(space, Faction::Syndicate) > 0
-                    || bribe::has_bribable_active_syndicate(space))
+                && total(&space.pieces, Faction::Syndicate, Kind::Guerrilla) > 0
         });
         u8::from(!free_ec)
     }
@@ -684,7 +684,7 @@ impl Game {
             }
             return Ok(());
         }
-        let (id, toward) = target(action).ok_or("Unknown Terror choice.")?;
+        let (id, toward, holder) = target(action).ok_or("Unknown Terror choice.")?;
         let marker_available = self.marker_supply().available > 0;
         let terror = self.operations.terror().ok_or("No Terror is open.")?;
         let faction = terror.faction;
@@ -692,9 +692,10 @@ impl Game {
         let space = spaces
             .find(|space| space.id == id)
             .ok_or("Unknown Terror space.")?;
+        let turned = Pick::named(space, activated(faction), holder);
+        space.turn(&turned.ok_or("Unknown Terror choice.")?, State::Active)?;
         let paid = cost(space);
         self.operations.pay(paid, &mut self.resources);
-        space.activate_one(faction)?;
         // An economic center has at most 1 Sabotage marker, and never a level (R 1.6.1, 3.3.4).
         let marker = marker_available && !space.sabotage;
         if space.terrain == Terrain::EconomicCenter {

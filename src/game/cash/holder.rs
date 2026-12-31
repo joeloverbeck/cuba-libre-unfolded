@@ -291,6 +291,29 @@ impl Space {
         Some(index)
     }
 
+    /// The Cash that the piece `at` holds.
+    pub(in crate::game) fn held_by(&self, at: &CashPlacement) -> u8 {
+        let holder = at.holder.and_then(|k| self.holder_index(at.piece(), k));
+        holder.map_or(0, |index| self.cash[index].cash)
+    }
+
+    /// Takes all Cash from under the piece `at`, which stays here, and gives how much it was.
+    pub(in crate::game) fn take_cash(&mut self, at: &CashPlacement) -> u8 {
+        let holder = at.holder.and_then(|k| self.holder_index(at.piece(), k));
+        holder.map_or(0, |index| self.cash.remove(index).cash)
+    }
+
+    /// Takes 1 Cash from under each of the `holders`, which may name one more than once. All are
+    /// counted as they stand before any marker goes.
+    pub(in crate::game) fn take_each(&mut self, holders: &[(Piece, u8)]) {
+        let index = |&(piece, k): &(Piece, u8)| self.holder_index(piece, k);
+        let indexes: Vec<usize> = holders.iter().filter_map(index).collect();
+        for index in indexes {
+            self.cash[index].cash -= 1;
+        }
+        self.cash.retain(|held| held.cash > 0);
+    }
+
     /// Puts `cash` markers under the piece `to` names: one of its group's existing
     /// holders, or a piece of the group holding none (R 4.5.2).
     pub(in crate::game) fn give_cash(&mut self, to: &CashPlacement, cash: u8) {

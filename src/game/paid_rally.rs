@@ -1672,27 +1672,8 @@ impl Game {
     /// Launder, and a removal before Rally (R 1.4.1). `None` for another step.
     pub(super) fn paid_rally_notes(&self, after: &Game, action: &str) -> Option<Vec<Note>> {
         let mut notes = said::Notes::default();
-        if let Some((space_id, rally_action)) = payment(action) {
+        if payment(action).is_some() {
             notes.push("Pay 1 Resource and use this space for Rally (R 3.1, 3.3.1).");
-            if let Some(rally) = self.operations.rally()
-                && let RallyAction::FlipUnderground(n) = rally_action
-                && n > 0
-            {
-                let faction = rally.faction;
-                let faction_name = faction.name();
-                let space = self.space_named(space_id);
-                let turned = Pick::all(space, guerrilla(faction, State::Active));
-                let carried = turned.cash(space);
-                if carried > 0 {
-                    notes.push(Note::of(
-                        NoteKind::CarriedCash,
-                        format!(
-                            "{carried} Cash moves Underground with {faction_name}'s {} and stays {faction_name}'s (R 4.5.2).",
-                            if n == 1 { "Guerrilla" } else { "Guerrillas" }
-                        ),
-                    ));
-                }
-            }
         } else if action == EXCHANGE_COMMIT {
             notes.extend(self.paid_rally_exchange_notes());
         } else if action == FINISH {

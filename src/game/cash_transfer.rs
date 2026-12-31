@@ -127,12 +127,10 @@ fn piece(at: &CashPlacement) -> String {
     )
 }
 
-/// A holder in `space`: where its Cash stands in `space.cash`, and the pieces that may
-/// receive it.
+/// A holder in `space`, and the pieces that may receive its Cash.
 pub(crate) struct Held {
     pub at: CashPlacement,
     pub cash: u8,
-    index: usize,
     pub receivers: Vec<Receiver>,
     /// Receivers whose transfer would leave the position that an earlier one leaves.
     repeats: Vec<CashPlacement>,
@@ -189,25 +187,23 @@ pub(crate) fn held(space: &Space) -> Vec<Held> {
     cash_holders(space)
         .into_iter()
         .filter_map(|at| {
-            let index = space.holder_index(at.piece(), at.holder?)?;
             let beside = space.without(&Pick::holder(at.piece(), at.holder?))?;
             let (alike, others): (Vec<_>, Vec<_>) = cash_holders(&beside)
                 .into_iter()
                 .partition(|to| to.holder.is_none() && to.piece() == at.piece());
             let (receivers, repeats): (Vec<_>, Vec<_>) = others.into_iter().partition(|to| {
-                let after = holders_after(space, index, to);
+                let after = holders_after(space, &at, to);
                 let new = !left.contains(&after);
                 left.extend(new.then_some(after));
                 new
             });
             let receiver = |at| Receiver {
-                holds: held_by(&beside, &at),
+                holds: beside.held_by(&at),
                 at,
             };
             Some(Held {
+                cash: space.held_by(&at),
                 at,
-                cash: space.cash[index].cash,
-                index,
                 receivers: receivers.into_iter().map(receiver).collect(),
                 repeats,
                 alike: !alike.is_empty(),
@@ -216,17 +212,11 @@ pub(crate) fn held(space: &Space) -> Vec<Held> {
         .collect()
 }
 
-/// The Cash that the piece `at` holds in `space`.
-fn held_by(space: &Space, at: &CashPlacement) -> u8 {
-    let holder = at.holder.and_then(|k| space.holder_index(at.piece(), k));
-    holder.map_or(0, |index| space.cash[index].cash)
-}
-
-/// The holders in `space` once the Cash at `index` has gone to `to`. Holders of one group are
+/// The holders in `space` once the Cash of `at` has gone to `to`. Holders of one group are
 /// alike but for their Cash, so they stand in an order that does not tell which was which.
-fn holders_after(space: &Space, index: usize, to: &CashPlacement) -> Vec<CashHolder> {
+fn holders_after(space: &Space, at: &CashPlacement, to: &CashPlacement) -> Vec<CashHolder> {
     let mut after = space.clone();
-    let cash = after.cash.remove(index).cash;
+    let cash = after.take_cash(at);
     after.give_cash(to, cash);
     after.cash.sort_by_key(|held| {
         let (faction, kind, state) = held.piece();
@@ -246,13 +236,12 @@ fn pieces_named(spaces: &[Space], action: &str) -> Option<(Held, CashPlacement)>
     Some((held, to))
 }
 
-/// The transfer that `action` names in `spaces`, with the holder's index in its space's
-/// `cash`, or why the pieces there cannot make it.
-fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'static str> {
+/// The transfer that `action` names in `spaces`, or why the pieces there cannot make it.
+fn named(spaces: &[Space], action: &str) -> Result<CashTransfer, &'static str> {
     let (held, to) = pieces_named(spaces, action).ok_or(NOT_THERE)?;
     if held.receivers.iter().any(|receiver| receiver.at == to) {
         let (from, cash) = (held.at, held.cash);
-        Ok((held.index, CashTransfer { from, to, cash }))
+        Ok(CashTransfer { from, to, cash })
     } else if held.repeats.contains(&to) {
         Err(REPEATS)
     } else if held.alike && to.holder.is_none() && to.piece() == held.at.piece() {
@@ -265,7 +254,7 @@ fn named(spaces: &[Space], action: &str) -> Result<(usize, CashTransfer), &'stat
 /// The Cash transfer that `action` made from the position `before` it, or `None` for any
 /// other decision.
 pub(crate) fn transferred_cash(before: &[Space], action: &str) -> Option<CashTransfer> {
-    let (_, transfer) = named(before, action).ok()?;
+    let transfer = named(before, action).ok()?;
     Some(transfer)
 }
 
@@ -513,13 +502,13 @@ impl Game {
     /// Moves the Cash the checked transfer `action` names. Nothing else changes, except
     /// that it answers the owner asked at Finish.
     pub(super) fn apply_cash_transfer(&mut self, action: &str) -> Result<(), String> {
-        let (index, transfer) = named(&self.spaces, action)?;
+        let transfer = named(&self.spaces, action)?;
         let space = self
             .spaces
             .iter_mut()
             .find(|s| s.id == transfer.from.space)
             .expect("the named holder's space");
-        let cash = space.cash.remove(index).cash;
+        let cash = space.take_cash(&transfer.from);
         space.give_cash(&transfer.to, cash);
         self.follow_cash(&CashMoved {
             from: transfer.from,

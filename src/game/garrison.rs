@@ -14,6 +14,7 @@
 //!    Limited Garrison, any Assault must be in the single destination EC; moving to a City
 //!    or moving `0` cubes leaves no destination EC and offers no Assault (local policy,
 //!    #551).
+use super::activation::Activation;
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
@@ -310,7 +311,7 @@ pub(crate) fn faction_guerrilla_list(
         .join(", ")
 }
 
-fn faction_key(faction: Faction) -> &'static str {
+pub(super) fn faction_key(faction: Faction) -> &'static str {
     match faction {
         Faction::M26 => "m26",
         Faction::Directorio => "directorio",
@@ -729,19 +730,22 @@ impl Game {
                 for ec_id in pending_ecs {
                     let space = self.space_named(ec_id);
                     let cubes = govt_cubes(space);
-                    let underground = guerrillas_by_faction(space, State::Underground);
-                    for allocation in ordered_target_plans(&underground, cubes) {
-                        let spec = format_target_spec(&allocation);
-                        let label = target_plan_label("Activate", &allocation);
+                    for activation in Activation::all(space, cubes) {
+                        let Activation {
+                            allocation,
+                            spec,
+                            label,
+                            ..
+                        } = &activation;
                         let desc = faction_guerrilla_list(
-                            &allocation,
+                            allocation,
                             "Underground Guerrilla",
                             "Underground Guerrillas",
                         );
                         choices.push(
                             self.offer(
                                 &format!("{ACTIVATE_PREFIX}{ec_id}:{spec}"),
-                                label,
+                                label.as_str(),
                                 true,
                                 "R 3.2.2, 3.1, 1.4.1",
                                 format!(
@@ -1375,44 +1379,24 @@ impl Game {
             return Err("That Economic Center is not awaiting Activation.".into());
         }
         let space = self.space_named(ec_id);
-        let cubes = govt_cubes(space);
-        let underground = guerrillas_by_faction(space, State::Underground);
-        let chosen = if spec == "none" {
-            vec![]
-        } else {
-            ordered_target_plans(&underground, cubes)
-                .into_iter()
-                .find(|alloc| format_target_spec(alloc) == spec)
-                .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?
+        let chosen = match spec {
+            "none" => None,
+            _ => Some(
+                Activation::named(space, govt_cubes(space), spec)
+                    .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?,
+            ),
         };
-        if !chosen.is_empty() {
-            let space = self
-                .spaces
-                .iter_mut()
-                .find(|s| s.id == ec_id)
-                .expect("pending EC exists");
-            for &(faction, amount) in &chosen {
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Underground,
-                    -i16::from(amount),
-                )?;
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Active,
-                    i16::from(amount),
-                )?;
-            }
-            space.pieces.retain(|g| g.count > 0);
+        let mut activated = vec![];
+        if let Some(activation) = chosen {
+            let mut spaces = self.spaces.iter_mut();
+            let space = spaces.find(|space| space.id == ec_id);
+            activation.apply(space.expect("it awaits its Activation"))?;
+            activated = activation.allocation;
         }
         let garrison = self.operations.garrison_mut().unwrap();
         garrison.activations.push(GarrisonActivation {
             space: ec_id.to_owned(),
-            activated: chosen,
+            activated,
         });
         if let GarrisonPhase::Activating {
             ref mut pending_ecs,

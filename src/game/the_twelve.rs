@@ -230,7 +230,7 @@ pub(crate) fn describe(mix: &[Group]) -> String {
 }
 
 /// "Havana", "Havana and Oriente", "Havana, Santiago de Cuba and Oriente".
-fn and_list(parts: &[impl AsRef<str>]) -> String {
+pub(super) fn and_list(parts: &[impl AsRef<str>]) -> String {
     match parts {
         [] => String::new(),
         [one] => one.as_ref().to_owned(),

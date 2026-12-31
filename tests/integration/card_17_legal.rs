@@ -113,6 +113,30 @@ fn offered(view: &Observation, start: &str, keep: usize) -> BTreeSet<String> {
         .collect()
 }
 
+/// The Cash that each holder among `faction`'s Guerrillas of one face in `space` holds.
+fn held(space: &Space, faction: Faction, state: State) -> Vec<u8> {
+    let holders = space.cash.iter();
+    holders
+        .filter(|h| (h.faction, h.kind, h.state) == (faction, Guerrilla, state))
+        .map(|h| h.cash)
+        .collect()
+}
+
+/// How ids name each pick of 1 Underground Guerrilla of `faction` in `space`. The faction selects
+/// its own (R 3.1), and Guerrillas are alike but for their Cash (R 4.5.2): one that holds none is
+/// not named, the first holder of each amount is, and nothing is where all are alike.
+fn picks(space: &Space, faction: Faction) -> Vec<String> {
+    let held = held(space, faction, Underground);
+    let bare = pieces(space, faction, Guerrilla, Some(Underground)) > held.len() as u32;
+    let first = (0..held.len()).filter(|&k| !held[..k].contains(&held[k]));
+    let holders = first.map(|k| format!(":holder:{}", k + 1));
+    let found: Vec<String> = bare.then(String::new).into_iter().chain(holders).collect();
+    match found.len() {
+        1 => vec![String::new()],
+        _ => found,
+    }
+}
+
 fn spaces(view: &Observation, legal: impl Fn(&Space) -> bool) -> BTreeSet<String> {
     let spaces = view.spaces.iter().filter(|space| legal(space));
     spaces.map(|space| space.id.clone()).collect()
@@ -574,7 +598,23 @@ pub(super) fn follows(
     {
         let guerrillas = |view, state| pieces(space(view, id), turn.actor, Guerrilla, Some(state));
         let (was, is) = (space(before, id), space(after, id));
-        let of = |s: &Space, underground, active| {
+        // Its Cash stays with the Guerrilla that turns (R 4.5.2).
+        let hides = guerrillas(before, Underground);
+        let mut cash = [Underground, Active].map(|state| held(was, turn.actor, state));
+        let turned = match way {
+            [.., "holder", k] => k.parse::<usize>().ok(),
+            // No id names it where every one holds as much.
+            _ => (cash[0].len() as u32 == hides).then_some(1),
+        };
+        if let Some(k) = turned {
+            let carried = cash[0].remove(k - 1);
+            cash[1].push(carried);
+        }
+        let sorted = |mut cash: [Vec<u8>; 2]| {
+            cash.iter_mut().for_each(|held| held.sort_unstable());
+            cash
+        };
+        let of = |s: &Space, underground, active, cash: [Vec<u8>; 2]| {
             let Space {
                 support,
                 terror,
@@ -582,7 +622,8 @@ pub(super) fn follows(
                 ..
             } = s;
             format!(
-                "level {support}, {terror} Terror, Sabotage {sabotage}, {underground} Underground, {active} Active"
+                "level {support}, {terror} Terror, Sabotage {sabotage}, {underground} Underground, {active} Active, Cash {:?}",
+                sorted(cash)
             )
         };
         let placed = before.marker_supply.available > 0;
@@ -592,7 +633,7 @@ pub(super) fn follows(
         } else {
             worked.terror += u8::from(placed);
             worked.support += match way {
-                ["opposition"] => -i8::from(was.support > -2),
+                ["opposition", ..] => -i8::from(was.support > -2),
                 _ => -was.support.signum(),
             };
         }
@@ -602,12 +643,9 @@ pub(super) fn follows(
                 is,
                 guerrillas(after, Underground),
                 guerrillas(after, Active),
+                [Underground, Active].map(|state| held(is, turn.actor, state)),
             )]),
-            legal: BTreeSet::from([of(
-                &worked,
-                guerrillas(before, Underground) - 1,
-                guerrillas(before, Active) + 1,
-            )]),
+            legal: BTreeSet::from([of(&worked, hides - 1, guerrillas(before, Active) + 1, cash)]),
         });
     }
     compared
@@ -729,7 +767,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 );
             }
             "Terror" => {
-                let mut found = offered(view, "terror:", 2);
+                let mut found = offered(view, "terror:", 4);
                 found.remove("finish");
                 let legal = spaces(view, |s| {
                     let price = u32::from(!is_ec(&s.id));
@@ -749,7 +787,12 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     } else {
                         &[""]
                     };
-                    ways.iter().map(move |way| format!("{id}{way}"))
+                    let picks = picks(space(view, &id), turn.actor);
+                    let named = |way: &&str| -> Vec<String> {
+                        let picks = picks.iter();
+                        picks.map(|pick| format!("{id}{way}{pick}")).collect()
+                    };
+                    ways.iter().flat_map(named).collect::<Vec<_>>()
                 };
                 add("Terror", found, legal.into_iter().flat_map(ways).collect());
             }
@@ -1000,11 +1043,14 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             ) > 0;
         add(
             "Ambush",
-            offered(view, "attack:", 1)
+            offered(view, "attack:", 3)
                 .into_iter()
-                .filter(|w| w == "ambush")
+                .filter(|w| w.starts_with("ambush"))
                 .collect(),
-            open.then(|| "ambush".to_owned()).into_iter().collect(),
+            (picks(space(view, &turn.placing), turn.actor).iter())
+                .filter(|_| open)
+                .map(|pick| format!("ambush{pick}"))
+                .collect(),
         );
     }
     // R 4.3.3 and the owed Terror policy. A 1 must suffice for an early roll.

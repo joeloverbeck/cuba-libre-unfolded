@@ -21,7 +21,7 @@ pub(super) use leaving::{
 };
 pub use leaving::{CashDestination, ReturnedCash};
 pub(crate) use leaving::{destination, plain as plain_return, returned_cash};
-pub(super) use pick::Pick;
+pub(super) use pick::{Pick, Way, split_holder};
 
 pub(super) const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 /// The space tag's one-line reason row where Cash blocks what would act there.

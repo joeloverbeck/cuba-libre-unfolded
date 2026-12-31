@@ -3036,7 +3036,8 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
     let space = view.spaces.iter().find(|space| space.id == open.space);
     let space = space.map_or("", |space| space.name.as_str());
     let Some(result) = &open.result else {
-        let or = if offered(attack::AMBUSH) {
+        let mut offered = view.choices.iter().filter(|c| c.supported);
+        let or = if offered.any(|c| attack::ambush(c.action()).is_some()) {
             " or choose Ambush"
         } else {
             ""

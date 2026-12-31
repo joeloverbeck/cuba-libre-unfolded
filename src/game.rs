@@ -7,6 +7,7 @@ pub(crate) mod attack;
 pub use attack::{Attack, AttackResult, AttackedSpace, CapturedGoods};
 pub(crate) mod bribe;
 pub use bribe::{BribeEffect, BribeView, BribedPieces};
+mod activation;
 mod cards;
 pub(crate) mod cash;
 pub(crate) mod cash_transfer;
@@ -476,46 +477,6 @@ impl Space {
             self.pieces.remove(source);
         } else {
             self.pieces[source].count = remaining;
-        }
-        Ok(())
-    }
-
-    /// Turns one of `faction`'s Underground Guerrillas Active, as Terror does (R 3.3.4). A
-    /// Guerrilla without Cash turns first; once only holders are left, the last one takes its
-    /// Cash with it (R 4.5.2).
-    fn activate_one(&mut self, faction: Faction) -> Result<(), String> {
-        let active = (faction, Kind::Guerrilla, State::Active);
-        let concealed = (faction, Kind::Guerrilla, State::Underground);
-        let group = self
-            .pieces
-            .iter_mut()
-            .find(|group| group.piece() == concealed)
-            .ok_or_else(|| format!("No Underground {} Guerrilla.", faction.name()))?;
-        group.count -= 1;
-        let holders = self
-            .cash
-            .iter()
-            .filter(|holder| holder.piece() == concealed)
-            .count();
-        if usize::from(group.count) < holders
-            && let Some(holder) = self
-                .cash
-                .iter_mut()
-                .rev()
-                .find(|holder| holder.piece() == concealed)
-        {
-            holder.state = State::Active;
-        }
-        self.pieces.retain(|group| group.count > 0);
-        if let Some(group) = self.pieces.iter_mut().find(|group| group.piece() == active) {
-            group.count += 1;
-        } else {
-            self.pieces.push(Group {
-                faction,
-                kind: Kind::Guerrilla,
-                state: State::Active,
-                count: 1,
-            });
         }
         Ok(())
     }
@@ -2782,6 +2743,8 @@ impl Game {
             preview.management = self.syndicate_event_management_preview(after, action);
         }
         preview.notes = self.notes(after, action);
+        let carried = self.turned_cash(after, &preview.flips);
+        preview.notes.extend(carried);
         preview.on_commit = self.on_commit(after, &preview, action);
         preview.exchanged_cash = self.exchanged_cash(after, action);
         preview

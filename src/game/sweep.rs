@@ -12,11 +12,8 @@
 //!    Police`, moved or already present) outside Forest, or `1` Guerrilla per `2` cubes
 //!    rounded down in Forest, using ordered exhaust-one-faction-first targeting (R 3.1, 1.4.1,
 //!    1.4.3; BGG #1237024, #3555816).
-use super::counts::ordered_target_plans;
-use super::garrison::{
-    count, faction_guerrilla_list, format_target_spec, govt_cubes, guerrillas_by_faction,
-    target_plan_label,
-};
+use super::activation::Activation;
+use super::garrison::{count, faction_guerrilla_list, govt_cubes, guerrillas_by_faction};
 use super::march;
 use super::*;
 
@@ -727,7 +724,6 @@ impl Game {
                     let space = self.space_named(space_id);
                     let cubes = govt_cubes(space);
                     let cap = activation_capacity(space);
-                    let underground = guerrillas_by_faction(space, State::Underground);
                     let rate_note = if space.terrain == Terrain::Forest {
                         format!(
                             "{cubes} {} in Forest = {cap} {}",
@@ -741,18 +737,22 @@ impl Game {
                     } else {
                         format!("{cubes} {}", if cubes == 1 { "cube" } else { "cubes" })
                     };
-                    for allocation in ordered_target_plans(&underground, cap) {
-                        let spec = format_target_spec(&allocation);
-                        let label = target_plan_label("Activate", &allocation);
+                    for activation in Activation::all(space, cap) {
+                        let Activation {
+                            allocation,
+                            spec,
+                            label,
+                            ..
+                        } = &activation;
                         let desc = faction_guerrilla_list(
-                            &allocation,
+                            allocation,
                             "Underground Guerrilla",
                             "Underground Guerrillas",
                         );
                         choices.push(
                             self.offer(
                                 &format!("{ACTIVATE_PREFIX}{space_id}:{spec}"),
-                                label,
+                                label.as_str(),
                                 true,
                                 "R 3.2.3, 3.1, 1.4.1",
                                 format!(
@@ -1316,55 +1316,24 @@ impl Game {
             return Err("That space is not awaiting Sweep Activation.".into());
         }
         let space = self.space_named(space_id);
-        let cap = activation_capacity(space);
-        let underground = guerrillas_by_faction(space, State::Underground);
-        let chosen = if spec == "none" {
-            vec![]
-        } else {
-            ordered_target_plans(&underground, cap)
-                .into_iter()
-                .find(|alloc| format_target_spec(alloc) == spec)
-                .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?
+        let chosen = match spec {
+            "none" => None,
+            _ => Some(
+                Activation::named(space, activation_capacity(space), spec)
+                    .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?,
+            ),
         };
-        // Guard (#552): refuse rather than silently detaching Cash on Underground Guerrillas.
-        for &(faction, _) in &chosen {
-            if space.cash.iter().any(|h| {
-                h.faction == faction && h.kind == Kind::Guerrilla && h.state == State::Underground
-            }) {
-                return Err(
-                    "Activating an Underground Guerrilla that holds Cash is not supported in this build (R 3.2.3, 4.5.2; #552)."
-                        .into(),
-                );
-            }
-        }
-        if !chosen.is_empty() {
-            let space = self
-                .spaces
-                .iter_mut()
-                .find(|s| s.id == space_id)
-                .expect("pending Sweep space exists");
-            for &(faction, amount) in &chosen {
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Underground,
-                    -i16::from(amount),
-                )?;
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Active,
-                    i16::from(amount),
-                )?;
-            }
-            space.pieces.retain(|g| g.count > 0);
+        let mut activated = vec![];
+        if let Some(activation) = chosen {
+            let mut spaces = self.spaces.iter_mut();
+            let space = spaces.find(|space| space.id == space_id);
+            activation.apply(space.expect("it awaits its Activation"))?;
+            activated = activation.allocation;
         }
         let sweep = self.operations.sweep_mut().unwrap();
         sweep.activations.push(SweepActivation {
             space: space_id.to_owned(),
-            activated: chosen,
+            activated,
         });
         if let SweepPhase::Activating {
             ref mut pending_spaces,
@@ -1940,7 +1909,7 @@ mod tests {
     }
 
     #[test]
-    fn defensive_cash_guards_refuse_troop_cash_move_and_underground_cash_activation() {
+    fn cash_under_troops_refuses_their_move_and_cash_under_police_does_not() {
         // 1. Government Cash on Troops at origin refuses moving Troops from that origin.
         let mut troop_cash = reach_1st_eligible_government();
         troop_cash
@@ -1988,30 +1957,5 @@ mod tests {
         police_cash.apply("sweep:plan-move").unwrap();
         police_cash.apply("sweep:commit").unwrap();
         police_cash.apply("sweep:finish").unwrap();
-
-        // 3. Underground Guerrilla holding Cash refuses Activation targeting that faction.
-        let mut guerrilla_cash = reach_1st_eligible_government();
-        guerrilla_cash
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == "havana")
-            .unwrap()
-            .cash
-            .push(CashHolder {
-                faction: Faction::Directorio,
-                kind: Kind::Guerrilla,
-                state: State::Underground,
-                cash: 1,
-            });
-        guerrilla_cash.apply("government:sweep").unwrap();
-        guerrilla_cash.apply("sweep:dest:add:havana").unwrap();
-        guerrilla_cash.apply("sweep:commit").unwrap();
-        let err = guerrilla_cash
-            .apply("sweep:activate:havana:directorio=2")
-            .unwrap_err();
-        assert!(err.contains("Cash"), "{err}");
-        // Ignore-all still succeeds without mutating Cash.
-        guerrilla_cash.apply("sweep:activate:havana:none").unwrap();
-        guerrilla_cash.apply("sweep:finish").unwrap();
     }
 }

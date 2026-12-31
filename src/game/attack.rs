@@ -589,21 +589,34 @@ impl Game {
         } else {
             None
         };
+        let Some(refusal) = refusal else {
+            let hidden = (faction, Kind::Guerrilla, State::Underground);
+            choices.extend(Pick::one(space, hidden).into_iter().map(|way| {
+                // Its row stands alone in the panel, so it says who holds the Cash.
+                let which = way.words.map_or(String::new(), |words| match way.pick.holders[..] {
+                    [] => format!(" with {words}"),
+                    _ => format!(" {words}"),
+                });
+                let label = match which.is_empty() {
+                    true => String::new(),
+                    false => format!(" · Guerrilla{which}"),
+                };
+                self.offer(
+                    &format!("{AMBUSH}{}", way.id),
+                    format!("Ambush{label}"),
+                    true,
+                    ambush_rule(faction),
+                    format!("Activate 1 Underground {name} Guerrilla{which} in {at} only. The Attack succeeds without a roll and {takes}, then {goods}"),
+                )
+            }));
+            return choices;
+        };
         let mut ambush = self
-            .offer(
-                AMBUSH,
-                "Ambush",
-                refusal.is_none(),
-                ambush_rule(faction),
-                refusal.unwrap_or_else(|| {
-                    format!("Activate 1 Underground {name} Guerrilla in {at} only. The Attack succeeds without a roll and {takes}, then {goods}")
-                }),
-            )
+            .offer(AMBUSH, "Ambush", false, ambush_rule(faction), refusal)
             .refused_as(Refusal::Rules);
         let elsewhere =
             |space: &Space| !attack.attacked(&space.id) && underground(space, faction) > 0;
-        if !ambush.supported
-            && !self.operations.limited()
+        if !self.operations.limited()
             && self.balance_after_transfers(faction) >= COST
             && self.attack_spaces(faction).any(elsewhere)
         {
@@ -772,12 +785,15 @@ impl Game {
                 self.finish_operation();
                 return Ok(());
             }
-            ROLL | AMBUSH => self.resolve_attack(action == AMBUSH, revision)?,
+            ROLL => self.resolve_attack(None, revision)?,
             REMOVE_NO_MORE => self.attack_result()?.remaining = 0,
             PLACE => return self.place_captured_goods(),
             PLACE_NONE => {
                 self.attack_result()?.captured_goods = CapturedGoods::NoneAvailable;
                 return Ok(());
+            }
+            _ if let Some(holder) = ambush(action) => {
+                self.resolve_attack(Some(holder), revision)?
             }
             _ if let Some(target) = action.strip_prefix(REMOVE) => self.take_target(target)?,
             _ => {
@@ -814,9 +830,10 @@ impl Game {
         Ok(space.ok_or("Unknown Attack space.")?)
     }
 
-    fn resolve_attack(&mut self, ambush: bool, revision: u64) -> Result<(), String> {
+    /// Resolves the open space by a roll, or by Ambush with the Guerrilla that `ambush` names.
+    fn resolve_attack(&mut self, ambush: Option<Option<u8>>, revision: u64) -> Result<(), String> {
         let (faction, id) = self.attacking()?;
-        let face = (!ambush).then(|| {
+        let face = ambush.is_none().then(|| {
             let mut random = SeededRandom::new(self.random);
             let die = (random.index(6) + 1) as u8;
             self.random = random.state();
@@ -825,11 +842,13 @@ impl Game {
         let space = self.attacked_space_mut(&id)?;
         let strength = total(&space.pieces, faction, Kind::Guerrilla);
         // Attack Activates every Guerrilla there (R 3.3.3) and Ambush one (R 4.3.2).
-        let most = if ambush { 1 } else { u8::MAX };
-        let activated = underground(space, faction).min(most);
-        for _ in 0..activated {
-            space.activate_one(faction)?;
-        }
+        let hidden = (faction, Kind::Guerrilla, State::Underground);
+        let turned = match ambush {
+            None => Pick::all(space, hidden),
+            Some(holder) => Pick::named(space, hidden, holder).ok_or("Unknown choice.")?,
+        };
+        space.turn(&turned, State::Active)?;
+        let activated = turned.count;
         let success = face.is_none_or(|die| die <= strength);
         let attack = self.operations.attack_mut().ok_or(NOT_OPEN)?;
         attack.open_space_mut().ok_or(NOT_OPEN)?.result = Some(AttackResult {
@@ -908,9 +927,19 @@ impl Game {
 
     /// The space whose Guerrilla the Ambush `action` turns, and its attacker.
     pub(super) fn ambushed_space(&self, action: &str) -> Option<(Faction, &str)> {
-        let attack = self.operations.attack().filter(|_| action == AMBUSH)?;
+        let attack = self
+            .operations
+            .attack()
+            .filter(|_| ambush(action).is_some())?;
         Some((attack.faction, attack.open_space()?.space.as_str()))
     }
+}
+
+/// The holder that `action` Activates where it is Ambush in the open space: `Some(None)` is Ambush
+/// by the only kind of Guerrilla there or by one without Cash ([`cash::Way::id`]).
+pub(crate) fn ambush(action: &str) -> Option<Option<u8>> {
+    let (step, holder) = cash::split_holder(action);
+    (step == AMBUSH).then_some(holder)
 }
 
 const NOT_OPEN: &str = "No Attack space is open.";

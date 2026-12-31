@@ -6,15 +6,17 @@
 //! once, before, between or after executed spaces, in Profit's or Muscle's place, and never a
 //! Limited Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the open Operation.
 use super::*;
-use super::{reprisal::face_word, results::pieces};
+use super::{cash::cash_words, reprisal::face_word, results::pieces};
 
 /// Opens Bribe mode from Rally's, March's, Terror's or Construct's menu.
 pub(crate) const USE: &str = "bribe";
 /// Selects one piece to remove: `bribe:remove:<space>:<piece>`.
 pub(crate) const REMOVE: &str = "bribe:remove:";
-/// Selects one Guerrilla to flip: `bribe:flip:<space>:<piece>`.
+/// Selects one Guerrilla to flip: `bribe:flip:<space>:<piece>`, with `:cash:<n>` after it for one
+/// that holds `n` Cash.
 pub(crate) const FLIP: &str = "bribe:flip:";
-/// Takes a selected row out: `bribe:drop:remove:<piece>` or `bribe:drop:flip:<piece>`.
+/// Takes a selected row out: `bribe:drop:remove:<piece>` or `bribe:drop:flip:<piece>`, the piece
+/// as its own choice names it.
 pub(crate) const DROP: &str = "bribe:drop:";
 /// Clears the selection, so that any space can be chosen.
 pub(crate) const CLEAR: &str = "bribe:clear";
@@ -33,7 +35,7 @@ const CLEAR_REMEDY: &str = "Clear Bribe's selection";
 /// The remedy for one piece that cannot commit alone.
 const SECOND_REMEDY: &str = "Choose a second piece for Bribe";
 /// Why a piece is refused that Bribe could affect but for the Cash of one that it needs.
-const NEEDS_CASH: &str = "Bribe would need a piece that holds Cash, and this build does not let it affect one (R 4.5.2, 4.5.4; local policy, #559).";
+const NEEDS_CASH: &str = "Bribe would need a piece that holds Cash, and this build does not let it remove one (R 4.5.2, 4.5.4; local policy, #559).";
 /// The last part of the commit's explanation: the Special Activity is then used.
 const USED: &str = "Bribe is then used for this action (R 4.1, 4.5.4)";
 
@@ -45,14 +47,16 @@ pub enum BribeEffect {
     Flip,
 }
 
-/// Pieces of one faction, kind and face, as they stand before Bribe, and what it does to
-/// them.
+/// Pieces of one faction, kind and face that each hold the same Cash, as they stand before
+/// Bribe, and what it does to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BribedPieces {
     pub faction: Faction,
     pub kind: Kind,
     pub state: State,
+    /// The Cash that each of them holds. It stays with one that flips (R 4.5.2).
+    pub cash: u8,
     pub effect: BribeEffect,
     pub count: u8,
 }
@@ -63,8 +67,9 @@ impl BribedPieces {
         self.same_group(other) && self.effect == other.effect
     }
 
+    /// Whether `other` could be the same piece.
     fn same_group(&self, other: &Self) -> bool {
-        self.group() == other.group()
+        self.group() == other.group() && self.cash == other.cash
     }
 
     /// The face these pieces stand on afterwards.
@@ -76,9 +81,14 @@ impl BribedPieces {
         }
     }
 
-    /// "1 Underground 26July Guerrilla".
+    /// "1 Underground 26July Guerrilla", "1 Active Syndicate Guerrilla holding 2 Cash".
     fn words(&self) -> String {
-        pieces(self.faction, self.kind, self.state, self.count)
+        let pieces = pieces(self.faction, self.kind, self.state, self.count);
+        match (self.cash, self.count) {
+            (0, _) => pieces,
+            (cash, 1) => format!("{pieces} holding {}", cash_words(cash)),
+            (cash, _) => format!("{pieces} each holding {}", cash_words(cash)),
+        }
     }
 
     /// "Remove 1 Government Troop", "Flip 1 Active 26July Guerrilla".
@@ -116,9 +126,10 @@ impl BribedPieces {
         .say("Bribe")
     }
 
-    /// The end of its choices: "troops", "26july-underground", "directorio-base".
+    /// The end of its choices: "troops", "26july-underground", "syndicate-active:cash:2",
+    /// "directorio-base".
     fn slug(&self) -> String {
-        match self.kind {
+        let piece = match self.kind {
             Kind::Troops => "troops".into(),
             Kind::Police => "police".into(),
             Kind::Base | Kind::Casino => format!("{}-base", self.faction.slug()),
@@ -131,6 +142,10 @@ impl BribedPieces {
                     "underground"
                 }
             ),
+        };
+        match self.cash {
+            0 => piece,
+            cash => format!("{piece}:cash:{cash}"),
         }
     }
 
@@ -259,12 +274,14 @@ fn class(kind: Kind) -> &'static str {
 
 /// Every piece Bribe could affect in `space`, one row for each group and effect, whether or
 /// not it may be selected now: cubes, then each faction's Guerrillas, then the other
-/// factions' Bases. A Casino is none of them (R 4.5.4).
+/// factions' Bases. A Casino is none of them (R 4.5.4). The Guerrillas that it could flip have a
+/// row for each amount of Cash that one of them holds.
 fn targets(space: &Space) -> Vec<BribedPieces> {
     let row = |faction, kind, state, effect| BribedPieces {
         faction,
         kind,
         state,
+        cash: 0,
         effect,
         count: 1,
     };
@@ -274,9 +291,14 @@ fn targets(space: &Space) -> Vec<BribedPieces> {
     }
     for faction in Faction::ALL {
         for state in [State::Underground, State::Active] {
-            for effect in [BribeEffect::Remove, BribeEffect::Flip] {
-                rows.push(row(faction, Kind::Guerrilla, state, effect));
-            }
+            rows.push(row(faction, Kind::Guerrilla, state, BribeEffect::Remove));
+            let flip = row(faction, Kind::Guerrilla, state, BribeEffect::Flip);
+            let mut held: Vec<u8> = Pick::ways(space, flip.group(), 1)
+                .iter()
+                .map(|way| way.cash(space))
+                .collect();
+            held.sort_unstable();
+            rows.extend(held.into_iter().map(|cash| BribedPieces { cash, ..flip }));
         }
     }
     // "an enemy Base" (R 4.5.4): Syndicate's own are its Casinos.
@@ -299,25 +321,16 @@ fn here(space: &Space, piece: &BribedPieces) -> u8 {
     space.count(piece.group())
 }
 
-/// How many of them Bribe may affect: those holding no Cash. Cash is on
-/// the map before Syndicate's action only where a save starts with it; Contraband is #804's.
+/// How many of them Bribe may take: the Guerrillas that hold as much Cash as `piece`, where it
+/// flips one, and otherwise the pieces holding none. That it may remove a holder is #805's.
 fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
-    space.free(piece.group())
-}
-
-/// Whether `space` holds at least one Active Syndicate Guerrilla that Bribe can flip
-/// Underground (holding no Cash; R 4.5.2, 4.5.4; local policy, #559).
-pub(super) fn has_bribable_active_syndicate(space: &Space) -> bool {
-    bribable(
-        space,
-        &BribedPieces {
-            faction: SYNDICATE,
-            kind: Kind::Guerrilla,
-            state: State::Active,
-            effect: BribeEffect::Flip,
-            count: 1,
-        },
-    ) > 0
+    match piece.cash {
+        0 => space.free(piece.group()),
+        cash => {
+            let held = space.holders_of(piece.group()).into_iter();
+            held.filter(|&held| held == cash).count() as u8
+        }
+    }
 }
 
 /// Why one Bribe may not take both `first` and `second`, or `None` where it may.
@@ -327,11 +340,7 @@ pub(super) fn has_bribable_active_syndicate(space: &Space) -> bool {
 /// it targets first, so the two may go together where either faction has no other. Its own pieces
 /// are no enemy's, and every cube is Government's, so only two enemy Guerrillas are refused.
 fn split_refusal(space: &Space, first: &BribedPieces, second: &BribedPieces) -> Option<String> {
-    let has_another = |piece: &BribedPieces| {
-        let faces = [State::Underground, State::Active];
-        let there = faces.map(|state| bribable(space, &BribedPieces { state, ..*piece }));
-        there.iter().sum::<u8>() > 1
-    };
+    let has_another = |piece: &BribedPieces| total(&space.pieces, piece.faction, piece.kind) > 1;
     let bound = |piece: &BribedPieces| piece.faction != SYNDICATE && has_another(piece);
     (first.faction != second.faction && bound(first) && bound(second)).then(|| {
         format!(
@@ -361,7 +370,7 @@ fn selection_refusal(
     if free == 0 {
         return Some((
             format!(
-                "Every {} here holds Cash, and this build does not let Bribe affect a piece that holds Cash (R 4.5.2, 4.5.4; local policy, #559).",
+                "Every {} here holds Cash, and this build does not let Bribe remove a piece that holds Cash (R 4.5.2, 4.5.4; local policy, #559).",
                 group.words().trim_start_matches("1 ")
             ),
             false,
@@ -388,8 +397,10 @@ fn selection_refusal(
             class(piece.kind)
         )
     } else if selected.taken(piece) >= free {
-        if here(space, piece) > free {
+        if piece.effect == BribeEffect::Remove && here(space, piece) > free {
             "Selected for Bribe, and any other here holds Cash (R 4.5.2; local policy, #559)."
+        } else if !space.holders_of(piece.group()).is_empty() {
+            "Selected for Bribe, and it has no other here that holds as much Cash."
         } else {
             "Selected for Bribe, and it has no other here."
         }
@@ -558,19 +569,13 @@ impl Game {
             let helps = max_balance >= needed && funded.bribe_refusal().is_none();
             let cash_blocks_free = early
                 && balance >= COST
+                && self.activity_operation() == Operation::March
                 && self
                     .without_cash(|_| true)
                     .is_some_and(|game| game.bribe_refusal().is_none());
-            let cash_note = cash_blocks_free.then(|| match self.activity_operation() {
-                Operation::March => {
-                    "A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
-                        .to_owned()
-                }
-                Operation::Terror => {
-                    "A Guerrilla in an economic center holds Cash, and this build does not let Bribe affect a piece that holds Cash."
-                        .to_owned()
-                }
-                _ => String::new(),
+            let cash_note = cash_blocks_free.then(|| {
+                "A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
+                    .to_owned()
             });
             let reason = if early {
                 Said::words(format!(
@@ -720,10 +725,17 @@ impl Game {
         piece: &BribedPieces,
     ) -> Choice {
         let refusal = self.piece_refusal(selected, space, piece);
+        // What tells it from the others of its group, where some hold Cash.
+        let mut label = BribedPieces { cash: 0, ..*piece }.label();
+        if piece.cash > 0 {
+            label += &format!(" · holding {}", cash_words(piece.cash));
+        } else if space.free(piece.group()) < space.count(piece.group()) {
+            label += " · no Cash";
+        }
         let mut choice = self
             .offer(
                 &piece.select_action(&space.id),
-                piece.label(),
+                label,
                 refusal.is_none(),
                 RULE,
                 refusal.as_ref().map_or_else(
@@ -809,24 +821,19 @@ impl Game {
         let paid = self.resources[SYNDICATE.index()]
             .checked_sub(COST)
             .ok_or_else(|| format!("Bribe costs {} (R 4.5.4).", resources(COST)))?;
-        // Both changes are made on copies and kept together, as Air Strike's are.
-        let mut pieces = self.spaces[index].pieces.clone();
-        let mut available = self.available.clone();
+        let mut changed = self.spaces[index].clone();
         for row in &bribe.pieces {
-            let count = i16::from(row.count);
-            rally::adjust(&mut pieces, row.faction, row.kind, row.state, -count)?;
+            let held = (1..).zip(changed.holders_of(row.group()));
+            let held = held.filter(|&(_, cash)| cash == row.cash);
+            let taken = Pick {
+                piece: row.group(),
+                count: row.count,
+                holders: held.map(|(k, _)| k).take(row.count.into()).collect(),
+            };
             match row.effect {
-                BribeEffect::Flip => {
-                    rally::adjust(&mut pieces, row.faction, row.kind, row.after(), count)?;
-                }
+                BribeEffect::Flip => changed.turn(&taken, row.after())?,
                 BribeEffect::Remove => {
-                    // Available Forces hold Guerrillas Underground.
-                    let state = if row.kind == Kind::Guerrilla {
-                        State::Underground
-                    } else {
-                        State::Ordinary
-                    };
-                    rally::adjust(&mut available, row.faction, row.kind, state, count)?;
+                    changed.take(&taken).ok_or(NEEDS_CASH)?;
                 }
             }
         }
@@ -838,9 +845,12 @@ impl Game {
                 .map(|g| g.count)
                 .sum::<u8>()
         });
-        pieces.retain(|group| group.count > 0);
-        self.spaces[index].pieces = pieces;
-        self.available = available;
+        self.spaces[index] = changed;
+        for row in &bribe.pieces {
+            if row.effect == BribeEffect::Remove {
+                self.to_available(row.faction, row.kind, row.count);
+            }
+        }
         self.resources[SYNDICATE.index()] = paid;
         self.update_march_after_bribe(bribe, pre_present);
         Ok(())

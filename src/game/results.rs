@@ -330,15 +330,21 @@ impl Game {
     /// and Manifesto families each state their own (`pass_rule_notes`,
     /// `assault_rule_notes`, `paid_rally_rule_notes`, `cash_transfer_rule_notes`,
     /// `manifesto_rule_notes`); card 17's shaded Event, whose activation may find no
-    /// Underground Guerrilla, is stated here. Profit's commit states its own. The
-    /// explanation the held seats read states the same facts.
+    /// Underground Guerrilla, is stated here. Profit's commit states its own. After them comes the
+    /// Cash that stays with the pieces which the commit turns (R 4.5.2). The explanation and preview
+    /// that the held seats read state the same facts.
     pub(super) fn commit_notes(&self, choice: &mut Choice) {
-        if !choice.rule_notes.is_empty() {
-            return;
-        }
         let Some(preview) = &choice.preview else {
             return;
         };
+        // The Cash that turns with its pieces, last.
+        let notes = preview.notes.iter();
+        let carried = notes.filter(|note| note.kind == NoteKind::CarriedCash);
+        let carried: Vec<String> = carried.map(|note| note.text.clone()).collect();
+        if !choice.rule_notes.is_empty() {
+            choice.rule_notes.extend(carried);
+            return;
+        }
         let mut notes: Vec<String> = vec![];
         // A note a held seat reads in the preview too.
         let mut told_to_seats: Option<String> = None;
@@ -351,7 +357,7 @@ impl Game {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;
-        } else if action == attack::AMBUSH {
+        } else if attack::ambush(action).is_some() {
             // What follows the Guerrilla that it Activates.
             notes.extend(self.ambush_note());
         } else if action.starts_with(attack::REMOVE) {
@@ -382,6 +388,7 @@ impl Game {
         if let (Some(told), Some(preview)) = (told_to_seats, choice.preview.as_mut()) {
             preview.notes.push(told.into());
         }
+        notes.extend(carried);
         choice.rule_notes = notes;
     }
 }

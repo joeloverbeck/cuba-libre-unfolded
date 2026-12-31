@@ -3,8 +3,9 @@
 //! or takes them from a space does it here.
 use super::{
     holder::{CashPlacement, Piece, holder_kind},
-    leaving::{HOLDER, cash_words},
+    leaving::HOLDER,
 };
+use crate::game::the_twelve::and_list;
 use crate::game::*;
 
 /// `count` pieces that are alike but for their Cash.
@@ -14,6 +15,23 @@ pub(in crate::game) struct Pick {
     pub count: u8,
     /// Which of the group's holders are among them, in their order. The others hold no Cash.
     pub holders: Vec<u8>,
+}
+
+/// A way to pick 1 piece of a group, as a choice names it.
+pub(in crate::game) struct Way {
+    /// What it adds to the choice's id: `:holder:<k>` for the group's `k`-th holder, or nothing
+    /// for a piece without Cash and where there is only one way.
+    pub id: String,
+    /// What tells it from the other ways, where there are any: "no Cash", "holding 2 Cash".
+    pub words: Option<String>,
+    pub pick: Pick,
+}
+
+/// `action` without the `:holder:<k>` that a [`Way`] adds to it, and that `k`.
+pub(in crate::game) fn split_holder(action: &str) -> (&str, Option<u8>) {
+    let split = action.rsplit_once(HOLDER);
+    let split = split.and_then(|(rest, k)| Some((rest, k.parse().ok()?)));
+    split.map_or((action, None), |(rest, k)| (rest, Some(k)))
 }
 
 impl Pick {
@@ -75,18 +93,28 @@ impl Pick {
         ways
     }
 
-    /// Every way to pick 1 piece alike `piece` in `space`, with what the choice of it adds to its
-    /// action: `:holder:<k>` for the group's `k`-th holder, or nothing for a piece without Cash
-    /// and where there is only one way.
-    pub fn one(space: &Space, piece: Piece) -> Vec<(String, Self)> {
+    /// Every way to pick 1 piece alike `piece` in `space`, as a choice names it.
+    pub fn one(space: &Space, piece: Piece) -> Vec<Way> {
         let ways = Self::ways(space, piece, 1);
-        let named = |way: Self, only: bool| {
-            let holder = way.holders.first().filter(|_| !only);
-            let id = holder.map_or(String::new(), |k| format!("{HOLDER}{k}"));
-            (id, way)
-        };
         let only = ways.len() == 1;
-        ways.into_iter().map(|way| named(way, only)).collect()
+        let named = |pick: Self| Way {
+            id: match pick.holders.first() {
+                Some(k) if !only => format!("{HOLDER}{k}"),
+                _ => String::new(),
+            },
+            words: (!only).then(|| pick.words(space)),
+            pick,
+        };
+        ways.into_iter().map(named).collect()
+    }
+
+    /// The piece alike `piece` in `space` that the `holder` of a choice's id names.
+    pub fn named(space: &Space, piece: Piece, holder: Option<u8>) -> Option<Self> {
+        let id = holder.map_or(String::new(), |k| format!("{HOLDER}{k}"));
+        let way = Self::one(space, piece)
+            .into_iter()
+            .find(|way| way.id == id)?;
+        Some(way.pick)
     }
 
     /// The holders among it, with the Cash that each holds in `space`.
@@ -107,18 +135,15 @@ impl Pick {
     }
 
     /// What tells it from another pick of the same number in `space`: "no Cash", "holding 2 Cash",
-    /// or for several pieces "1 holding 2 Cash, 1 no Cash".
+    /// or for several pieces "holding 2 and 1 Cash, 2 no Cash".
     pub fn words(&self, space: &Space) -> String {
-        let holding = |cash: u8| format!("holding {}", cash_words(cash));
-        let free = self.count - self.holders.len() as u8;
-        match self.held(space).as_slice() {
-            [] => "no Cash".into(),
-            [(_, cash)] if self.count == 1 => holding(*cash),
-            held => {
-                let each = held.iter().map(|(_, cash)| format!("1 {}", holding(*cash)));
-                let free = (free > 0).then(|| format!("{free} no Cash"));
-                each.chain(free).collect::<Vec<_>>().join(", ")
-            }
+        let held = self.held(space);
+        let each: Vec<String> = held.iter().map(|(_, cash)| cash.to_string()).collect();
+        let free = self.count - held.len() as u8;
+        match (each.is_empty(), free) {
+            (true, _) => "no Cash".into(),
+            (_, 0) => format!("holding {} Cash", and_list(&each)),
+            _ => format!("holding {} Cash, {free} no Cash", and_list(&each)),
         }
     }
 }
@@ -194,5 +219,40 @@ impl Space {
         })?;
         self.put((faction, kind, to), pick.count, &cash);
         Ok(())
+    }
+}
+
+impl Game {
+    /// That the Cash of the pieces which `flips` turn on the way to `after` stays with them.
+    pub(in crate::game) fn turned_cash(&self, after: &Game, flips: &[Flip]) -> Vec<Note> {
+        let carried = |flip: &Flip| {
+            let to = (flip.faction, flip.kind, flip.to);
+            let held = |game: &Game| game.space_named(&flip.space).holders_of(to);
+            let [before, now]: [u8; 2] = [self, after].map(|game| held(game).iter().sum());
+            now.saturating_sub(before)
+        };
+        let turned = flips.iter().map(|flip| (flip, carried(flip)));
+        let turned: Vec<_> = turned.filter(|(_, cash)| *cash > 0).collect();
+        let several = turned.len() > 1;
+        let note = |(flip, cash): (&Flip, u8)| {
+            let at = match several {
+                true => format!("{}: ", self.space_named(&flip.space).name),
+                false => String::new(),
+            };
+            let does = match flip.to {
+                State::Underground => "moves Underground",
+                _ => "turns Active",
+            };
+            let whose = flip.faction.name();
+            let pieces = match flip.count {
+                1 => "Guerrilla",
+                _ => "Guerrillas",
+            };
+            let words = format!(
+                "{at}{cash} Cash {does} with {whose}'s {pieces} and stays {whose}'s (R 4.5.2)."
+            );
+            Note::of(NoteKind::CarriedCash, words)
+        };
+        turned.into_iter().map(note).collect()
     }
 }

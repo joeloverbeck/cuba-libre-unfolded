@@ -683,6 +683,19 @@ pub(super) fn twelve_selected(view: &Observation, choice: &Choice) -> Option<Str
     the_twelve::selected_for(view, choice)
 }
 
+/// A choice's label without the words that tell its piece from others by their Cash, "no Cash" or
+/// "holding 2 Cash", and those words.
+fn picked(label: &str) -> Option<(&str, &str)> {
+    let split = label.rsplit_once(" · ");
+    split.filter(|(_, pick)| pick.ends_with(" Cash"))
+}
+
+/// A row's head and what stands beside it: the piece that it picks by its Cash, or else `kind`.
+fn head_and_pick(choice: &Choice, kind: &str) -> (String, String) {
+    let (head, kind) = picked(&choice.label).unwrap_or((&choice.label, kind));
+    (head.to_owned(), kind.to_owned())
+}
+
 /// What a space's popover shows, or `None` when no action is offered there.
 pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -> Option<Card> {
     let here: Vec<&Choice> = view
@@ -780,7 +793,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if muscle {
             (choice.label.clone(), "Muscle".into())
         } else if bribe {
-            (choice.label.clone(), "Bribe".into())
+            head_and_pick(choice, "Bribe")
         } else if profit {
             // A holder row names the piece and who would own the Cash.
             let owner = holder(choice).map_or(String::new(), |row| {
@@ -801,9 +814,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if view.train.is_some() {
             (choice.label.clone(), "Train".into())
         } else if view.garrison.is_some() {
-            (choice.label.clone(), "Garrison".into())
+            head_and_pick(choice, "Garrison")
         } else if view.sweep.is_some() {
-            (choice.label.clone(), "Sweep".into())
+            head_and_pick(choice, "Sweep")
         } else if assault {
             // The plan's own label: the targeted factions and, when competing
             // exhaust-one-faction-first spillover plans exist, their counts, or
@@ -827,7 +840,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 Some(way) => format!("Terror · {way}"),
                 None => "Terror".into(),
             };
-            (head, "Operation".into())
+            let kind = picked(&choice.label).map_or("Operation", |(_, pick)| pick);
+            (head, kind.into())
         } else {
             (choice.label.clone(), String::new())
         }

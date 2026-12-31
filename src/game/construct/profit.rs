@@ -1200,21 +1200,13 @@ impl Game {
                             .close_casinos(closing)
                             .expect("Checked Profit Casinos");
                     }
-                    // Holder indices are read before any holder leaves the list.
-                    let mut removed = vec![0u8; space.cash.len()];
-                    for item in here {
-                        let CloseTarget::Cash { state, holder } = item.target else {
-                            continue;
-                        };
-                        let piece = (SYNDICATE, Kind::Guerrilla, state);
-                        if let Some(index) = space.holder_index(piece, holder) {
-                            removed[index] += 1;
+                    let holders = here.filter_map(|item| match item.target {
+                        CloseTarget::Cash { state, holder } => {
+                            Some(((SYNDICATE, Kind::Guerrilla, state), holder))
                         }
-                    }
-                    for (held, removed) in space.cash.iter_mut().zip(removed) {
-                        held.cash -= removed;
-                    }
-                    space.cash.retain(|held| held.cash > 0);
+                        CloseTarget::Casino => None,
+                    });
+                    space.take_each(&holders.collect::<Vec<_>>());
                 }
                 self.resources[SYNDICATE.index()] += gain;
             }
