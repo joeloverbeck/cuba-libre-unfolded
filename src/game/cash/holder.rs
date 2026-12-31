@@ -66,19 +66,10 @@ impl CashPlacement {
     /// for a piece already holding Cash, "… · holding Cash" and from the group's 2nd
     /// such piece "… · 2nd holding Cash".
     pub fn row_label(&self) -> String {
-        let face = match (self.kind, self.state) {
-            (Kind::Guerrilla, State::Active) => " · Active",
-            (Kind::Guerrilla, _) => " · Underground",
-            _ => "",
-        };
         let held = self
             .holder
             .map_or(String::new(), |n| format!(" · {}holding Cash", nth(n)));
-        format!(
-            "{} {}{face}{held}",
-            self.faction.name(),
-            holder_kind(self.kind)
-        )
+        held_piece(self.piece()) + &held
     }
 
     /// Single-line row label for compact panel rows and commit buttons (such as
@@ -151,6 +142,17 @@ impl CashPlacement {
             self.faction.name()
         )
     }
+}
+
+/// A piece that can hold Cash, whether it does or not: "Government Police", "Directorio
+/// Guerrilla · Underground".
+pub(in crate::game) fn held_piece((faction, kind, state): Piece) -> String {
+    let face = match (kind, state) {
+        (Kind::Guerrilla, State::Active) => " · Active",
+        (Kind::Guerrilla, _) => " · Underground",
+        _ => "",
+    };
+    format!("{} {}{face}", faction.name(), holder_kind(kind))
 }
 
 /// The name of a piece kind that can hold Cash, as Profit's rows and records say it.

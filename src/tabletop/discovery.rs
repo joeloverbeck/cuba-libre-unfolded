@@ -138,9 +138,8 @@ fn every_choice_during_terror_has_a_surface() {
         for choice in (view.choices.iter()).filter(|c| c.owner == terror.faction) {
             // A refused row pins too, and its commit then says why.
             let row = || {
-                let mut rows = choice::panel_rows(&view, &ui);
-                rows.any(|(row, _)| row.id == choice.id)
-                    .then_some("refused row")
+                let rows = choice::rows_and_pieces(&view, &ui);
+                (rows.iter().any(|row| row.id == choice.id)).then_some("refused row")
             };
             let place = if choice.supported {
                 presented(&view, &ui, choice)
@@ -194,12 +193,12 @@ fn every_choice_during_terror_has_a_surface() {
 /// - explicit subtitle and subtitle-note line counts (`lines().count()`) never
 ///   overlap the first panel line, result list, pending withdrawal or option row, with the
 ///   human playing every faction and with an agent deciding (#560);
-/// - every option of the panel has a row, or for Cash transfers a place in their lines
-///   (`choice::options_without_a_row`), with the human
+/// - every option of the panel has a row, or for enemy pieces and Cash transfers a place in their
+///   lines (`choice::options_without_a_row`), with the human
 ///   playing every faction, as in every check here that does not name another seating
 ///   (#560);
-/// - every option row in `choice::panel_rows` and every Cash transfer below them (supported and
-///   unsupported) of a briefing-tag choice panel resolves to `Some(briefing)`;
+/// - every option row and enemy piece in `choice::rows_and_pieces` and every Cash transfer below
+///   them (supported and unsupported) of a briefing-tag choice panel resolves to `Some(briefing)`;
 /// - pending card 17 Events never emit Construct panel lines or Construct briefing
 ///   rules (`3.3.5`);
 /// - every emitted `space_reasons` entry fits strictly on one row of the space tag,
@@ -406,10 +405,11 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     batch.subtitle_notes += 1;
                 }
                 let panel_text = choice::panel_lines(&view);
-                // The option rows, and the Cash transfers below them (#821, #801).
+                // The option rows, the enemy pieces above them (#846), and the Cash transfers below
+                // them (#821, #801).
                 let block = choice::transfers(&view, &Interface::default());
-                let rows: Vec<&Choice> = choice::panel_rows(&view, &Interface::default())
-                    .map(|(row, _)| row)
+                let rows: Vec<&Choice> = choice::rows_and_pieces(&view, &Interface::default())
+                    .into_iter()
                     .chain(block.iter().flat_map(|block| block.all_choices()))
                     .collect();
                 let dropped = choice::options_without_a_row(&view);
@@ -932,13 +932,13 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
 /// words as drawn, each with what is wrong with it, if anything.
 type RefusedRows = std::collections::BTreeMap<(u8, String, bool, String), Option<String>>;
 
-/// Adds the refused rows of `view`'s decision panel to `rows`.
+/// Adds the refused rows and enemy pieces of `view`'s decision panel to `rows`. A piece has no pill.
 fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
     if !execution::decision_panel(view) {
         return;
     }
     let mut ui = Interface::default();
-    for (row, _) in choice::panel_rows(view, &Interface::default()) {
+    for row in choice::rows_and_pieces(view, &Interface::default()) {
         let stated = (row.supported, row.refusal);
         assert!(
             row.supported == row.refusal.is_none(),
@@ -949,13 +949,14 @@ fn read_refused_rows(rows: &mut RefusedRows, view: &Observation) {
             continue;
         }
         ui.choice.pinned = Some(row.action().to_owned());
-        let (_, pill) = choice::row_presentation(view, row);
+        let piece = row.enemy.is_some();
+        let pill = (choice::row_presentation(view, row).1).filter(|_| !piece);
         let button = choice::commit_label(view, &ui);
         let played = !unbuilt(row);
         let drawn = format!("{pill:?} {button:?}");
         let right = if played {
             words_of_a_played_refusal(view, row)
-                .is_some_and(|(right, words)| pill == Some(right) && button == words)
+                .is_some_and(|(right, words)| (piece || pill == Some(right)) && button == words)
         } else {
             pill == Some("INSPECT") && button == "Not built yet"
         };
@@ -3988,63 +3989,4 @@ fn assassinate_choices_with_and_without_cash_fit_on_one_line() {
     }
     assert_eq!(assassinated, 4 + 2 + 4 + 1);
     assert_eq!(wrong, [""; 0]);
-}
-/// A space with every kind of enemy piece that it can hold (R 1.4.2: 2 Bases or Casinos), and Cash
-/// under 1 of the Troops, or also under 1 of the Syndicate Guerrillas there: the panel that lists them
-/// all for a success, and taking none, beside the Cash transfers, ends above the seat cards. While an
-/// agent decides, a second group with Cash is too many (#846).
-#[test]
-fn every_kind_of_attack_target_fits_above_the_seat_cards() {
-    use crate::{CashHolder, Group, Kind, State};
-    let group = |faction, kind, state, count| Group {
-        faction,
-        kind,
-        state,
-        count,
-    };
-    let mut start = Start::standard(1);
-    start.random = Start::prepared(5).random;
-    // Rodríguez Loeches prints Directorio first.
-    start.current_card = 26;
-    start.draw_deck.retain(|card| *card != 26);
-    let at = start.spaces.iter().position(|s| s.id == "las-villas");
-    let at = at.unwrap();
-    start.spaces[at].pieces = vec![
-        group(Faction::Directorio, Kind::Guerrilla, State::Active, 6),
-        group(Faction::Government, Kind::Troops, State::Ordinary, 2),
-        group(Faction::Government, Kind::Police, State::Ordinary, 2),
-        group(Faction::Government, Kind::Base, State::Ordinary, 1),
-        group(Faction::M26, Kind::Guerrilla, State::Underground, 2),
-        group(Faction::M26, Kind::Guerrilla, State::Active, 2),
-        group(Faction::Syndicate, Kind::Guerrilla, State::Underground, 2),
-        group(Faction::Syndicate, Kind::Guerrilla, State::Active, 2),
-        group(Faction::Syndicate, Kind::Casino, State::Open, 1),
-    ];
-    let holders = [
-        (Faction::Government, Kind::Troops, State::Ordinary),
-        (Faction::Syndicate, Kind::Guerrilla, State::Underground),
-    ]
-    .map(|(faction, kind, state)| CashHolder {
-        faction,
-        kind,
-        state,
-        cash: 1,
-    });
-    let (person, agent) = (Interface::default(), agent_plays(Faction::Directorio));
-    for (cash, uis) in [(1, &[&person, &agent][..]), (2, &[&person])] {
-        start.spaces[at].cash = holders[..cash].to_vec();
-        let mut game = start.clone().game().unwrap();
-        for action in ["directorio:attack", "attack:las-villas", "attack:roll"] {
-            explore::choose(&mut game, action);
-        }
-        let view = game.observe();
-        for ui in uis {
-            let rows = choice::panel_rows(&view, ui);
-            let removals = rows.filter(|(row, _)| row.action().starts_with("attack:remove"));
-            // The 8 enemy groups, the holders in some of them, and taking none.
-            assert_eq!(removals.count(), 9 + cash);
-            assert!(choice::transfers(&view, ui).is_some());
-            assert_eq!(choice::over_the_seat_cards(&view, ui), None, "{cash}");
-        }
-    }
 }

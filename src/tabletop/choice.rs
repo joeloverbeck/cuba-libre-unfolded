@@ -949,9 +949,9 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
         .collect()
 }
 
-/// The panel's option rows, each with its top. The planned groups are no rows: they stand in
-/// their own list above ([`planned::list`]). Nor are the Cash transfers, which stand below them
-/// ([`transfers`]).
+/// The panel's option rows, each with its top. The planned groups and the enemy pieces to remove
+/// are no rows: they stand in their own lists above ([`planned::list`], [`enemy_pieces`]). Nor are
+/// the Cash transfers, which stand below them ([`transfers`]).
 pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
@@ -959,13 +959,41 @@ pub(super) fn panel_rows<'a>(
     rows_from(view, ui, rows_top(view, ui))
 }
 
-/// The top of the panel's first row where the rows stand close together: below the planned
-/// groups, or the column of D's lists, or in the column's place when there is neither.
-fn rows_top(view: &Observation, ui: &Interface) -> f32 {
+/// The choices of the panel's option rows, and of the enemy pieces above them.
+#[cfg(test)]
+pub(super) fn rows_and_pieces<'a>(view: &'a Observation, ui: &Interface) -> Vec<&'a Choice> {
+    let pieces = enemy_pieces(view, ui);
+    let listed = |choice: &&Choice| pieces.as_ref().is_some_and(|block| block.lists(choice));
+    let rows = panel_rows(view, ui).map(|(choice, _)| choice);
+    rows.chain(view.choices.iter().filter(listed)).collect()
+}
+
+/// Where the enemy pieces to remove stand, or without them the panel's first row where the rows
+/// stand close together: below the planned groups, or the column of D's lists, or in the column's
+/// place when there is neither.
+fn below_lists(view: &Observation, ui: &Interface) -> f32 {
     planned::list(view, ui)
         .map(|list| list.rows_top())
         .or_else(|| record_rows_top(view, ui))
         .unwrap_or(fig::ROWS[0])
+}
+
+/// The enemy pieces that Attack, Ambush or Assassinate may remove, above the option rows (#846).
+pub(super) fn enemy_pieces<'a>(
+    view: &'a Observation,
+    ui: &Interface,
+) -> Option<enemy_pieces::Block<'a>> {
+    enemy_pieces::block(view, ui, below_lists(view, ui))
+}
+
+/// The top of the panel's first row where the rows stand close together.
+fn rows_top(view: &Observation, ui: &Interface) -> f32 {
+    rows_top_from(view, ui, below_lists(view, ui))
+}
+
+/// [`rows_top`] where the enemy pieces, or without them the rows, stand from `first`.
+fn rows_top_from(view: &Observation, ui: &Interface, first: f32) -> f32 {
+    enemy_pieces::block(view, ui, first).map_or(first, |block| block.rows_top())
 }
 
 /// [`panel_rows`] with the first compact row at `first`.
@@ -1005,7 +1033,9 @@ fn rows_from<'a>(
     panel_options(view, ui)
         .filter(|choice| {
             let act = choice.action();
-            !planned::removes(act) && !crate::game::cash_transfer::is_transfer(act)
+            !planned::removes(act)
+                && !crate::game::cash_transfer::is_transfer(act)
+                && choice.enemy.is_none()
         })
         .zip(tops)
 }
@@ -1057,10 +1087,10 @@ fn rows_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Option<f3
     last.map(|top| top + fig::ROW_H)
 }
 
-/// How low the first of the panel's compact rows can stand (frame units) for the panel to end
-/// at `limit`, in reference px from the window's top.
+/// How low the first of the panel's compact rows, or the enemy pieces above it, can stand (frame
+/// units) for the panel to end at `limit`, in reference px from the window's top.
 pub(super) fn lowest_first_row(view: &Observation, ui: &Interface, limit: f32) -> f32 {
-    let rows = last_row_bottom_from(view, ui, 0.).unwrap_or(0.);
+    let rows = last_row_bottom_from(view, ui, rows_top_from(view, ui, 0.)).unwrap_or(0.);
     lowest_last(beneath_rows(view, ui), limit) - rows
 }
 
@@ -1108,14 +1138,17 @@ pub(super) fn turns(view: &Observation, ui: &Interface) -> Vec<Turn> {
         .collect()
 }
 
-/// The top of the panel's first option row (frame units), the pending withdrawal's
-/// included, or of its Cash transfers where it has no row, or None when it draws none.
+/// The top of the panel's enemy pieces, or without them of its first option row (frame units),
+/// the pending withdrawal's included, or of its Cash transfers where it has no row, or None when
+/// it draws none.
 #[cfg(test)]
 pub(super) fn first_row_top(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal = pending_withdrawal(view, ui).map(|_| rows_top(view, ui));
     let rows = panel_rows(view, ui).map(|(_, top)| top);
     let transfers = transfers(view, ui).map(|block| block.top());
-    rows.chain(withdrawal).chain(transfers).reduce(f32::min)
+    let pieces = enemy_pieces(view, ui).map(|block| block.top());
+    let options = rows.chain(withdrawal).chain(transfers);
+    options.chain(pieces).reduce(f32::min)
 }
 
 /// How far the decision panel grows below its authored foot, in reference px. When the
@@ -3515,6 +3548,12 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
     }
 }
 
+/// The faction whose piece the open space's Attack removed last.
+pub(super) fn targeted(view: &Observation) -> Option<Faction> {
+    let open = view.attack.as_ref()?.open_space()?;
+    Some(open.result.as_ref()?.removed.last()?.faction)
+}
+
 /// What the commit reads for a choice that nothing in this decision makes available, naming
 /// it by its label before the " · ", or as the panel names the Special Activity it opens.
 fn unavailable(view: &Observation, choice: &Choice) -> String {
@@ -3522,12 +3561,9 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     let act = choice.action();
     // Its label names the piece, too long for the button.
     if act.starts_with(attack::REMOVE) {
-        let open = view.attack.as_ref().and_then(|attack| attack.open_space());
-        let result = open.and_then(|open| open.result.as_ref());
-        let first = result.and_then(|result| result.removed.last());
-        return match first {
+        return match targeted(view) {
             Some(first) if choice.part(crate::Gist::TargetedFirst).is_some() => {
-                format!("{}'s pieces come first", first.faction.name())
+                format!("{}'s pieces come first", first.name())
             }
             _ if act.ends_with("casino") => "The Casino is safe".into(),
             _ => "The Base comes last".into(),
@@ -3556,8 +3592,8 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     format!("{name} is unavailable")
 }
 
-/// The options for which the panel has no row left, or no line for a planned group or a Cash
-/// transfer, with every faction the human's.
+/// The options for which the panel has no row left, or no line for a planned group, an enemy piece
+/// or a Cash transfer, with every faction the human's.
 #[cfg(test)]
 pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     let ui = Interface::default();
@@ -3568,11 +3604,15 @@ pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     let lines = || block.iter().flat_map(|block| block.all_choices());
     let (listed, options): (Vec<_>, Vec<_>) = panel_options(view, &ui).partition(|choice| {
         let act = choice.action();
-        planned::removes(act) || crate::game::cash_transfer::is_transfer(act)
+        planned::removes(act)
+            || crate::game::cash_transfer::is_transfer(act)
+            || choice.enemy.is_some()
     });
+    let pieces = enemy_pieces(view, &ui);
     let unlisted = listed.into_iter().filter(|choice| {
         let mut in_lists = groups().map(|group| group.choice).chain(lines());
         in_lists.all(|listed| listed.id != choice.id)
+            && !pieces.as_ref().is_some_and(|block| block.lists(choice))
     });
     let options = options.into_iter().skip(rows).chain(unlisted);
     options.map(Choice::action).collect()
@@ -3609,6 +3649,9 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     let block = transfers(view, &ui);
     violations.extend(block.iter().flat_map(|block| block.too_wide()));
     let transfers = block.iter().flat_map(|block| block.all_choices());
+    let pieces = enemy_pieces(view, &ui);
+    violations.extend(pieces.iter().flat_map(|block| block.too_wide()));
+    let enemies = view.choices.iter().filter(|choice| choice.enemy.is_some());
     let mut commit_fits = |act: &str| {
         ui.choice.pinned = Some(act.to_owned());
         let button = commit(view, &ui);
@@ -3625,7 +3668,8 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
             )
         })
     };
-    violations.extend(transfers.filter_map(|choice| commit_fits(choice.action())));
+    let listed = transfers.chain(enemies);
+    violations.extend(listed.filter_map(|choice| commit_fits(choice.action())));
     let ui = Interface::default();
     for (choice, _) in panel_rows(view, &ui) {
         let act = choice.action();
@@ -3958,6 +4002,9 @@ pub(super) fn panel(
     }
     if let Some(list) = planned::list(view, ui) {
         planned::draw(commands, art, &list, ui, executor, s, o);
+    }
+    if let Some(block) = enemy_pieces(view, ui) {
+        enemy_pieces::draw(commands, art, &block, ui, s, o);
     }
     if let Some(block) = transfers(view, ui) {
         cash_transfers::draw(commands, art, &block, ui, s, o);
@@ -4354,6 +4401,7 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
     let options = || {
         let done = column(view, ui).focusable();
         let plan = planned::list(view, ui).map_or_else(Vec::new, |list| list.focusable());
+        let pieces = enemy_pieces(view, ui).map_or_else(Vec::new, |block| block.focusable());
         let rows = panel_rows(view, ui).map(|(c, _)| {
             (
                 format!("option:{}", c.action()),
@@ -4362,7 +4410,8 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
         });
         let block = transfers(view, ui);
         let lines = block.map_or_else(Vec::new, |block| block.focusable());
-        done.into_iter().chain(plan).chain(rows).chain(lines)
+        let above = done.into_iter().chain(plan).chain(pieces);
+        above.chain(rows).chain(lines)
     };
     let commit = commit(view, ui);
     let pinned_commit = commit
@@ -4778,7 +4827,9 @@ pub(super) fn draw(
     let block = transfers(&view, &ui);
     let said = block
         .and_then(|block| cash_transfers::say(&mut commands, &art, &block, &option, pinned, s, o));
-    if let Some(words) = said {
+    let of_piece = enemy_pieces(&view, &ui)
+        .and_then(|block| enemy_pieces::say(&mut commands, &art, &block, (&option, pinned), s, o));
+    for words in said.into_iter().chain(of_piece) {
         commands.entity(words).insert((Tag, layers::Beneath));
     }
     let Some(briefing) = briefing::content(&view, &option) else {

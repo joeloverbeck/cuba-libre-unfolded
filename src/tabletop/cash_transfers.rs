@@ -66,6 +66,10 @@ mod at {
     pub const OUTLINE: f32 = 17.;
 }
 
+/// The size of a Cash marker beside or behind a piece, and the corners of a button.
+pub(super) const CASH: f32 = at::CASH[1];
+pub(super) const CORNER: f32 = at::BUTTON[2];
+
 const NOBODY: &str = "no other Guerrilla or cube is there";
 const ONLY_ALIKE: &str = "only pieces like it are there";
 const ASSASSINATE_FIRST: &str = "Assassinate's question comes first";
@@ -499,16 +503,15 @@ impl Block<'_> {
             .flat_map(|section| section.lines)
             .collect();
         let last = lines.len().checked_sub(1)?;
-        let [back, apart, plate, inset, _, size] = at::WORDS;
+        let [_, apart, plate, ..] = at::WORDS;
         let place_plate = |said: String, x: f32, y: f32, height: f32, above: bool| {
-            let wide = line_width(Face::Regular, size, &said) + 2. * inset;
-            let left = (x - back).clamp(fig::ROW_X, fig::ROW_X + fig::ROW_W - wide);
             let top = if above {
                 y - apart - plate
             } else {
                 y + height + apart
             };
-            (said, [left, top, wide, plate])
+            let place = plate_at(&said, x, top);
+            (said, place)
         };
         for (at, line) in lines.iter().enumerate() {
             let above = at == last;
@@ -713,26 +716,6 @@ pub(super) fn draw(
     let words = |commands: &mut Commands, content: &str, at, kind, part: String| {
         planned::words(commands, art, content, at, kind, part, s, o)
     };
-    // The first Cash stands over the next ones.
-    let cash = |commands: &mut Commands,
-                n: u8,
-                [x, y]: [f32; 2],
-                layer: i32,
-                part_name: String,
-                left_behind: bool| {
-        let size = at::CASH[1];
-        let place = rect(x, y, size, size);
-        let icon = picture(commands, art, "atlas-top-cash.png", place, s, o, layer);
-        commands
-            .entity(icon)
-            .insert((Part(part_name), ZIndex(-i32::from(n))));
-        if left_behind {
-            commands
-                .entity(icon)
-                .entry::<ImageNode>()
-                .and_modify(|mut image| image.color = Color::WHITE.with_alpha(at::LEFT_BEHIND));
-        }
-    };
     let [piece_top, height] = at::PIECE;
     for placed in block.placed() {
         let section = placed.section;
@@ -762,7 +745,7 @@ pub(super) fn draw(
             for n in 1..=line.line.cash {
                 let icon_pos = [fig::ROW_X + left, line.top + below];
                 let left_behind = n > line.line.sending;
-                if let Some(target) = line.line.cash_toggle(n) {
+                let icon_part = if let Some(target) = line.line.cash_toggle(n) {
                     let control_part = format!("{part}-cash:{n}");
                     planned::area(
                         commands,
@@ -772,23 +755,18 @@ pub(super) fn draw(
                         s,
                         o,
                     );
-                    cash(
-                        commands,
-                        n,
-                        icon_pos,
-                        5,
-                        format!("{control_part}-icon"),
-                        left_behind,
-                    );
+                    format!("{control_part}-icon")
                 } else {
-                    cash(
-                        commands,
-                        n,
-                        icon_pos,
-                        5,
-                        format!("{part}-cash:{n}"),
-                        left_behind,
-                    );
+                    format!("{part}-cash:{n}")
+                };
+                let icon = cash(commands, art, n, icon_pos, 5, icon_part, s, o);
+                if left_behind {
+                    commands
+                        .entity(icon)
+                        .entry::<ImageNode>()
+                        .and_modify(|mut image| {
+                            image.color = Color::WHITE.with_alpha(at::LEFT_BEHIND);
+                        });
                 }
                 left += size + between;
             }
@@ -816,29 +794,15 @@ pub(super) fn draw(
                 let button =
                     planned::area(commands, place, &part, Action::Pin(action.into()), s, o);
                 let pinned = ui.choice.pinned.as_deref() == Some(action);
-                let [side, border, corner] = at::BUTTON;
-                commands
-                    .entity(button)
-                    .insert(BackgroundColor(if pinned { INK } else { PAPER }))
-                    .insert(BorderColor::all(if pinned { INK } else { RULE }))
-                    .entry::<Node>()
-                    .and_modify(move |mut node| {
-                        node.border = UiRect::all(px(rs(border) * s));
-                        node.border_radius = BorderRadius::all(px(rs(corner) * s));
-                    });
+                self::button(commands, button, pinned, s);
+                let side = at::BUTTON[0];
                 let [x, y, ..] = place;
                 let [below, first, next] = at::HELD;
                 let right = x + side + width(to.piece) + first;
                 for n in 1..=to.holds {
                     let left = right - at::CASH[1] + f32::from(n - 1) * next;
-                    cash(
-                        commands,
-                        n,
-                        [left, y + below],
-                        4,
-                        format!("{part}-cash:{n}"),
-                        false,
-                    );
+                    let part = format!("{part}-cash:{n}");
+                    cash(commands, art, n, [left, y + below], 4, part, s, o);
                 }
                 let place = [x + side, y + piece_top, width(to.piece), height];
                 to.piece
@@ -846,6 +810,56 @@ pub(super) fn draw(
             }
         }
     }
+}
+
+/// Draws the `n`-th Cash marker of a piece at its left and top (frame units). The first one
+/// stands over the next ones.
+#[allow(clippy::too_many_arguments)] // The marker, its place and the shared layout.
+pub(super) fn cash(
+    commands: &mut Commands,
+    art: &Art,
+    n: u8,
+    [x, y]: [f32; 2],
+    layer: i32,
+    part: String,
+    s: f32,
+    o: Vec2,
+) -> Entity {
+    let place = rect(x, y, CASH, CASH);
+    let icon = picture(commands, art, "atlas-top-cash.png", place, s, o, layer);
+    commands
+        .entity(icon)
+        .insert((Part(part), ZIndex(-i32::from(n))));
+    icon
+}
+
+/// Gives the `area` of a piece the look of a button: a paper plate, or ink while it is `pinned`.
+pub(super) fn button(commands: &mut Commands, area: Entity, pinned: bool, s: f32) {
+    let fill = if pinned { INK } else { PAPER };
+    commands.entity(area).insert(BackgroundColor(fill));
+    ring(commands, area, if pinned { INK } else { RULE }, s);
+}
+
+/// Rules the `area` of a piece round with a button's line, in `ink`.
+pub(super) fn ring(commands: &mut Commands, area: Entity, ink: Color, s: f32) {
+    let [_, border, corner] = at::BUTTON;
+    commands
+        .entity(area)
+        .insert(BorderColor::all(ink))
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            node.border = UiRect::all(px(rs(border) * s));
+            node.border_radius = BorderRadius::all(px(rs(corner) * s));
+        });
+}
+
+/// The place of the plate with the words `said` of a control whose left is `x`: from the control's
+/// left, moved within the rows, and its top at `top` (frame units).
+pub(super) fn plate_at(said: &str, x: f32, top: f32) -> [f32; 4] {
+    let [back, _, height, inset, _, size] = at::WORDS;
+    let wide = line_width(Face::Regular, size, said) + 2. * inset;
+    let left = (x - back).clamp(fig::ROW_X, fig::ROW_X + fig::ROW_W - wide);
+    [left, top, wide, height]
 }
 
 /// Draws the plate beside a hovered or focused receiver button or Cash amount control
@@ -874,11 +888,26 @@ pub(super) fn say(
     if pinned {
         return None;
     }
-    let (said, [x, y, w, h]) = block.words(option)?;
+    let (said, place) = block.words(option)?;
+    let part = Part("cash-transfer-words".into());
+    Some(plate(commands, art, &said, place, part, s, o))
+}
+
+/// Draws the plate with the words `said` at its place ([`plate_at`]).
+pub(super) fn plate(
+    commands: &mut Commands,
+    art: &Art,
+    said: &str,
+    place: [f32; 4],
+    part: Part,
+    s: f32,
+    o: Vec2,
+) -> Entity {
+    let [x, y, w, h] = place;
     let [x, y, w, h] = rect(x, y, w, h);
     let [_, _, _, inset, down, size] = at::WORDS;
-    let label = words_in_plate(art, &said, [inset, down, size], s);
-    let plate = commands
+    let label = words_in_plate(art, said, [inset, down, size], part, s);
+    commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -886,7 +915,7 @@ pub(super) fn say(
                 top: px(o.y + y * s),
                 width: px(w * s),
                 height: px(h * s),
-                border_radius: BorderRadius::all(px(rs(at::BUTTON[2]) * s)),
+                border_radius: BorderRadius::all(px(rs(CORNER) * s)),
                 ..default()
             },
             BackgroundColor(INK),
@@ -894,12 +923,17 @@ pub(super) fn say(
             Pickable::IGNORE,
             children![label],
         ))
-        .id();
-    Some(plate)
+        .id()
 }
 
-/// The words of a hovered or focused receiver button or Cash amount control, inside their plate.
-fn words_in_plate(art: &Art, said: &str, [left, top, size]: [f32; 3], s: f32) -> impl Bundle {
+/// The words of a hovered or focused control, inside their plate.
+fn words_in_plate(
+    art: &Art,
+    said: &str,
+    [left, top, size]: [f32; 3],
+    part: Part,
+    s: f32,
+) -> impl Bundle {
     (
         Text::new(said),
         TextLayout::no_wrap(),
@@ -915,38 +949,38 @@ fn words_in_plate(art: &Art, said: &str, [left, top, size]: [f32; 3], s: f32) ->
             top: px(rs(top) * s),
             ..default()
         },
-        Part("cash-transfer-words".into()),
+        part,
         Pickable::IGNORE,
     )
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::faction_seats::SeatState;
     use crate::{CashHolder, Group, Kind, Start, State};
     use Faction::{Directorio, Government, M26, Syndicate};
 
-    type Kept = (Faction, Kind, State);
-    const T: Kept = (Government, Kind::Troops, State::Ordinary);
-    const P: Kept = (Government, Kind::Police, State::Ordinary);
-    const M: Kept = (M26, Kind::Guerrilla, State::Underground);
-    const D: Kept = (Directorio, Kind::Guerrilla, State::Underground);
-    const S: Kept = (Syndicate, Kind::Guerrilla, State::Underground);
-    const MA: Kept = (M26, Kind::Guerrilla, State::Active);
-    const DA: Kept = (Directorio, Kind::Guerrilla, State::Active);
-    const SA: Kept = (Syndicate, Kind::Guerrilla, State::Active);
+    pub(in crate::tabletop) type Kept = (Faction, Kind, State);
+    pub(in crate::tabletop) const T: Kept = (Government, Kind::Troops, State::Ordinary);
+    pub(in crate::tabletop) const P: Kept = (Government, Kind::Police, State::Ordinary);
+    pub(in crate::tabletop) const M: Kept = (M26, Kind::Guerrilla, State::Underground);
+    pub(in crate::tabletop) const D: Kept = (Directorio, Kind::Guerrilla, State::Underground);
+    pub(in crate::tabletop) const S: Kept = (Syndicate, Kind::Guerrilla, State::Underground);
+    pub(in crate::tabletop) const MA: Kept = (M26, Kind::Guerrilla, State::Active);
+    pub(in crate::tabletop) const DA: Kept = (Directorio, Kind::Guerrilla, State::Active);
+    pub(in crate::tabletop) const SA: Kept = (Syndicate, Kind::Guerrilla, State::Active);
     /// Every kind and face of the pieces that can hold Cash.
-    const EVERY: [Kept; 8] = [T, P, M, MA, D, DA, S, SA];
+    pub(in crate::tabletop) const EVERY: [Kept; 8] = [T, P, M, MA, D, DA, S, SA];
 
     /// A space, its Guerrillas and cubes, and the Cash that some of them hold.
-    type Place<'a> = (&'a str, &'a [Kept], &'a [(Kept, u8)]);
-    type Board<'a> = &'a [Place<'a>];
+    pub(in crate::tabletop) type Place<'a> = (&'a str, &'a [Kept], &'a [(Kept, u8)]);
+    pub(in crate::tabletop) type Board<'a> = &'a [Place<'a>];
 
     /// `card` dealt on the standard set-up, with the Guerrillas and cubes of the spaces of
     /// `board` replaced, and one of each group but Syndicate's Guerrillas in the other spaces, so
     /// that the game has enough.
-    fn start(card: u8, board: Board) -> Start {
+    pub(in crate::tabletop) fn start(card: u8, board: Board) -> Start {
         let mut start = Start {
             current_card: card,
             draw_deck: vec![45],
@@ -991,7 +1025,7 @@ mod tests {
     }
 
     /// The seats with an agent playing each of `agents`, and the human the others.
-    fn seated(agents: &[Faction]) -> Interface {
+    pub(in crate::tabletop) fn seated(agents: &[Faction]) -> Interface {
         let mut ui = Interface::default();
         for faction in agents {
             ui.seats[faction.index()] = SeatState::Thinking;
@@ -1014,13 +1048,13 @@ mod tests {
     )];
 
     /// Every kind and face, and the kinds of the two holders of a space.
-    const BESIDE_CUBES: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, P];
+    pub(in crate::tabletop) const BESIDE_CUBES: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, P];
     const BESIDE_BOTH: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, D];
     const BESIDE_S: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, S];
     const BESIDE_M: [Kept; 10] = [T, P, M, MA, D, DA, S, SA, T, M];
     /// The tallest lines there can be, two owners' and one owner's: two holders in each of two
     /// Economic Centers, whose names have no room beside them.
-    const TALLEST: [Board; 2] = [
+    pub(in crate::tabletop) const TALLEST: [Board; 2] = [
         &[
             ("ec-pinar-la-habana", &BESIDE_BOTH, &[(T, 1), (D, 1)]),
             ("ec-oriente-sierra", &BESIDE_BOTH, &[(T, 1), (D, 1)]),
@@ -1033,7 +1067,7 @@ mod tests {
 
     /// The same with Cash of Syndicate's and of 26July's, which has a heading of its own while
     /// that faction decides.
-    const TALLEST_OF_OTHERS: [Board; 2] = [
+    pub(in crate::tabletop) const TALLEST_OF_OTHERS: [Board; 2] = [
         &[
             ("ec-pinar-la-habana", &BESIDE_S, &[(T, 1), (S, 1)]),
             ("ec-oriente-sierra", &BESIDE_S, &[(T, 1), (S, 1)]),
@@ -1384,7 +1418,7 @@ mod tests {
 
     /// The spaces with the longest names, in which a name is least likely to stand beside its
     /// lines.
-    const LONG: [&str; 4] = [
+    pub(in crate::tabletop) const LONG: [&str; 4] = [
         "ec-pinar-la-habana",
         "ec-oriente-sierra",
         "camaguey-province",
@@ -1392,7 +1426,7 @@ mod tests {
     ];
 
     /// Every way to hold the 4 Cash in up to 4 spaces, as the amounts in each space.
-    fn shares() -> Vec<Vec<Vec<u8>>> {
+    pub(in crate::tabletop) fn shares() -> Vec<Vec<Vec<u8>>> {
         fn amounts(left: u8, most: u8) -> Vec<Vec<u8>> {
             let mut all = vec![vec![]];
             for first in 1..=left.min(most) {

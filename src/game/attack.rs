@@ -703,6 +703,10 @@ impl Game {
             if let Some(behind) = reached {
                 take = take.after_step(format!("Remove {} there first", behind.names));
             }
+            take = match target.free {
+                0 => take.for_holders(target.group, space),
+                _ => take.for_enemy(target.group, 0),
+            };
             choices.push(take);
             if mixed {
                 choices.push(
@@ -713,7 +717,8 @@ impl Game {
                         RULE,
                         Said::words(cash::LEFT_BEHIND).gist(Gist::CashBlocks),
                     )
-                    .refused_as(Refusal::CashBlocked),
+                    .refused_as(Refusal::CashBlocked)
+                    .for_holders(target.group, space),
                 );
             }
         }

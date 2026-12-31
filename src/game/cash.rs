@@ -20,7 +20,7 @@ pub(super) use exchange::{
 };
 pub use holder::{CashPlacement, HeldCash};
 pub(crate) use holder::{Piece, cash_holders};
-pub(super) use holder::{holder_kind, nth};
+pub(super) use holder::{held_piece, holder_kind, nth};
 pub(super) use leaving::{
     CASH_MOVES, CHOOSE_DESTINATION, CashMoved, cash_words, destinations, destinations_after_return,
     no_own_holder_left,
