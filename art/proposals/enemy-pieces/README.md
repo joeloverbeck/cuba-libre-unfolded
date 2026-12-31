@@ -112,6 +112,10 @@ That Cash blocks a removal is no rule of the game. This build does not play it y
 
 A tray on the map was left out: the owner found trays there a clutter ([#821](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/821)).
 
+## Selection
+
+The owner chose **E · What can be removed, and what cannot** on 2026-12-31, for #846: "Proceed with E as drawn." A to D and F are not built.
+
 ## Recommendation: E
 
 E answers the first question a player has, what can I take, by where the pieces stand, and it needs no key. It keeps A's pieces to click, B's reason beside what it is about, and C's sorting under a heading, turned into rows. Its extra height fits. D is the choice if an owner's pieces should never be split.
