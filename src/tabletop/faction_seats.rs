@@ -441,6 +441,12 @@ impl seats::Table for Sitting<'_> {
         match submit(self.play, self.ui, faction, revision, choice) {
             Ok(after) => {
                 self.ui.choice.agent_decided(&after);
+                transfer::handoff(
+                    after.revision,
+                    after.transfer.as_ref(),
+                    after.owner,
+                    self.ui,
+                );
                 // The next choice waits for this one's consequences.
                 self.settled = false;
                 self.ui.dirty = true;
@@ -571,6 +577,8 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
         ui.choosing = None;
         ui.dirty = true;
     }
+    let game = session.game();
+    transfer::handoff(game.revision, game.transfer.as_ref(), game.owner(), ui);
 }
 
 /// The table closes with the app, and its sessions are told before the app is gone.
@@ -1306,6 +1314,7 @@ pub(super) mod tests {
     const FIRST: [f32; 4] = [22., 130., 190., 48.];
     const SECOND: [f32; 4] = [226., 130., 170., 48.];
     const STRIP: [f32; 4] = [3545., 1453., 164., 60.];
+    const TOP_BAND: [f32; 4] = [1400., 30., 120., 40.];
 
     /// An evening whose input goes the way of the app's: a click through [`click`], a key
     /// through [`double_press::keys`] and the panel's and the transfer modal's systems, and
@@ -1371,6 +1380,25 @@ pub(super) mod tests {
         fn revision(&self) -> u64 {
             self.app.world().resource::<Play>().observe().revision
         }
+        fn observe(&self) -> Observation {
+            self.app.world().resource::<Play>().observe()
+        }
+        fn marked(&self) -> focus_mark::Marked {
+            let world = self.app.world();
+            let view = world.resource::<Play>().observe();
+            focus_mark::marked(
+                &view,
+                self.ui(),
+                world.resource(),
+                world.resource(),
+                world.resource(),
+                false,
+            )
+        }
+        fn transfer_has_keyboard(&self) -> bool {
+            let view = self.observe();
+            transfer::has_keyboard(view.transfer.as_ref(), view.owner, self.ui())
+        }
         /// What the control `name` does, which the window offers now.
         fn offered(&self, name: &str) -> Action {
             let world = self.app.world();
@@ -1429,6 +1457,62 @@ pub(super) mod tests {
             let mut ui = self.app.world_mut().resource_mut::<Interface>();
             ui.choice.focus = Some(name.into());
         }
+        /// Press `Tab` until keyboard focus lands on `name`.
+        fn tab_to(&mut self, name: &str) {
+            for _ in 0..80 {
+                if self.ui().choice.focus.as_deref() == Some(name) {
+                    return;
+                }
+                self.key(KeyCode::Tab);
+            }
+            panic!(
+                "Tab did not reach {name}; focus is {:?}",
+                self.ui().choice.focus
+            );
+        }
+        /// Read and put away any due edition after an agent decision, as the table requires
+        /// before the human submits a decision (#208).
+        fn read_edition(&mut self) {
+            let mut ui = self.app.world_mut().resource_mut::<Interface>();
+            while ui.editions.due() {
+                ui.editions.open_next();
+                ui.editions.put_away();
+            }
+        }
+        /// Submit an agent choice through the real agent socket and hear it in a frame.
+        fn agent_choose(&mut self, player: &str, action: &str) -> Value {
+            let rev = self.revision();
+            let request = json!({
+                "op": "choose",
+                "player": player,
+                "revision": rev,
+                "id": format!("{rev}:{action}"),
+            });
+            let mut call = UnixStream::connect(self.seats.socket()).unwrap();
+            writeln!(call, "{request}").unwrap();
+            until(|| {
+                self.seats
+                    .transport
+                    .as_ref()
+                    .is_some_and(Transport::waiting)
+            });
+            self.frame();
+            let mut answer = String::new();
+            BufReader::new(call).read_line(&mut answer).unwrap();
+            serde_json::from_str(&answer).unwrap()
+        }
+    }
+
+    /// An all-human screen after applying `actions` from the opening position.
+    fn all_human(actions: &[&str]) -> Screen {
+        let mut evening = Evening::begun(Does::Waits);
+        let session = evening.play.session.as_mut().unwrap();
+        for action in actions {
+            let seen = session.observe();
+            let id = format!("{}:{action}", seen.revision);
+            session.submit(seen.owner, seen.revision, &id).unwrap();
+        }
+        Screen::of(evening)
     }
 
     /// #856: a double click on a card's control is one press. The control that takes its place
@@ -1554,6 +1638,381 @@ pub(super) mod tests {
         screen.click("seat:directorio:codex", SECOND);
         assert_eq!(screen.ui().choice.focus, None);
         assert_eq!(screen.revision(), revision, "the transfer is still open");
+    }
+
+    /// #872: reopening a pending Transfer request while a card asks **Choose its agent**
+    /// puts the question away, keeps the requested (or typed) amount and hands the keyboard
+    /// and focus mark cleanly to the transfer modal.
+    #[test]
+    fn reopening_a_pending_transfer_puts_away_an_open_seat_question() {
+        use Faction::Directorio;
+        for (via_key, typed) in [(false, None), (true, None), (false, Some(KeyCode::Digit2))] {
+            let mut screen = all_human(&["terror", "transfer", "ask:3:3"]);
+            let expected = if let Some(digit) = typed {
+                screen.key(KeyCode::Backspace);
+                screen.key(digit);
+                assert_eq!(screen.ui().transfer.amount(), 2);
+                2
+            } else {
+                3
+            };
+            screen.key(KeyCode::Escape); // Wait
+            let rev = screen.revision();
+            if via_key {
+                screen.key(KEYS[Directorio.index()]);
+            } else {
+                screen.click("seat:directorio:hand-over", FIRST);
+            }
+            assert_eq!(screen.ui().choosing, Some(Directorio));
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Control("seat:directorio:claude".into())),
+                    field: false,
+                }
+            );
+
+            screen.click(&format!("{rev}:reopen"), TOP_BAND);
+            assert_eq!(screen.revision(), rev + 1);
+            assert_eq!(
+                screen.ui().choosing,
+                None,
+                "Open dismisses the seat question (via_key={via_key}, typed={typed:?})"
+            );
+            assert!(screen.transfer_has_keyboard());
+            assert_eq!(screen.ui().transfer.amount(), expected);
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Primary),
+                    field: false,
+                }
+            );
+            assert_eq!(
+                transfer::pressed(&screen.observe(), screen.ui(), false),
+                transfer::Pressed::Primary(format!("{}:authorize:{expected}", rev + 1))
+            );
+
+            // Tab moves inside the transfer modal with no seat question showing.
+            screen.key(KeyCode::Tab);
+            assert_eq!(screen.ui().choosing, None);
+            assert_eq!(screen.ui().transfer.focus.as_deref(), Some(transfer::FIELD));
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Primary),
+                    field: true,
+                }
+            );
+
+            // A single Escape returns the request to Wait with no seat question showing.
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.revision(), rev + 2);
+            assert_eq!(screen.ui().choosing, None);
+            assert!(!screen.transfer_has_keyboard());
+        }
+    }
+
+    /// #872: reopening via keyboard (`Tab` + `Enter`/`Space`) and opening a new Resource
+    /// transfer (`transfer` or `executor:transfer`) by click or keyboard also put away an
+    /// open seat question without double-submitting into the modal.
+    #[test]
+    fn opening_or_reopening_a_transfer_by_keyboard_or_panel_puts_away_a_seat_question() {
+        use Faction::Directorio;
+        // 1. Keyboard Enter and Space on `<rev>:reopen` while a seat question is open.
+        for activate in [KeyCode::Enter, KeyCode::Space] {
+            let mut screen = all_human(&["terror", "transfer", "ask:3:3", "wait"]);
+            let rev = screen.revision();
+            screen.key(KEYS[Directorio.index()]);
+            assert_eq!(screen.ui().choosing, Some(Directorio));
+            let reopen = format!("{rev}:reopen");
+            screen.tab_to(&reopen);
+            screen.key(activate);
+            assert_eq!(
+                screen.revision(),
+                rev + 1,
+                "single {activate:?} reopens without authorizing"
+            );
+            assert_eq!(screen.ui().choosing, None);
+            assert!(screen.transfer_has_keyboard());
+            assert_eq!(screen.ui().transfer.amount(), 3);
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Primary),
+                    field: false,
+                }
+            );
+        }
+
+        // 2. Opening a new Resource transfer (`transfer` and `executor:transfer`) by click or
+        //    keyboard while a seat question is open.
+        let routes: [(&[&str], &str); 2] = [
+            (&["terror"], "transfer"),
+            (
+                &["pass", "event:unshaded", "rally:beneficiary:26july"],
+                "executor:transfer",
+            ),
+        ];
+        for (actions, action) in routes {
+            for via_key in [false, true] {
+                let mut screen = all_human(actions);
+                let rev = screen.revision();
+                let option = format!("option:{action}");
+                let commit = format!("{rev}:{action}");
+                screen.click("seat:directorio:hand-over", FIRST);
+                assert_eq!(screen.ui().choosing, Some(Directorio));
+                if via_key {
+                    screen.tab_to(&option);
+                    screen.key(KeyCode::Enter);
+                    screen.tab_to(&commit);
+                    screen.key(KeyCode::Enter);
+                } else {
+                    screen.click(&option, [1420., 600., 360., 40.]);
+                    screen.click(&commit, STRIP);
+                }
+                assert_eq!(screen.revision(), rev + 1, "{action} via_key={via_key}");
+                assert_eq!(screen.ui().choosing, None, "{action} via_key={via_key}");
+                assert!(screen.transfer_has_keyboard());
+                assert_eq!(
+                    screen.marked(),
+                    focus_mark::Marked {
+                        pressed: Some(focus_mark::Target::Primary),
+                        field: false,
+                    }
+                );
+                // Escape cancels selection cleanly (`back`) with no question visible.
+                screen.key(KeyCode::Escape);
+                assert_eq!(screen.revision(), rev + 2);
+                assert_eq!(screen.ui().choosing, None);
+                assert!(!screen.transfer_has_keyboard());
+            }
+        }
+    }
+
+    /// #872: asking **Choose its agent** over an authorizing transfer modal (including after
+    /// reopening) keeps Tab on the answers, isolates Escape to one action per press, keeps
+    /// the requested amount, and preserves #856 double-press protection.
+    #[test]
+    fn asking_over_a_reopened_transfer_keeps_escape_and_double_press_separate() {
+        use Faction::Directorio;
+        for via_key in [false, true] {
+            let mut screen = all_human(&["terror", "transfer", "ask:3:3", "wait"]);
+            let waited_rev = screen.revision();
+            screen.click(&format!("{waited_rev}:reopen"), TOP_BAND);
+            let rev = screen.revision();
+            assert_eq!(screen.ui().transfer.amount(), 3);
+            if via_key {
+                screen.key(KEYS[Directorio.index()]);
+            } else {
+                screen.click("seat:directorio:hand-over", FIRST);
+            }
+            assert_eq!(screen.ui().choosing, Some(Directorio));
+            assert!(!screen.transfer_has_keyboard());
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Control("seat:directorio:claude".into())),
+                    field: false,
+                }
+            );
+            // #856: an immediate second click in the same place starts no client.
+            if !via_key {
+                screen.click("seat:directorio:claude", FIRST);
+                assert_eq!(
+                    screen.seats.agents.as_ref().unwrap().client(Directorio),
+                    None
+                );
+                assert_eq!(screen.ui().choosing, Some(Directorio));
+                screen.waits();
+            }
+            // Tab stays on the answers and never reaches modal controls.
+            for expected in ["seat:directorio:codex", "seat:directorio:claude"] {
+                screen.key(KeyCode::Tab);
+                assert_eq!(screen.ui().choice.focus.as_deref(), Some(expected));
+                assert_eq!(
+                    screen.marked(),
+                    focus_mark::Marked {
+                        pressed: Some(focus_mark::Target::Control(expected.into())),
+                        field: false,
+                    }
+                );
+            }
+            // First Escape dismisses only the question; revision and requested amount stay.
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.ui().choosing, None);
+            assert_eq!(screen.revision(), rev);
+            assert!(screen.transfer_has_keyboard());
+            assert_eq!(screen.ui().transfer.amount(), 3);
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Primary),
+                    field: false,
+                }
+            );
+            // Second Escape puts the transfer to Wait.
+            screen.read_edition();
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.revision(), rev + 1);
+            assert_eq!(screen.ui().choosing, None);
+        }
+    }
+
+    /// #872 & `697f7a98`: an agent's Transfer request arriving while keyboard focus is on a
+    /// seat question's answer must not steal focus; when focus had already left the answers,
+    /// the unfocused question is put away so the modal and seat cards stay in agreement.
+    #[test]
+    fn an_agents_transfer_request_preserves_answer_focus_and_clears_an_unfocused_question() {
+        use Faction::{Directorio, Government};
+
+        // 1. Focus on an answer (`claude` or `codex`): agent's `ask:0:3` keeps focus there.
+        for tab_to_codex in [false, true] {
+            let mut evening = Evening::begun(Does::Calls);
+            {
+                let session = evening.play.session.as_mut().unwrap();
+                for action in ["terror", "transfer"] {
+                    let seen = session.observe();
+                    let id = format!("{}:{action}", seen.revision);
+                    session.submit(seen.owner, seen.revision, &id).unwrap();
+                }
+            }
+            evening.press(Press::Launch(PLAYED, Client::Codex));
+            evening.news();
+            let key = evening.key();
+            let (_runs, player) = evening.looks(&key);
+            let mut screen = Screen::of(evening);
+
+            screen.key(KEYS[Directorio.index()]);
+            let expected_answer = if tab_to_codex {
+                screen.key(KeyCode::Tab);
+                "seat:directorio:codex"
+            } else {
+                "seat:directorio:claude"
+            };
+            assert_eq!(screen.ui().choosing, Some(Directorio));
+            assert_eq!(screen.ui().choice.focus.as_deref(), Some(expected_answer));
+
+            let reply = screen.agent_choose(&player, "ask:0:3");
+            assert_eq!(reply["status"], "applied", "{reply}");
+            let rev = screen.revision();
+            assert!(transfer::shown(
+                screen.observe().transfer.as_ref(),
+                screen.observe().owner,
+                screen.ui()
+            ));
+            assert_eq!(screen.ui().choosing, Some(Directorio));
+            assert_eq!(screen.ui().choice.focus.as_deref(), Some(expected_answer));
+            assert!(!screen.transfer_has_keyboard());
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Control(expected_answer.into())),
+                    field: false,
+                }
+            );
+
+            // First Escape puts away only the question; reading any due edition and pressing
+            // Escape a second time waits on the transfer.
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.ui().choosing, None);
+            assert_eq!(screen.revision(), rev);
+            assert!(screen.transfer_has_keyboard());
+            assert_eq!(screen.ui().transfer.amount(), 3);
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Primary),
+                    field: false,
+                }
+            );
+            screen.read_edition();
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.revision(), rev + 1);
+        }
+
+        // 2. Focus moved off the answers before agent's `ask:0:3`: question is dismissed.
+        {
+            let mut evening = Evening::begun(Does::Calls);
+            {
+                let session = evening.play.session.as_mut().unwrap();
+                for action in ["terror", "transfer"] {
+                    let seen = session.observe();
+                    let id = format!("{}:{action}", seen.revision);
+                    session.submit(seen.owner, seen.revision, &id).unwrap();
+                }
+            }
+            evening.press(Press::Launch(PLAYED, Client::Codex));
+            evening.news();
+            let key = evening.key();
+            let (_runs, player) = evening.looks(&key);
+            let mut screen = Screen::of(evening);
+
+            screen.key(KEYS[Directorio.index()]);
+            screen.tab_to("seat:syndicate:hand-over");
+            assert_eq!(screen.ui().choosing, Some(Directorio));
+
+            let reply = screen.agent_choose(&player, "ask:0:3");
+            assert_eq!(reply["status"], "applied", "{reply}");
+            let rev = screen.revision();
+            assert_eq!(
+                screen.ui().choosing,
+                None,
+                "unfocused question is dismissed when agent request gives modal the keyboard"
+            );
+            assert!(screen.transfer_has_keyboard());
+            assert_eq!(screen.ui().transfer.amount(), 3);
+            assert_eq!(
+                screen.marked(),
+                focus_mark::Marked {
+                    pressed: Some(focus_mark::Target::Primary),
+                    field: false,
+                }
+            );
+            screen.read_edition();
+            screen.key(KeyCode::Escape);
+            assert_eq!(screen.revision(), rev + 1);
+            assert_eq!(screen.ui().choosing, None);
+        }
+
+        // 3. A failed hand-over returns the giver seat to human while a question is open:
+        //    answer focus keeps the keyboard; unfocused question is put away.
+        for move_focus_off in [false, true] {
+            let mut evening = Evening::begun(Does::IsNotReady);
+            {
+                let session = evening.play.session.as_mut().unwrap();
+                for action in ["terror", "transfer", "ask:0:3"] {
+                    let seen = session.observe();
+                    let id = format!("{}:{action}", seen.revision);
+                    session.submit(seen.owner, seen.revision, &id).unwrap();
+                }
+            }
+            let hold = Arc::clone(&evening.clients.held);
+            let guard = hold.lock().unwrap();
+            evening.frame(vec![Press::Launch(Government, Client::Codex)]);
+            let mut screen = Screen::of(evening);
+            assert!(!screen.ui().plays(Government));
+            screen.key(KEYS[Directorio.index()]);
+            if move_focus_off {
+                screen.tab_to("seat:syndicate:hand-over");
+            }
+            drop(guard);
+            until(|| screen.seats.agents.as_ref().unwrap().has_news());
+            screen.frame();
+            assert!(screen.ui().plays(Government));
+            if move_focus_off {
+                assert_eq!(screen.ui().choosing, None);
+                assert!(screen.transfer_has_keyboard());
+                assert_eq!(screen.ui().transfer.amount(), 3);
+            } else {
+                assert_eq!(screen.ui().choosing, Some(Directorio));
+                assert!(!screen.transfer_has_keyboard());
+                assert_eq!(
+                    screen.ui().choice.focus.as_deref(),
+                    Some("seat:directorio:claude")
+                );
+            }
+        }
     }
 
     /// The composer's page covers the cards, and Enter there could publish.
