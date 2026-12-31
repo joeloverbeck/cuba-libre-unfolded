@@ -554,12 +554,12 @@ impl SeatGame for Table {
             table["map_geometry"] = map_geometry;
         }
         Observed {
-            observation: serde_json::to_value(play.observe()).unwrap(),
+            observation: serde_json::to_value(play.observe().as_ref()).unwrap(),
             table,
         }
     }
     fn revision(&self, world: &mut World) -> u64 {
-        world.resource::<Play>().game().observe().revision
+        world.resource::<Play>().observe().revision
     }
     fn resolve(&self, world: &mut World, name: &TargetName) -> Result<Vec<Vec2>, String> {
         let mut found: Vec<_> = controls(world)

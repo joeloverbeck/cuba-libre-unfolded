@@ -139,12 +139,21 @@ impl Play {
         self.session.is_some()
     }
 
-    fn observe(&self) -> crate::Observation {
+    fn observe(&self) -> Arc<Observation> {
         #[cfg(feature = "occupancy-review")]
         if let Some(review) = &self.options.occupancy_review {
-            return review.observe();
+            return Arc::new(review.observe());
         }
-        self.game().observe()
+        self.position_view()
+    }
+
+    /// Highlights use the underlying position even in an occupancy review, before
+    /// its display-only Cash and choice adjustments.
+    fn position_view(&self) -> Arc<Observation> {
+        self.session.as_ref().map_or_else(
+            || Arc::new(self.game().observe()),
+            Session::shared_observation,
+        )
     }
 
     fn game(&self) -> Game {
@@ -1325,10 +1334,7 @@ fn hover_disclosures(
     // marker supply, an Available Forces row, Save · quit or a +3 tag opens its tag as the pointer
     // does, with the same dwell.
     let target = target
-        .or_else(|| {
-            eligibility::focused(play.session.as_ref().map(Session::game), &ui)
-                .map(Target::Sequence)
-        })
+        .or_else(|| eligibility::focused(play.session.as_ref(), &ui).map(Target::Sequence))
         .or_else(|| pile_tags::focused(&ui).map(Target::Pile))
         .or_else(|| supply::focused(&ui).map(Target::Top))
         .or_else(|| available::focused(&ui).map(Target::Top))
@@ -1407,7 +1413,7 @@ fn click(
     }
     // A click while a played card is in the air lands the cards and does nothing
     // else (presentation only: the advance was saved before anything moved).
-    let view = play.game().observe();
+    let view = play.observe();
     if advance.lands(&view, time.elapsed_secs_f64(), frame.0) {
         return;
     }
@@ -1500,14 +1506,14 @@ fn click(
         }
         Action::Pin(_) | Action::Page(_) => choice::activate(&mut ui, &control.action),
         Action::CashAmount(holder, amount) => {
-            cash_transfers::choose_amount(&play.game().observe(), &mut ui, holder, *amount);
+            cash_transfers::choose_amount(&view, &mut ui, holder, *amount);
         }
         Action::Unsupported(reason) => notice::refuse(&mut ui, reason.clone()),
         Action::DismissNotice => notice::put_away(&mut ui),
-        Action::Transfer(input) => transfer::input(&mut ui, &play.game().observe(), *input),
+        Action::Transfer(input) => transfer::input(&mut ui, &view, *input),
         // Presentation only: the roll was saved before the die moved.
         Action::SkipDie => roll.skip(),
-        Action::ContinueDie => roll.close(play.game().observe().revision),
+        Action::ContinueDie => roll.close(view.revision),
         Action::Quit => {
             exit.write(AppExit::Success);
         }
@@ -1541,7 +1547,7 @@ fn map_click(
         return;
     }
     // A click while a played card is in the air only lands it.
-    if advance.lands(&play.game().observe(), time.elapsed_secs_f64(), frame.0) {
+    if advance.lands(&play.observe(), time.elapsed_secs_f64(), frame.0) {
         return;
     }
     // A click on the map puts away what the seat controls have open.
@@ -1571,7 +1577,7 @@ fn decide(play: &mut Play, ui: &mut Interface, owner: Faction, rev: u64, name: &
         ui.notice = notice::Notice::failed(&failure);
     }
     // A committed decision takes its pin and focus with it.
-    let after = play.game().observe();
+    let after = play.observe();
     ui.choice.decided(&after);
     transfer::sync_keyboard(after.revision, after.transfer.as_ref(), after.owner, ui);
 }
@@ -1584,7 +1590,7 @@ fn submit(
     rev: u64,
     name: &str,
 ) -> Result<Observation, crate::save::Submit> {
-    let previous = play.game().observe();
+    let previous = play.observe();
     let previous_game = play.game();
     let session = play.session.as_mut().unwrap();
     session.submit(owner, rev, name)?;

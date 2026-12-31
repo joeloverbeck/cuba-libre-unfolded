@@ -554,10 +554,9 @@ pub(super) fn focusable(view: &Observation) -> Vec<(String, Action)> {
 }
 
 /// The completed action row that currently has keyboard focus, if still valid on this card.
-/// Parses the focus key before calling `game.observe()`, so non-focused frames pay nothing.
-pub(super) fn focused(game: Option<&crate::Game>, ui: &Interface) -> Option<ActionRef> {
+pub(super) fn focused(session: Option<&Session>, ui: &Interface) -> Option<ActionRef> {
     let action_ref = ActionRef::parse(ui.choice.focus.as_deref()?)?;
-    let view = game?.observe();
+    let view = session?.shared_observation();
     (action_ref.0 < card_actions(&view).len()).then_some(action_ref)
 }
 
@@ -1164,7 +1163,7 @@ pub(super) fn draw(
     let Some(active_index) = highlighted_row else {
         return;
     };
-    let view = game.observe();
+    let view = play.observe();
     let track = track(&view);
     let layout = action_layout(&track.actions);
     let Some(&(row_top, row_h, _)) = layout.rows.get(active_index) else {

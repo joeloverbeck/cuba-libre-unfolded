@@ -2521,8 +2521,8 @@ impl Game {
         if !choice.supported {
             return None;
         }
-        let action = choice.id.split_once(':')?.1;
-        let steps: &[&str] = match action {
+        let action = choice.action();
+        match action {
             attack::ROLL => return None, // A preview cannot disclose an uncommitted face.
             _ if choice.opens_kidnap() || action == terror::KIDNAP_ROLL => {
                 return self.kidnap_preview(action, before_scores);
@@ -2530,14 +2530,14 @@ impl Game {
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
             // previews its own consequences.
             turning::SHADED if matches!(self.current_card, 20 | 21) => return None,
-            _ if action == fangio_shaded::COMMIT => &[action],
-            _ if fangio::resolves(action) => &[action],
-            _ if the_twelve::resolves(action) => &[action],
             // Choosing card 17's shaded Event only opens it: Resolve shaded Event
             // is the commit that flips and ends the card (OPS-4 resume, item 1).
-            _ if Faction::from_pass_action(action).is_some() => &[action],
-            "resolve-shaded" | "event:shaded" | march::FINISH | march::RESOLVE_PLAN => &[action],
-            _ if action.starts_with(terror::PREFIX)
+            "resolve-shaded" | "event:shaded" | march::FINISH | march::RESOLVE_PLAN => {}
+            _ if action == fangio_shaded::COMMIT
+                || fangio::resolves(action)
+                || the_twelve::resolves(action)
+                || Faction::from_pass_action(action).is_some()
+                || action.starts_with(terror::PREFIX)
                 || action.starts_with(attack::PREFIX)
                 || action.starts_with(terror::ASSASSINATE_PREFIX)
                 || (action.starts_with(rally::PREFIX)
@@ -2578,16 +2578,13 @@ impl Game {
                 || air_strike::is_cash_action(action)
                 || reprisal::resolves(action)
                 || choice.removal().is_some()
-                || choice.casino_closure().is_some() =>
-            {
-                &[action]
-            }
+                || choice.casino_closure().is_some() => {}
             _ => return None,
-        };
-        let mut after = self.clone();
-        for step in steps {
-            after.apply(step).ok()?;
         }
+        // This choice came from the position we're copying. Rebuilding every offer
+        // for each preview would repeat all the Cash refusals and remedies.
+        let mut after = self.clone();
+        after.apply_offered(choice).ok()?;
         Some(self.consequences(&after, action, before_scores))
     }
     /// Whether committing `action` can move `faction`'s pieces of `kind` from space to space, as
@@ -4567,6 +4564,13 @@ impl Game {
                 )
             });
         }
+        self.apply_offered(&offered)
+    }
+
+    /// Apply a supported choice from this exact position, either after checking
+    /// the submission or on a copy while previewing the position's own choices.
+    fn apply_offered(&mut self, offered: &Choice) -> Result<(), String> {
+        debug_assert!(offered.supported);
         let next_revision = self
             .revision
             .checked_add(1)
@@ -4579,7 +4583,7 @@ impl Game {
         // group than it has pieces. In #343 review found a returned holder's Cash left
         // behind by reading the code; this catches such a Cash once its group has no piece
         // left to hold it.
-        debug_assert_eq!(self.cash_violation(), None, "after {choice}");
+        debug_assert_eq!(self.cash_violation(), None, "after {}", offered.id);
         Ok(())
     }
 

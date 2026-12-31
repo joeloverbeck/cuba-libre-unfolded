@@ -552,6 +552,73 @@ mod tests {
         "directorio:assassinate:space:las-villas",
     ];
 
+    /// #889: the same decision in two matches, then a different faction moves its Cash
+    /// while Directorio is still choosing the first piece.
+    #[test]
+    fn an_ambush_tracks_the_cash_of_this_match_through_a_transfer_and_reopen() {
+        use crate::save::Submit::Refused;
+
+        let dir = tempfile::tempdir().unwrap();
+        let ambush = |name: &str, held: &[(Kept, u8)]| {
+            let start = dealt(&[("las-villas", &FULL, held)]);
+            let mut session = Session::create_from(&dir.path().join(name), start).unwrap();
+            for (rev, action) in [ATTACK[0], ATTACK[1], "attack:ambush"].iter().enumerate() {
+                session
+                    .submit(Directorio, rev as u64, &format!("{rev}:{action}"))
+                    .unwrap();
+            }
+            session
+        };
+        let mut session = ambush("four", &[(T, 1), (P, 1), (MA, 1), (S, 1)]);
+        let bare = ambush("bare", &[]);
+        let before = session.observe();
+        assert_eq!(before, session.game().observe());
+        let transfers = |view: &Observation| {
+            view.choices
+                .iter()
+                .filter(|c| c.action().starts_with("cash-transfer:"))
+                .count()
+        };
+        assert_eq!(
+            (before.revision, before.choices.len(), transfers(&before)),
+            (3, 51, 36)
+        );
+        let control = bare.observe();
+        assert_eq!((control.revision, transfers(&control)), (3, 0));
+        let troop = "attack:remove:government:troops:holder";
+        assert!(
+            before
+                .choices
+                .iter()
+                .any(|c| c.action() == troop && !c.supported)
+        );
+        let id = "3:cash-transfer:las-villas:government:troops:1:to:government:police:1";
+        assert!(matches!(session.submit(Directorio, 3, id), Err(Refused(_))));
+        assert_eq!(session.observe(), before);
+
+        session.submit(Government, 3, id).unwrap();
+        let after = session.observe();
+        assert_eq!(after, session.game().observe());
+        assert_eq!((after.revision, after.owner), (4, Directorio));
+        assert_eq!((after.choices.len(), transfers(&after)), (47, 33));
+        let space = after.spaces.iter().find(|s| s.id == "las-villas").unwrap();
+        assert_eq!(space.cash.len(), 3);
+        assert!(space.cash.iter().any(|h| h.piece() == P && h.cash == 2));
+        assert!(!after.choices.iter().any(|c| c.action() == troop));
+        let split = "cash-transfer:las-villas:government:police:1:to:government:troops:amount:1";
+        assert!(
+            after
+                .choices
+                .iter()
+                .any(|c| c.action() == split && c.supported && c.preview.is_some())
+        );
+        assert!(matches!(session.submit(Government, 3, id), Err(Refused(_))));
+        assert_eq!(session.observe(), after);
+        drop(session);
+        let reopened = Session::open(&dir.path().join("four"), None).unwrap();
+        assert_eq!(reopened.observe(), after);
+    }
+
     /// The panel ends where the owner's accepted drawings of E do, in reference px
     /// (`art/proposals/enemy-pieces/enemy-pieces.figcraft`).
     #[test]

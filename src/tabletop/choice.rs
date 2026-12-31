@@ -4515,7 +4515,7 @@ pub(super) fn keys(
     {
         return;
     }
-    let view = play.game().observe();
+    let view = play.observe();
     if escape {
         // An open card tag closes first, and alone (#139).
         if super::cards::escape(&mut ui) {
@@ -4830,7 +4830,7 @@ pub(super) fn draw(
     let Some((option, pinned)) = wanted else {
         return;
     };
-    let view = game.observe();
+    let view = play.observe();
     let s = reference_pixel(&window);
     let o = Vec2::new(window.width() - WIDTH * s, 0.);
     let block = transfers(&view, &ui);

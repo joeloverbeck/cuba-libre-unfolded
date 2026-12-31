@@ -164,16 +164,18 @@ impl Reports {
         self.moments.push(moment);
     }
 
-    /// The reports of a match replayed from its opening by `decisions`, each a choice's
-    /// action without the revision.
-    pub(crate) fn replayed(mut game: Game, decisions: &[String]) -> Self {
-        let mut reports = Self::new(&game.observe());
+    /// The reports and final observation of a match replayed from its opening by
+    /// `decisions`, each a choice's action without the revision.
+    pub(crate) fn replayed(mut game: Game, decisions: &[String]) -> (Self, Observation) {
+        let mut seen = game.observe();
+        let mut reports = Self::new(&seen);
         for decision in decisions {
             game.apply(decision)
                 .expect("An admitted save's decisions replay");
-            reports.record_decision(&game.observe(), decision);
+            seen = game.observe();
+            reports.record_decision(&seen, decision);
         }
-        reports
+        (reports, seen)
     }
 
     /// A report of each action so far, whole, in order. The last may be in progress.

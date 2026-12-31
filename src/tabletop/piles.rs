@@ -885,7 +885,7 @@ pub(super) fn keys(
     mut advance: ResMut<Advance>,
 ) {
     if keys.any_just_pressed(LANDING_KEYS)
-        && advance.lands(&play.game().observe(), time.elapsed_secs_f64(), frame.0)
+        && advance.lands(&play.observe(), time.elapsed_secs_f64(), frame.0)
     {
         for key in LANDING_KEYS {
             keys.clear_just_pressed(key);
@@ -903,7 +903,7 @@ pub(super) fn land_on_click(
     mut advance: ResMut<Advance>,
 ) {
     if event.button == bevy::picking::pointer::PointerButton::Primary && play.session.is_some() {
-        advance.lands(&play.game().observe(), time.elapsed_secs_f64(), frame.0);
+        advance.lands(&play.observe(), time.elapsed_secs_f64(), frame.0);
     }
 }
 
@@ -921,7 +921,7 @@ pub(super) fn follow(
     if let Some(played) = ui.played.take() {
         advance.commit(played, now);
     }
-    let scene = advance.scene(&play.game().observe(), now);
+    let scene = advance.scene(&play.observe(), now);
     let shown = (scene.lay.numbers, scene.in_the_air());
     if drawn.replace(shown) != Some(shown) {
         ui.dirty = true;
@@ -951,7 +951,7 @@ pub(super) fn present(
         .iter()
         .next()
         .unwrap_or_else(|| spawn_tray(&mut commands, &window));
-    let scene = advance.scene(&play.game().observe(), time.elapsed_secs_f64());
+    let scene = advance.scene(&play.observe(), time.elapsed_secs_f64());
     // Whether the card in the air is already drawn, and so only moves.
     let mut drawn_aloft = false;
     for (entity, flying, mut at) in &mut cards {
@@ -1251,7 +1251,7 @@ const EDGE_ON: f32 = 0.05;
 
 /// Whether a card is in the air at the clock's present time.
 pub(super) fn playing(world: &World) -> bool {
-    let view = world.resource::<Play>().game().observe();
+    let view = world.resource::<Play>().observe();
     let now = world.resource::<Time>().elapsed_secs_f64();
     world.resource::<Advance>().in_the_air(&view, now)
 }
@@ -1262,7 +1262,7 @@ pub(super) fn unsettled(world: &mut World) -> Vec<String> {
     if playing(world) {
         return vec!["card advance".into()];
     }
-    let view = world.resource::<Play>().game().observe();
+    let view = world.resource::<Play>().observe();
     let drawn: Vec<Stack> = world.query::<&Stack>().iter(world).copied().collect();
     let cameras = world
         .query_filtered::<(), With<TrayCamera>>()
@@ -1294,7 +1294,7 @@ pub(super) fn observe(world: &mut World) -> serde_json::Value {
         .iter(world)
         .next()
         .map(|(camera, at)| (camera.clone(), *at));
-    let view = world.resource::<Play>().game().observe();
+    let view = world.resource::<Play>().observe();
     let now = world.resource::<Time>().elapsed_secs_f64();
     let elapsed = world
         .resource::<Advance>()

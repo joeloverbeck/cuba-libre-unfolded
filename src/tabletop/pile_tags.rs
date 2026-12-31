@@ -206,7 +206,7 @@ pub(super) fn draw(
     let s = reference_pixel(&window);
     // The tags open above the piles, which lie against the window's bottom.
     let left = bottom(&window);
-    let view = play.game().observe();
+    let view = play.observe();
     // A tag states the model's piles, which are a card ahead of the piles on the
     // table while a played card is in the air (#145): none shows until it lands.
     let open = shown_pile(&ui).filter(|_| !advance.in_the_air(&view, time.elapsed_secs_f64()));

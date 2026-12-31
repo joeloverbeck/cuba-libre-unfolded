@@ -582,7 +582,7 @@ pub(super) fn present(
     let landed = seek(roll.start(revision), time.elapsed_secs_f64(), clip.duration) >= clip.landing;
     if landed && !roll.landed {
         ui.notice = match result {
-            Presented::Kidnap(kidnap) => landed_notice(&play.game().observe(), kidnap),
+            Presented::Kidnap(kidnap) => landed_notice(&play.observe(), kidnap),
             Presented::Attack(.., face) => super::notice::Notice::success(format!(
                 "Rolled {face}. {}. Saved.",
                 result.detail()
