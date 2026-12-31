@@ -25,8 +25,8 @@ pub struct OperationProgress {
 }
 
 /// Government's finished Operation with its Special Activity, as
-/// `Observation::finished_operation` publishes it from its Finish until the card turns, so that
-/// its ended panel can list what it did (#656). An Assault's paid spaces are in
+/// `Observation::finished_operation` publishes it from its Finish until the card turns
+/// (#656). An Assault's paid spaces are in
 /// `Observation::assault_paid`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FinishedOperationView {
@@ -79,7 +79,7 @@ impl OperationInProgress {
 }
 
 impl Game {
-    /// Government's finished Operation, which a card's ended panel reads (#545).
+    /// Government's finished Operation for the seat, even if another faction acted later.
     pub(super) fn finished_operation_view(&self) -> Option<FinishedOperationView> {
         self.operations
             .finished()
@@ -171,8 +171,7 @@ impl Game {
 
     /// Updates the accompanying Government Operation after Transport, Air Strike or Reprisal
     /// commits:
-    /// - Records how far the Operation had gone ([`OperationProgress`]), for its ended
-    ///   panel (#656).
+    /// - Records how far the Operation had gone ([`OperationProgress`]) to order its steps.
     /// - Marks the effect, which closes `Back` and keeps `coin_cost()` from outgoing transfers
     ///   until the Operation has paid.
     /// - When `moved_troops` (Transport), clears the stale uncommitted planned moves in

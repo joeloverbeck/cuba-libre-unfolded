@@ -2,11 +2,31 @@
 //! under DONE while it is open and once it has ended (#813).
 use super::*;
 
-/// One step that a paid Rally, a March, an Attack or a Terror has committed, or 26July's Infiltrate
-/// or Kidnap or Directorio's Subvert or Assassinate in it. The panels list Syndicate's Profit,
-/// Muscle and Bribe after its Operation's own steps themselves.
+/// One committed step of an Operation, including its Special Activity. The panels list
+/// Syndicate's Profit, Muscle and Bribe separately after the Operation's own steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CommittedStep {
+    Train(TrainResolution),
+    TrainBase(TrainBaseOutcome),
+    CivicAction(CivicActionOutcome),
+    GarrisonPaid {
+        paid: u8,
+        moved: bool,
+    },
+    GarrisonMove(GarrisonMove),
+    GarrisonActivation(GarrisonActivation),
+    GarrisonAssault(GarrisonAssaultOutcome),
+    SweepPaid {
+        paid: u8,
+        destinations: Vec<String>,
+        moved: bool,
+    },
+    SweepMove(SweepMove),
+    SweepActivation(SweepActivation),
+    Assault(AssaultResolution),
+    Transport(TransportOutcome),
+    AirStrike(AirStrikeOutcome),
+    Reprisal(ReprisalOutcome),
     /// What March has paid for all its destinations so far (R 3.3.2).
     MarchPaid(u8),
     MarchMove(Faction, march::MovingGroup),
@@ -21,7 +41,7 @@ pub(crate) enum CommittedStep {
 }
 
 impl OperationInProgress {
-    /// Its spaces, groups or resolved Terrors so far, without its Special Activity.
+    /// What the Operation itself has committed, without its Special Activity.
     fn own_steps(&self) -> Vec<CommittedStep> {
         match self.steps() {
             Steps::Rally(rally) => {
@@ -46,12 +66,80 @@ impl OperationInProgress {
                     .map(|space| CommittedStep::Attack(attack.faction(), space))
                     .collect()
             }
-            Steps::EventRally(_)
-            | Steps::Train(_)
-            | Steps::Garrison(_)
-            | Steps::Sweep(_)
-            | Steps::Assault(_)
-            | Steps::Construct(_) => vec![],
+            Steps::Train(train) => {
+                let mut steps: Vec<_> = train
+                    .paid
+                    .iter()
+                    .cloned()
+                    .map(CommittedStep::Train)
+                    .collect();
+                match &train.follow_up {
+                    train::TrainFollowUp::None => {}
+                    train::TrainFollowUp::Base(base) => {
+                        steps.push(CommittedStep::TrainBase(base.clone()))
+                    }
+                    train::TrainFollowUp::CivicAction(civic) => {
+                        steps.push(CommittedStep::CivicAction(civic.clone()))
+                    }
+                }
+                steps
+            }
+            Steps::Garrison(garrison) => {
+                let Some(paid) = garrison.paid else {
+                    return vec![]; // Moves are still plans.
+                };
+                let mut steps = vec![CommittedStep::GarrisonPaid {
+                    paid,
+                    moved: !garrison.moves.is_empty(),
+                }];
+                steps.extend(
+                    garrison
+                        .moves
+                        .iter()
+                        .cloned()
+                        .map(CommittedStep::GarrisonMove),
+                );
+                steps.extend(
+                    garrison
+                        .activations
+                        .iter()
+                        .cloned()
+                        .map(CommittedStep::GarrisonActivation),
+                );
+                steps.extend(
+                    garrison
+                        .assault_outcome
+                        .clone()
+                        .map(CommittedStep::GarrisonAssault),
+                );
+                steps
+            }
+            Steps::Sweep(sweep) => {
+                let Some(paid) = sweep.paid else {
+                    return vec![];
+                };
+                let mut steps = vec![CommittedStep::SweepPaid {
+                    paid,
+                    destinations: sweep.destinations.clone(),
+                    moved: !sweep.moves.is_empty(),
+                }];
+                steps.extend(sweep.moves.iter().cloned().map(CommittedStep::SweepMove));
+                steps.extend(
+                    sweep
+                        .activations
+                        .iter()
+                        .cloned()
+                        .map(CommittedStep::SweepActivation),
+                );
+                steps
+            }
+            Steps::Assault(assault) => assault
+                .paid
+                .iter()
+                .cloned()
+                .map(CommittedStep::Assault)
+                .collect(),
+            Steps::EventRally(_) | Steps::Construct(_) => vec![],
         }
     }
 
@@ -60,7 +148,7 @@ impl OperationInProgress {
         self.own_steps().len()
     }
 
-    /// 26July's committed Infiltrate or Kidnap, or Directorio's Subvert or Assassinate.
+    /// A Special Activity only becomes a step when it commits.
     fn activity_step(&self) -> Option<CommittedStep> {
         if let Steps::Terror(terror) = self.steps() {
             let kidnap = terror.kidnap().cloned().map(CommittedStep::Kidnap);
@@ -74,9 +162,25 @@ impl OperationInProgress {
             Activity::Subvert(subvert::Subvert::Used(done)) => {
                 Some(CommittedStep::Subvert(done.clone()))
             }
-            // Its space is still to be chosen.
-            Activity::Infiltrate(_) | Activity::Subvert(_) => None,
-            Activity::Transport(_) | Activity::AirStrike(_) | Activity::Reprisal(_) => None,
+            Activity::Transport(transport::Transport::Used(done)) => {
+                Some(CommittedStep::Transport(done.clone()))
+            }
+            Activity::AirStrike(air_strike::AirStrike::Used(done)) => {
+                Some(CommittedStep::AirStrike(done.clone()))
+            }
+            Activity::Reprisal(reprisal::Reprisal::Used(done)) => {
+                Some(CommittedStep::Reprisal(done.clone()))
+            }
+            Activity::Infiltrate(infiltrate::Infiltrate::Selecting)
+            | Activity::Subvert(subvert::Subvert::Selecting)
+            | Activity::Transport(
+                transport::Transport::SelectingOrigin
+                | transport::Transport::SelectingDestination { .. },
+            )
+            | Activity::AirStrike(air_strike::AirStrike::Selecting)
+            | Activity::Reprisal(
+                reprisal::Reprisal::SelectingSpace | reprisal::Reprisal::Relocating { .. },
+            ) => None,
         }
     }
 
@@ -86,7 +190,7 @@ impl OperationInProgress {
         let mut steps = self.own_steps();
         if let Some(activity) = self.activity_step() {
             let after = self.activity_after().expect("a committed Special Activity");
-            steps.insert(after.paid, activity);
+            steps.insert(after.step_count(self.steps()), activity);
         }
         if let Some(first) = steps
             .iter()
@@ -95,6 +199,30 @@ impl OperationInProgress {
             steps.insert(first, CommittedStep::MarchPaid(self.paid()));
         }
         steps
+    }
+}
+
+impl OperationProgress {
+    /// Number of committed steps before the Special Activity (R 4.1).
+    fn step_count(self, steps: &Steps) -> usize {
+        // Garrison and Sweep commit all moves with their one payment (R 3.2.2–3).
+        let after_moves = |moves: usize| {
+            if self.paid == 0 {
+                0
+            } else {
+                1 + moves + self.activations
+            }
+        };
+        match steps {
+            // Civic Action stays one step from the moment it begins.
+            Steps::Train(_) => self.paid + usize::from(self.follow_up),
+            Steps::Garrison(g) => after_moves(g.moves.len()) + usize::from(self.follow_up),
+            Steps::Sweep(s) => after_moves(s.moves.len()),
+            Steps::Assault(_) | Steps::Rally(_) | Steps::March(_) | Steps::Terror(_) => self.paid,
+            Steps::Attack(_) | Steps::EventRally(_) | Steps::Construct(_) => {
+                unreachable!("no separate activity step")
+            }
+        }
     }
 }
 
@@ -118,7 +246,43 @@ impl CommittedStep {
                 .find(|space| space.id == id)
                 .expect("a committed step is on the map")
         };
+        let name = |id: &str| space(id).name.as_str();
         match self {
+            Self::Train(paid) => paid.done(name(&paid.space)),
+            Self::TrainBase(base) => base.done(name(&base.space)),
+            Self::CivicAction(civic) => civic.done(name(&civic.space)),
+            Self::GarrisonPaid { paid, moved } => {
+                let effect = if *moved { "total" } else { "· moved 0 cubes" };
+                ResultItem::new(format!("Paid {} {effect}", resources(*paid)))
+            }
+            Self::GarrisonMove(group) => group.done(name(&group.origin), name(&group.destination)),
+            Self::GarrisonActivation(act) => act.done(name(&act.space)),
+            Self::GarrisonAssault(assault) => assault.done(name(&assault.space)),
+            Self::SweepPaid {
+                paid,
+                destinations,
+                moved,
+            } => {
+                let names: Vec<_> = destinations.iter().map(|id| name(id)).collect();
+                let effect = if *moved { "" } else { " · moved 0 Troops" };
+                ResultItem::new(format!(
+                    "Paid {} ({}){effect}",
+                    resources(*paid),
+                    names.join(", ")
+                ))
+            }
+            Self::SweepMove(group) => group.done(name(&group.origin), name(&group.destination)),
+            Self::SweepActivation(act) => act.done(name(&act.space)),
+            Self::Assault(paid) => paid.done(),
+            Self::Transport(moved) => moved.done(name(&moved.origin), name(&moved.destination)),
+            Self::AirStrike(strike) => strike.done(name(&strike.space)),
+            Self::Reprisal(reprisal) => {
+                let destination = reprisal
+                    .relocated
+                    .as_ref()
+                    .map(|moved| name(&moved.destination));
+                reprisal.done(name(&reprisal.space), destination)
+            }
             Self::MarchPaid(paid) => ResultItem::new(format!("Paid {} total", resources(*paid))),
             Self::MarchMove(faction, group) => {
                 let [origin, destination] = [space(&group.origin), space(&group.destination)];
@@ -168,3 +332,6 @@ fn terror_done(faction: Faction, terror: &Resolved, space: &Space) -> ResultItem
     ))
     .drawn(line.say(format!("paid {paid}")))
 }
+
+#[cfg(test)]
+mod tests;

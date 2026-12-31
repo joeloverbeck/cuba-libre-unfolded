@@ -421,11 +421,7 @@ fn settled_by(
                 "{name} · {} ended",
                 last.kind.operation_label().unwrap_or_default()
             ),
-            if faction == Faction::Government {
-                choice::finished_operation_done(view)
-            } else {
-                choice::committed_done_for(view, faction)
-            },
+            choice::committed_done_for(view, faction),
         ),
         (_, None) => (format!("{name} · passed"), vec![]),
     };
@@ -1603,6 +1599,12 @@ mod tests {
             let found = open
                 .iter()
                 .position(|(part, _)| SA.contains(&part.as_str()));
+            let activities = open.iter().filter(|(part, _)| SA.contains(&part.as_str()));
+            assert_eq!(
+                activities.count(),
+                usize::from(activity_at.is_some()),
+                "{route}"
+            );
             let expected = activity_at.map(|at: usize| at.min(open.len() - 1));
             assert_eq!(found, expected, "{route}: {open:?}");
             assert!(
@@ -1624,6 +1626,7 @@ mod tests {
             let view = game.observe();
             assert_eq!(view.current_card, 18, "{route}");
             assert_eq!(view.finished_operation, None, "{route}");
+            assert!(view.committed_steps.is_empty(), "{route}");
             // Neither card 18's ended panel nor its decision panel lists any of them.
             let drawn: Vec<String> = ending(&view)
                 .map(|ended| ended.column.lists)
@@ -1637,6 +1640,113 @@ mod tests {
                 assert!(!drawn.contains(part), "{route}: card 18 lists {part}");
             }
         }
+    }
+
+    /// Transport brings Troops to Oriente after Havana has Activated. That opens a
+    /// second Activation (R 4.1). Government alone is Eligible, so Finish settles the card.
+    #[test]
+    fn transport_between_sweep_activations_stays_there_through_finish() {
+        let mut start = crate::Start::prepared(5);
+        start.eligible = [true, false, false, false];
+        let mut game = submitted(
+            start.game().unwrap(),
+            &[
+                "government:sweep",
+                "sweep:dest:add:havana",
+                "sweep:dest:add:oriente",
+                "sweep:commit",
+                "sweep:activate:havana:directorio=2",
+                "transport",
+                "transport:origin:havana",
+                "transport:move:oriente:3",
+                "sweep:activate:oriente:m26=1",
+            ],
+        );
+        let expected = pairs(&[
+            (
+                "sweep-paid",
+                "Paid 4 Resources (Havana, Oriente) · moved 0 Troops",
+            ),
+            (
+                "sweep-activate:havana",
+                "Havana · Activated 2 Directorio Guerrillas",
+            ),
+            ("transport-done", "Transport · Havana → Oriente · 3 Troops"),
+            (
+                "sweep-activate:oriente",
+                "Oriente · Activated 1 26July Guerrilla",
+            ),
+        ]);
+        let view = game.observe();
+        let panel = choice::panel_lines(&view);
+        let open = panel
+            .lists
+            .iter()
+            .find(|list| list.kind == LineKind::DoneResult)
+            .unwrap();
+        let listed: Vec<_> = open
+            .said_items()
+            .into_iter()
+            .map(|(id, _, text)| (id, text))
+            .collect();
+        assert_eq!(listed, expected);
+        let briefing = super::super::briefing::content(&view, "sweep:finish").unwrap();
+        let done = briefing
+            .entries
+            .iter()
+            .find(|entry| entry.kind == LineKind::DoneResult)
+            .unwrap();
+        assert_eq!(done.items, open.results);
+        game.apply("sweep:finish").unwrap();
+        assert_eq!(ended_steps(&game), expected);
+        let ended = ending(&game.observe()).unwrap();
+        assert_eq!(
+            &ended.column.lists[0].results[..expected.len()],
+            open.results
+        );
+    }
+
+    #[test]
+    fn cash_from_a_train_base_stays_with_the_exchange_before_transport() {
+        let mut start = crate::Start::prepared(5);
+        start.eligible = [true, false, false, false];
+        let santiago = start
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == "santiago")
+            .unwrap();
+        santiago.cash.push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Police,
+            state: crate::State::Ordinary,
+            cash: 1,
+        });
+        let game = submitted(
+            start.game().unwrap(),
+            &[
+                "government:train",
+                "train:select:santiago",
+                "train:place:confirm",
+                "train:followup:base",
+                "train:base:space:santiago",
+                "train:base:mix:1t1p:h:p1",
+                "train:base:cash:0:available",
+                "train:base:commit",
+                "transport",
+                "transport:origin:havana",
+                "transport:move:oriente:1",
+                "train:finish",
+            ],
+        );
+        assert_eq!(
+            names(&ended_steps(&game)),
+            [
+                "train-done:santiago",
+                "train-base-done",
+                "train-base-cash:1",
+                "transport-done",
+            ]
+        );
     }
 
     /// The standard set-up with `card` up and one more card in the deck.
@@ -1742,6 +1852,47 @@ mod tests {
         ] {
             let game = submitted(submitted(dealt(5).game().unwrap(), &SWEEP), then);
             assert_eq!(ended_steps(&game), pairs(did));
+        }
+    }
+
+    /// Government's finished record is still available to the seat when Syndicate
+    /// settles card 17. Only Syndicate's results belong above the recorded box.
+    #[test]
+    fn a_pass_or_event_after_government_lists_only_its_own_results() {
+        let game = submitted(
+            Game::opening(),
+            &[
+                "pass",
+                "directorio:pass",
+                "government:garrison",
+                "garrison:commit-moves",
+                "transport",
+                "transport:origin:havana",
+                "transport:move:oriente:1",
+                "garrison:finish",
+            ],
+        );
+        let finished = game.observe().finished_operation.unwrap();
+        for (then, expected) in [
+            (
+                &["syndicate:pass"][..],
+                &["resources-record:syndicate", "standing-record:syndicate"][..],
+            ),
+            (
+                &["event:shaded", "resolve-shaded"],
+                &["shaded-activation:1", "shaded-activation:2"],
+            ),
+        ] {
+            let mut settled = submitted(game.clone(), then);
+            assert_eq!(
+                settled.observe().finished_operation.as_ref(),
+                Some(&finished)
+            );
+            assert_eq!(names(&ended_steps(&settled)), expected);
+            settled.apply("advance-card").unwrap();
+            let next = settled.observe();
+            assert!(next.committed_steps.is_empty());
+            assert!(next.finished_operation.is_none());
         }
     }
 

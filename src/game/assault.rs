@@ -19,7 +19,7 @@ pub(super) struct Assault {
     /// What Government paid in each space it Assaulted and what was removed or closed
     /// there, in the order paid. A space may be selected once (R 3.1), so a paid
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
-    paid: Vec<AssaultResolution>,
+    pub(super) paid: Vec<AssaultResolution>,
 }
 
 impl Assault {
