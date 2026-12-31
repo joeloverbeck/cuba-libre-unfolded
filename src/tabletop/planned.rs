@@ -206,12 +206,26 @@ pub(super) struct List<'a> {
     first: usize,
 }
 
+/// The choices that the authority offers to remove a planned group, one for each that the panel
+/// lists.
+pub(super) fn removals<'a>(
+    view: &'a Observation,
+    ui: &Interface,
+) -> impl Iterator<Item = &'a Choice> + use<'a> {
+    choice::panel_options(view, ui).filter(|choice| removes(choice.action()))
+}
+
+/// How many lines the list has room for beneath a column that ends at `above`, where the panel's
+/// first option row stands no lower than `first_row` (frame units).
+pub(super) fn lines_below(above: f32, first_row: f32) -> usize {
+    let items = above + fig::LIST_GAP + fig::LIST_ITEMS;
+    ((first_row - fig::ROWS_GAP - items) / at::LINE).max(0.) as usize
+}
+
 /// The plan that the panel lists at `view`: the groups that the authority offers to remove, or
 /// `None` where it offers none.
 pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>> {
-    let offered: Vec<&Choice> = choice::panel_options(view, ui)
-        .filter(|choice| removes(choice.action()))
-        .collect();
+    let offered: Vec<&Choice> = removals(view, ui).collect();
     if offered.is_empty() {
         return None;
     }
@@ -237,12 +251,12 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
             })
         })
         .collect();
-    let top = choice::column_bottom(view) + fig::LIST_GAP;
+    let above = choice::column(view, ui).bottom;
+    let above = above.expect("a plan stands below the Operation's instruction");
     // How many lines leave the panel's end above the seat cards. Where the plan needs pages, the
     // last of them is the page line's.
     let first_row = choice::lowest_first_row(view, ui, pages::SEAT_CARDS);
-    let room = first_row - fig::ROWS_GAP - (top + fig::LIST_ITEMS);
-    let fits = (room / at::LINE).max(0.) as usize;
+    let fits = lines_below(above, first_row);
     let per_page = if groups.len() <= fits.min(pages::MOST + 1) {
         groups.len()
     } else {
@@ -252,7 +266,7 @@ pub(super) fn list<'a>(view: &'a Observation, ui: &Interface) -> Option<List<'a>
     let first = ui.choice.planned.line.min(last) / per_page * per_page;
     Some(List {
         groups,
-        top,
+        top: above + fig::LIST_GAP,
         per_page,
         first,
     })
@@ -644,19 +658,17 @@ pub(super) mod tests {
 
     /// 26July's March open, with 15 Guerrillas on the map.
     pub(in crate::tabletop) fn m26_march() -> Game {
-        let start = position(7, Faction::M26, &[Kind::Guerrilla]);
-        submitted(submitted(start.game().unwrap(), &PASSES), &["march"])
+        marching(position(7, Faction::M26, &[Kind::Guerrilla]), Faction::M26)
     }
 
     /// Directorio's March open, with 15 Guerrillas on the map.
     fn directorio_march() -> Game {
         let start = position(7, Faction::Directorio, &[Kind::Guerrilla]);
-        let actions = ["government:pass", "directorio:march"];
-        submitted(start.game().unwrap(), &actions)
+        marching(start, Faction::Directorio)
     }
 
-    /// Syndicate's March open, with all 6 Syndicate Guerrillas on the map.
-    fn syndicate_march() -> Game {
+    /// All 6 Syndicate Guerrillas on the map, on card 7.
+    pub(in crate::tabletop) fn syndicate_start() -> Start {
         let mut start = Start {
             current_card: 7,
             draw_deck: vec![45],
@@ -684,8 +696,22 @@ pub(super) mod tests {
                     count: 1,
                 });
         }
-        let actions = ["government:pass", "directorio:pass", "syndicate:march"];
-        submitted(start.game().unwrap(), &actions)
+        start
+    }
+
+    /// `faction`'s March open at `start`, on card 7.
+    pub(in crate::tabletop) fn marching(start: Start, faction: Faction) -> Game {
+        let open: &[&str] = match faction {
+            Faction::Directorio => &["government:pass", "directorio:march"],
+            Faction::Syndicate => &["government:pass", "directorio:pass", "syndicate:march"],
+            _ => &[PASSES[0], PASSES[1], PASSES[2], "march"],
+        };
+        submitted(start.game().unwrap(), open)
+    }
+
+    /// Syndicate's March open, with all 6 Syndicate Guerrillas on the map.
+    fn syndicate_march() -> Game {
+        marching(syndicate_start(), Faction::Syndicate)
     }
 
     /// Government's Operation `open`, with 15 Troops and 15 Police on the map.
@@ -1171,6 +1197,47 @@ pub(super) mod tests {
         assert!(!facts.takes_wheel, "away from the list the wheel zooms");
     }
 
+    /// A piece that holds Cash: its faction, kind and face.
+    pub(in crate::tabletop) type Holder = (Faction, Kind, crate::State);
+
+    /// `piece` with 1 Cash.
+    pub(in crate::tabletop) fn holding((faction, kind, state): Holder) -> crate::CashHolder {
+        crate::CashHolder {
+            faction,
+            kind,
+            state,
+            cash: 1,
+        }
+    }
+
+    /// The two Economic Centers with long names, where Cash transfers stand tallest.
+    pub(in crate::tabletop) const CENTERS: [&str; 2] = ["ec-pinar-la-habana", "ec-oriente-sierra"];
+
+    /// Puts a piece of every kind and face in each of [`CENTERS`], and `held`'s pieces beside
+    /// them, each with 1 Cash.
+    pub(in crate::tabletop) fn hold_cash_in_centers(start: &mut Start, held: [&[Holder]; 2]) {
+        use crate::State::{Active, Ordinary, Underground};
+        let mut every = vec![
+            (Faction::Government, Kind::Troops, Ordinary),
+            (Faction::Government, Kind::Police, Ordinary),
+        ];
+        for faction in [Faction::M26, Faction::Directorio, Faction::Syndicate] {
+            every.extend([Underground, Active].map(|face| (faction, Kind::Guerrilla, face)));
+        }
+        for (center, holders) in CENTERS.into_iter().zip(held) {
+            let mut spaces = start.spaces.iter_mut();
+            let space = spaces.find(|space| space.id == center).unwrap();
+            let group = |&(faction, kind, state): &Holder| Group {
+                faction,
+                kind,
+                state,
+                count: 1 + u8::from(holders.contains(&(faction, kind, state))),
+            };
+            space.pieces = every.iter().map(group).collect();
+            space.cash = holders.iter().copied().map(holding).collect();
+        }
+    }
+
     /// Beside the tallest lines of Cash transfers a page keeps 5 groups, and the panel still ends
     /// above the seat cards (#821). A person has the most below the plan where both the faction
     /// that decides and another one hold Cash, and an agent where only other factions do.
@@ -1180,7 +1247,7 @@ pub(super) mod tests {
     /// (14.8 px) only in a space with three of the holders.
     #[test]
     fn a_page_keeps_five_groups_beside_the_cash_transfers() {
-        use crate::State::{Active, Ordinary, Underground};
+        use crate::State::{Ordinary, Underground};
         use Faction::{Directorio, Government, M26, Syndicate};
         let troops = (Government, Kind::Troops, Ordinary);
         let police = (Government, Kind::Police, Ordinary);
@@ -1216,35 +1283,15 @@ pub(super) mod tests {
             } else {
                 position(7, Government, &[Kind::Troops, Kind::Police])
             };
-            // The holders in two Economic Centers with long names, beside a piece of every kind and
-            // face. The other spaces have fewer pieces, for the game's limits.
-            let centers = ["ec-pinar-la-habana", "ec-oriente-sierra"];
+            // The other spaces have fewer pieces, for the game's limits.
+            hold_cash_in_centers(&mut start, held);
             let syn_cash_holders: usize = held
                 .iter()
                 .flat_map(|h| h.iter())
                 .filter(|h| **h == syndicate)
                 .count();
             for space in &mut start.spaces {
-                if let Some(center) = centers.iter().position(|id| *id == space.id) {
-                    let holders = held[center];
-                    let mut pieces = vec![troops, police];
-                    for faction in [M26, Directorio, Syndicate] {
-                        pieces.extend([Underground, Active].map(|face| guerrilla(faction, face)));
-                    }
-                    let group = |(faction, kind, state)| Group {
-                        faction,
-                        kind,
-                        state,
-                        count: 1 + u8::from(holders.contains(&(faction, kind, state))),
-                    };
-                    space.pieces = pieces.into_iter().map(group).collect();
-                    let holder = |(faction, kind, state)| crate::CashHolder {
-                        faction,
-                        kind,
-                        state,
-                        cash: 1,
-                    };
-                    space.cash = holders.iter().copied().map(holder).collect();
+                if CENTERS.contains(&space.id.as_str()) {
                     continue;
                 }
                 let few = ["matanzas", "pinar-del-rio"].contains(&space.id.as_str());

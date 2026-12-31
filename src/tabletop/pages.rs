@@ -65,6 +65,15 @@ pub(super) fn from_newest(rows: &[usize], room: usize) -> Vec<Range<usize>> {
     pages
 }
 
+/// How many of the `room` lines that DONE and PLANNED share are the plan's (#844), where DONE has
+/// `done` lines and the plan `groups`: all that it needs while DONE leaves them, and otherwise
+/// half, so that neither list crowds the other out. A list that has to turn pages gives one of
+/// its lines to its page line.
+pub(super) fn left_for_plan(room: usize, done: usize, groups: usize) -> usize {
+    let left = room.saturating_sub(done);
+    groups.min(left.max(room - room / 2))
+}
+
 /// Draws the page line at `top` (frame units): which `shown` lines of `total` stand above it,
 /// from `left`, then `turns` at the rows' right.
 #[allow(clippy::too_many_arguments)] // The line, its place and the shared layout.
@@ -335,13 +344,13 @@ mod tests {
     /// A position's name, how it is reached and how many items each of its pages holds.
     type Position<'a> = (&'a str, &'a dyn Fn() -> Game, &'a [usize]);
 
-    /// Fails with every fault that `positions` have, which are looked at together.
-    fn sound(positions: &[Position]) {
+    /// Fails with every fault that `look` finds in `positions`, which are looked at together.
+    fn none_wrong<T: Sync>(positions: &[T], look: impl Fn(&T) -> Vec<String> + Sync) {
+        let look = &look;
         let wrong: Vec<String> = std::thread::scope(|scope| {
             let looks: Vec<_> = positions
                 .iter()
-                .map(|&(what, game, pages)| (what, game(), pages))
-                .map(|(what, game, pages)| scope.spawn(move || faults(what, &game, pages)))
+                .map(|position| scope.spawn(move || look(position)))
                 .collect();
             looks
                 .into_iter()
@@ -349,6 +358,15 @@ mod tests {
                 .collect()
         });
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Fails with every fault that the DONE lists of `positions` have.
+    fn sound(positions: &[Position]) {
+        let positions = positions.iter();
+        let games: Vec<(&str, Game, &[usize])> = positions
+            .map(|&(what, game, pages)| (what, game(), pages))
+            .collect();
+        none_wrong(&games, |(what, game, pages)| faults(what, game, pages));
     }
 
     fn cubes_alone() -> Game {
@@ -508,6 +526,326 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// The Cash beside a March: cubes that hold 1 each in two Cities, or the holders of the
+    /// tallest lines, with those Guerrillas in the two Economic Centers.
+    #[derive(Clone, Copy, Debug)]
+    enum Cash {
+        Cubes(usize),
+        Tallest(Faction),
+    }
+
+    /// `faction`'s March open beside `cash`, with all its Guerrillas on the map, or 13 of
+    /// 26July's or Directorio's 15 beside the tallest lines of another faction.
+    fn march_beside(faction: Faction, cash: Cash) -> Game {
+        let mut start = match faction {
+            Faction::Syndicate => syndicate_start(),
+            _ => position(7, faction, &[Kind::Guerrilla]),
+        };
+        let cube = |kind| (Faction::Government, kind, State::Ordinary);
+        match cash {
+            Cash::Cubes(holders) => {
+                let cubes = [Kind::Troops, Kind::Police].map(cube);
+                let places = ["havana", "santiago"];
+                let all = cubes
+                    .into_iter()
+                    .flat_map(|cube| places.map(|id| (id, cube)));
+                for (id, cube) in all.take(holders) {
+                    let mut spaces = start.spaces.iter_mut();
+                    let space = spaces.find(|space| space.id == id).unwrap();
+                    space.cash.push(holding(cube));
+                }
+            }
+            Cash::Tallest(of) => {
+                let held = [
+                    cube(Kind::Troops),
+                    (of, Kind::Guerrilla, State::Underground),
+                ];
+                hold_cash_in_centers(&mut start, [&held, &held]);
+                for space in &mut start.spaces {
+                    let id = space.id.as_str();
+                    if CENTERS.contains(&id) {
+                        continue;
+                    }
+                    // The two Centers have 3 of its Guerrillas each where it holds the Cash, and
+                    // otherwise 2 each, so that the others have room for 9 of 15, or 2 of 6.
+                    let marches = match faction {
+                        Faction::Syndicate => {
+                            of != faction && ["havana", "la-habana"].contains(&id)
+                        }
+                        _ => !["matanzas", "pinar-del-rio"].contains(&id),
+                    };
+                    space.pieces.retain(|group| {
+                        group.kind != Kind::Guerrilla || marches && group.faction == faction
+                    });
+                    space.pieces.iter_mut().for_each(|group| group.count = 1);
+                }
+            }
+        }
+        marching(start, faction)
+    }
+
+    /// `march` with `moved` groups moved, each of one Guerrilla.
+    fn partly_moved(march: Game, moved: usize) -> Game {
+        let game = with_plan(march, "march", moved);
+        submitted(game, &["march:resolve-plan"])
+    }
+
+    /// 26July's March beside 4 Cash holders, with 7 groups moved and 8 planned: DONE and PLANNED
+    /// both turn pages.
+    fn both_turning() -> Game {
+        let game = partly_moved(march_beside(Faction::M26, Cash::Cubes(4)), 7);
+        with_plan(game, "march", 8)
+    }
+
+    /// The planned groups that the panel draws, by the choice that removes each.
+    fn plan(view: &Observation, ui: &Interface) -> Vec<String> {
+        let list = planned::list(view, ui);
+        let shown = list.iter().flat_map(planned::List::shown);
+        shown
+            .map(|group| group.choice.action().to_owned())
+            .collect()
+    }
+
+    /// Turns `ui` with the control `name`, if Tab reaches it.
+    fn turned(view: &Observation, ui: &mut Interface, name: &str) -> bool {
+        let turn = control(view, ui, name);
+        turn.map(|turn| choice::activate(ui, &turn)).is_some()
+    }
+
+    /// What is wrong with DONE and PLANNED together at `game`, on any page of one beside any
+    /// page of the other and whoever plays: the panel's end, a row or a list that moves when the
+    /// other one turns, or an item that stands on no page or on two. With how many items each
+    /// page of DONE holds, the newest first, and each page of PLANNED.
+    fn faults_together(what: &str, game: &Game) -> (Vec<String>, [[Vec<usize>; 2]; 2]) {
+        let view = game.observe();
+        let mut wrong = vec![];
+        let lengths = seatings(&view).map(|(who, mut ui)| {
+            let rows = choice::first_row_top(&view, &ui);
+            let (mut done_pages, mut plan_pages) = (vec![], vec![]);
+            loop {
+                let shown = done(&view, &ui)[0].clone();
+                let mut pages = vec![];
+                loop {
+                    let page = format!("{what}, {who}, page {} of DONE", done_pages.len());
+                    let crowded = choice::over_the_seat_cards(&view, &ui);
+                    wrong.extend(crowded.map(|extents| format!("{page}: {extents}")));
+                    if choice::first_row_top(&view, &ui) != rows || done(&view, &ui)[0] != shown {
+                        wrong.push(format!("{page}: page {} of PLANNED moves it", pages.len()));
+                    }
+                    pages.push(plan(&view, &ui));
+                    if !turned(&view, &mut ui, "planned:next") {
+                        break;
+                    }
+                }
+                while turned(&view, &mut ui, "planned:previous") {}
+                if done_pages.is_empty() {
+                    plan_pages.clone_from(&pages);
+                } else if plan_pages != pages {
+                    wrong.push(format!("{what}, {who}: PLANNED turns with DONE"));
+                }
+                done_pages.push(shown);
+                if !turned(&view, &mut ui, PREVIOUS) {
+                    break;
+                }
+            }
+            if !done_pages.iter().rev().flatten().eq(&done(&view, &ui)[1]) {
+                wrong.push(format!("{what}, {who}: DONE's pages hold {done_pages:?}"));
+            }
+            let mut groups: Vec<String> = plan_pages.iter().flatten().cloned().collect();
+            let offered = view.choices.iter().map(crate::Choice::action);
+            let mut offered: Vec<&str> = offered.filter(|act| planned::removes(act)).collect();
+            groups.sort();
+            offered.sort_unstable();
+            if groups != offered {
+                wrong.push(format!(
+                    "{what}, {who}: PLANNED's pages hold {plan_pages:?}"
+                ));
+            }
+            [done_pages, plan_pages].map(|pages| pages.iter().map(Vec::len).collect())
+        });
+        (wrong, lengths)
+    }
+
+    /// A partly moved March: its faction, the Cash beside it, how many groups have moved, a
+    /// Special Activity used after them, if any, and how many groups are planned.
+    type Split = (Faction, Cash, usize, Option<&'static str>, usize);
+    /// How many items each page of DONE holds, the newest first, and each page of PLANNED.
+    type Pages<'a> = [&'a [usize]; 2];
+
+    /// #844: while a March that has moved some groups plans others, DONE and PLANNED share the
+    /// room above the option rows, so the panel ends above the seat cards on every page of both,
+    /// and every item stands on one that Tab reaches. Both are whole where they fit. Otherwise
+    /// each may have half of the lines, and what one does not need is the other's.
+    ///
+    /// The lines there are with a person and with an agent deciding, from
+    /// `planned::lines_below` in a throwaway test for #844 on 2026-12-31: 14 and 11 beside 4
+    /// cubes, 17 and 14 beside 2, and 10 and 14 beside the marching faction's tallest lines (12
+    /// and 9 beside another's). Syndicate, with two more option rows, has 9 and 6 beside the
+    /// cubes, 5 and 10 beside its own tallest lines, and 8 and 5 beside another's. The two rows
+    /// that go once 26July has used Infiltrate, or Directorio Subvert, make 4 more lines. Beside
+    /// another's tallest lines there is most of a line more from the 9th group moved, or
+    /// Syndicate's 3rd: 26July then has 14 after Infiltrate, with an agent deciding.
+    #[test]
+    fn a_march_partly_moved_beside_cash_divides_the_room_between_its_lists() {
+        use Faction::{Directorio, M26, Syndicate};
+        // Profit closes three Casinos, each of which DONE lists.
+        let after = |game, activity| match activity {
+            None => game,
+            Some("profit") => {
+                let close = |space| format!("profit:close:{space}:casino:1");
+                let [havana, pinar, habana] = ["havana", "pinar-del-rio", "la-habana"].map(close);
+                submitted(game, &["profit", &havana, &pinar, &habana, "profit:commit"])
+            }
+            Some(activity) => used(game, activity),
+        };
+        let whole = |pages: Pages<'static>| [pages, pages];
+        let positions: &[(Split, [Pages; 2])] = &[
+            (
+                (M26, Cash::Cubes(4), 1, None, 14),
+                [[&[2], &[11, 3]], [&[2], &[8, 6]]],
+            ),
+            (
+                (M26, Cash::Cubes(4), 7, None, 8),
+                [[&[6, 2], &[6, 2]], [&[4, 4], &[5, 3]]],
+            ),
+            (
+                (M26, Cash::Cubes(4), 9, None, 2),
+                [[&[10], &[2]], [&[8, 2], &[2]]],
+            ),
+            (
+                (M26, Cash::Cubes(4), 13, None, 2),
+                [[&[11, 3], &[2]], [&[8, 6], &[2]]],
+            ),
+            (
+                (Directorio, Cash::Cubes(4), 12, None, 2),
+                [[&[11, 2], &[2]], [&[8, 5], &[2]]],
+            ),
+            (
+                (Directorio, Cash::Cubes(2), 12, None, 2),
+                [[&[13], &[2]], [&[11, 2], &[2]]],
+            ),
+            (
+                (M26, Cash::Tallest(M26), 8, None, 2),
+                [[&[7, 2], &[2]], [&[9], &[2]]],
+            ),
+            (
+                (Directorio, Cash::Tallest(Directorio), 9, None, 2),
+                [[&[7, 3], &[2]], [&[10], &[2]]],
+            ),
+            (
+                (M26, Cash::Tallest(Directorio), 7, None, 2),
+                [[&[8], &[2]], [&[6, 2], &[2]]],
+            ),
+            (
+                (Syndicate, Cash::Cubes(4), 4, None, 2),
+                [[&[5], &[2]], [&[3, 2], &[2]]],
+            ),
+            (
+                (Syndicate, Cash::Cubes(4), 1, None, 5),
+                [[&[2], &[5]], [&[2], &[3, 2]]],
+            ),
+            (
+                (Syndicate, Cash::Tallest(Syndicate), 1, None, 3),
+                whole([&[2], &[3]]),
+            ),
+            (
+                (Directorio, Cash::Tallest(M26), 7, None, 2),
+                [[&[8], &[2]], [&[6, 2], &[2]]],
+            ),
+            (
+                (Syndicate, Cash::Tallest(Directorio), 2, None, 4),
+                [[&[3], &[4]], [&[1, 1, 1], &[2, 2]]],
+            ),
+            (
+                (Syndicate, Cash::Tallest(Directorio), 4, None, 2),
+                [[&[5], &[2]], [&[2, 2, 1], &[2]]],
+            ),
+            (
+                (M26, Cash::Cubes(4), 13, Some("infiltrate"), 2),
+                [[&[15], &[2]], [&[12, 3], &[2]]],
+            ),
+            (
+                (Directorio, Cash::Cubes(4), 13, Some("subvert"), 2),
+                [[&[15], &[2]], [&[12, 3], &[2]]],
+            ),
+            (
+                (M26, Cash::Tallest(Directorio), 10, Some("infiltrate"), 3),
+                [[&[12], &[3]], [&[10, 2], &[3]]],
+            ),
+            (
+                (Syndicate, Cash::Tallest(Directorio), 4, Some("profit"), 2),
+                whole([&[8], &[2]]),
+            ),
+        ];
+        none_wrong(positions, |&(split, pages)| {
+            let (faction, cash, moved, activity, planned) = split;
+            let what =
+                format!("{faction:?}, {cash:?}, {moved} moved, {activity:?}, {planned} planned");
+            let game = partly_moved(march_beside(faction, cash), moved);
+            let game = with_plan(after(game, activity), "march", planned);
+            let (mut wrong, found) = faults_together(&what, &game);
+            if found != pages.map(|lists| lists.map(<[usize]>::to_vec)) {
+                wrong.push(format!("{what}: pages of {found:?}, not {pages:?}"));
+            }
+            wrong
+        });
+    }
+
+    /// While both lists turn pages, each keeps its page when the other one turns, and a planned
+    /// group its pin and its focus until PLANNED turns. A group just planned is in view, and what
+    /// was done last is again.
+    #[test]
+    fn each_list_keeps_its_page_while_the_other_turns() {
+        let mut game = partly_moved(march_beside(Faction::M26, Cash::Cubes(4)), 7);
+        let mut ui = Interface::default();
+        for groups in 1..=8 {
+            choice::activate(&mut ui, &Action::Page(Page::Done(1)));
+            game = with_plan(game, "march", 1);
+            let view = game.observe();
+            ui.choice.decided(&view);
+            let newest = format!("march:undo:{}", groups - 1);
+            assert!(plan(&view, &ui).contains(&newest), "group {groups}");
+            let [shown, all] = done(&view, &ui);
+            assert!(all.ends_with(&shown), "group {groups}: {shown:?}");
+        }
+        let view = game.observe();
+        while turned(&view, &mut ui, "planned:previous") {}
+        let (groups, newest) = (plan(&view, &ui), done(&view, &ui)[0].clone());
+        choice::activate(&mut ui, &Action::Pin(groups[0].as_str().into()));
+        let focus = Some(format!("option:{}", groups[0]));
+        ui.choice.focus.clone_from(&focus);
+
+        assert!(turned(&view, &mut ui, PREVIOUS));
+        assert_ne!(done(&view, &ui)[0], newest);
+        assert_eq!(plan(&view, &ui), groups);
+        assert_eq!(ui.choice.pinned.as_ref(), Some(&groups[0]));
+        assert_eq!(ui.choice.focus, focus);
+
+        let older = done(&view, &ui)[0].clone();
+        assert!(turned(&view, &mut ui, "planned:next"));
+        assert_ne!(plan(&view, &ui), groups);
+        assert_eq!(done(&view, &ui)[0], older);
+        assert_eq!((ui.choice.pinned, ui.choice.focus), (None, None));
+    }
+
+    /// Enter on a page control keeps the focus on its own list where the other one turns too.
+    #[test]
+    fn a_turned_page_keeps_the_focus_on_its_own_list() {
+        let game = both_turning();
+        let view = game.observe();
+        let mut ui = Interface::default();
+        // Each has two pages, so the control pressed gives way to its list's other one.
+        for (pressed, focused) in [("planned:next", "planned:previous"), (PREVIOUS, NEXT)] {
+            let Some(Action::Page(page)) = control(&view, &ui, pressed) else {
+                panic!("{pressed}");
+            };
+            ui.choice.focus = Some(pressed.to_owned());
+            turn(&mut ui, page);
+            refocus(&view, &mut ui, page);
+            assert_eq!(ui.choice.focus.as_deref(), Some(focused));
+        }
+    }
+
     /// The briefings that list what an Operation did or would do: whole where they then end above
     /// the seat cards, and otherwise with a note of how many the panel has.
     #[test]
@@ -574,33 +912,69 @@ mod tests {
         assert_eq!(from_newest(&[1, 4, 1], 3), [2..3, 1..2, 0..1]);
     }
 
-    /// The wheel turns DONE's pages where the pointer is on its lines, one page to a notch, and a
-    /// decision shows the newest again.
-    #[test]
-    fn the_wheel_turns_a_done_list_and_a_decision_shows_the_newest() {
-        use bevy::{ecs::system::RunSystemOnce, picking::backend::HitData};
-
-        let game = garrison(cubes_alone(), false, 30);
-        let view = game.observe();
+    /// A table at `game`, for the wheel.
+    fn table(game: Game) -> App {
         let dir = tempfile::tempdir().unwrap();
         let mut play = super::super::test_play(dir.path().join("task.json"));
         let session = play.session.as_mut().unwrap();
         session.prepare_rule_fixture(|prepared| *prepared = game);
         let mut app = App::new();
         app.insert_resource(play).init_resource::<Interface>();
-        let line = app.world_mut().spawn(DoneLines).id();
+        app
+    }
+
+    /// Turns the wheel by `notch` with the pointer on `entity`.
+    fn wheel_over(app: &mut App, entity: Entity, notch: f32) -> &Interface {
+        use bevy::{ecs::system::RunSystemOnce, picking::backend::HitData};
+
         let mut hover = HoverMap::default();
         let hit = HitData::new(Entity::PLACEHOLDER, 0., None, None);
-        hover.entry(PointerId::Mouse).or_default().insert(line, hit);
+        let hits = hover.entry(PointerId::Mouse).or_default();
+        hits.insert(entity, hit);
         app.insert_resource(hover);
+        app.insert_resource(AccumulatedMouseScroll {
+            unit: bevy::input::mouse::MouseScrollUnit::Line,
+            delta: Vec2::Y * notch,
+        });
+        app.world_mut().run_system_once(wheel).unwrap();
+        app.world().resource::<Interface>()
+    }
+
+    /// While both lists turn pages, the wheel turns the one that the pointer is on, and the map
+    /// keeps its distance.
+    #[test]
+    fn the_wheel_turns_the_list_under_the_pointer_and_not_the_other() {
+        let game = both_turning();
+        let view = game.observe();
+        let mut app = table(game);
+        let group = plan(&view, app.world().resource::<Interface>())[0].clone();
+        let line = Control {
+            name: format!("option:{group}"),
+            choice: false,
+            action: Action::Pin(group),
+        };
+        let planned = app.world_mut().spawn(line).id();
+        let drawn = app.world_mut().spawn(DoneLines).id();
+        let mut lengths = vec![];
+        for (over, notch) in [(planned, -1.), (drawn, 1.), (planned, 1.), (drawn, -1.)] {
+            let ui = wheel_over(&mut app, over, notch);
+            assert!(ui.choice.takes_wheel);
+            lengths.push([done(&view, ui)[0].len(), plan(&view, ui).len()]);
+        }
+        assert_eq!(lengths, [[6, 2], [2, 2], [2, 6], [6, 6]]);
+    }
+
+    /// The wheel turns DONE's pages where the pointer is on its lines, one page to a notch, and a
+    /// decision shows the newest again.
+    #[test]
+    fn the_wheel_turns_a_done_list_and_a_decision_shows_the_newest() {
+        let game = garrison(cubes_alone(), false, 30);
+        let view = game.observe();
+        let mut app = table(game);
+        let line = app.world_mut().spawn(DoneLines).id();
         let mut lengths = vec![];
         for notch in [1., 1., 1., -1.] {
-            app.insert_resource(AccumulatedMouseScroll {
-                unit: bevy::input::mouse::MouseScrollUnit::Line,
-                delta: Vec2::Y * notch,
-            });
-            app.world_mut().run_system_once(wheel).unwrap();
-            let ui = app.world().resource::<Interface>();
+            let ui = wheel_over(&mut app, line, notch);
             assert!(ui.choice.takes_wheel);
             lengths.push(done(&view, ui)[0].len());
         }

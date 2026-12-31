@@ -1073,26 +1073,29 @@ pub(super) fn lowest_last((beneath, foot): (f32, f32), limit: f32) -> f32 {
     fig::PANEL[1] + (beneath + growth - ry(fig::PANEL[1])) * fig::SCALE - fig::ROWS_GAP
 }
 
-/// The bottom of the panel's column of lines and lists, below which the planned groups stand.
-/// They take the pages then, so the column has none ([`column`]).
-pub(super) fn column_bottom(view: &Observation) -> f32 {
-    let bottom = panel_lines(view).bottom;
-    bottom.expect("a plan stands below the Operation's instruction")
-}
-
 /// The panel's lines and lists as drawn above its rows ([`panel_lines`]): a DONE list too long
 /// for the panel to end above the seat cards shows one page. While a plan stands below the
-/// column, the plan turns the pages, since what was done before it is short.
+/// column, DONE leaves it its share of the room ([`pages::left_for_plan`], #844).
 pub(super) fn column(view: &Observation, ui: &Interface) -> PanelText {
     let text = panel_lines(view);
-    if text.is_empty() || planned::list(view, ui).is_some() {
+    if text.is_empty() {
         return text;
     }
-    let lowest = lowest_first_row(view, ui, pages::SEAT_CARDS) - fig::ROWS_GAP;
+    let first_row = lowest_first_row(view, ui, pages::SEAT_CARDS);
+    let mut lowest = first_row - fig::ROWS_GAP;
+    let groups = planned::removals(view, ui).count();
+    if let (Some(bottom), 1..) = (text.bottom, groups) {
+        let line = fig::ASSAULT_RECORD[1];
+        let done = text.done_rows();
+        // The lines of both lists together: all that PLANNED would have if DONE had none.
+        let first = bottom - line * done as f32;
+        let room = planned::lines_below(first, first_row);
+        lowest = first + line * (room - pages::left_for_plan(room, done, groups)) as f32;
+    }
     text.paged(lowest, ui.choice.done)
 }
 
-/// The page controls that the panel shows: PLANNED's while a plan stands ([`column`]), or DONE's.
+/// The page controls that the panel shows: DONE's, then PLANNED's.
 pub(super) fn turns(view: &Observation, ui: &Interface) -> Vec<Turn> {
     if let Some(ended) = super::execution::ended_shown(view, ui) {
         return ended.column.turns();
@@ -1541,17 +1544,29 @@ impl PanelText {
         self.lists.push(list);
     }
 
+    /// The place of its DONE list among its lists.
+    fn done_list(&self) -> Option<usize> {
+        let done = |list: &PanelList| list.kind == LineKind::DoneResult;
+        self.lists.iter().position(done)
+    }
+
+    /// How many lines its DONE list draws.
+    fn done_rows(&self) -> usize {
+        let list = self.done_list().map(|at| &self.lists[at]);
+        let items = list.into_iter().flat_map(|list| &list.items);
+        items.map(|item| item.drawn.rows()).sum()
+    }
+
     /// The column with its DONE list on the page `back` from the newest, where the column would
     /// reach below `lowest` with the whole list. A page has up to [`pages::MOST`] lines, and what
     /// follows the list moves up.
     pub(super) fn paged(mut self, lowest: f32, back: usize) -> Self {
         let line = fig::ASSAULT_RECORD[1];
-        let done = |list: &PanelList| list.kind == LineKind::DoneResult;
-        let (Some(bottom), Some(at)) = (self.bottom, self.lists.iter().position(done)) else {
+        let (Some(bottom), Some(at)) = (self.bottom, self.done_list()) else {
             return self;
         };
         let list = &self.lists[at];
-        let rows: usize = list.items.iter().map(|item| item.drawn.rows()).sum();
+        let rows = self.done_rows();
         // A hair of a line over, from the units' conversion, is no line over.
         let over = ((bottom - lowest) / line - 0.01).ceil().max(0.) as usize;
         if over == 0 {
