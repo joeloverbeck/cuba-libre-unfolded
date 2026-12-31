@@ -282,6 +282,14 @@ impl Agents {
         !letters(&self.mail).is_empty()
     }
 
+    /// Whether there is queued [news](Self::news) from work that has not been given up.
+    #[cfg(all(test, feature = "tabletop"))]
+    pub(crate) fn has_live_news(&self) -> bool {
+        letters(&self.mail)
+            .iter()
+            .any(|(given_up, _)| !given_up.load(Ordering::SeqCst))
+    }
+
     /// What became of the starts and the wakes since this was last asked, but for those
     /// given up.
     pub fn news(&mut self) -> Vec<News> {

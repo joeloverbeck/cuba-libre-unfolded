@@ -20,7 +20,11 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::fs::PermissionsExt,
     os::unix::net::UnixStream,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -38,6 +42,9 @@ struct StandIn {
     cleared: Arc<Mutex<u32>>,
     /// What was done to which window, in order.
     done: Arc<Mutex<Vec<String>>>,
+    /// Held by a test that wants `start` to pause after recording its launch and before
+    /// returning to `Agents::work`.
+    hold_return: Arc<AtomicBool>,
 }
 
 impl StandIn {
@@ -56,9 +63,12 @@ impl Clients for StandIn {
         );
         *self.cleared.lock().unwrap() += 1;
     }
-    fn start(&self, launch: &Launch, _: Stopped) -> Result<(), Refused> {
+    fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
         self.notes("start", launch);
         self.launches.lock().unwrap().push(launch.clone());
+        while self.hold_return.load(Ordering::SeqCst) && !stopped() {
+            thread::sleep(Duration::from_millis(1));
+        }
         Ok(())
     }
     /// Its session does nothing until the table has heard from it, or wants it no more.
@@ -145,19 +155,32 @@ impl Evening {
             launches.iter().find(|it| it.key == key).cloned()
         })
     }
-    fn until<T>(&self, mut comes: impl FnMut() -> Option<T>) -> T {
-        let end = std::time::Instant::now() + SOON;
-        loop {
-            if let Some(it) = comes() {
-                return it;
-            }
-            assert!(std::time::Instant::now() < end, "it never came");
-            thread::sleep(Duration::from_millis(1));
-        }
+    fn until<T>(&self, comes: impl FnMut() -> Option<T>) -> T {
+        poll("it never came", comes)
+    }
+    /// Wait for live agent news, skipping any superseded `given_up` mailbox entries.
+    fn news(&mut self) -> Vec<News> {
+        poll("no agent news arrived", || {
+            self.agents
+                .has_news()
+                .then(|| self.agents.news())
+                .filter(|got| !got.is_empty())
+        })
     }
     fn decisions(&self) -> Vec<String> {
         let record: Value = serde_json::from_slice(&std::fs::read(&self.save).unwrap()).unwrap();
         serde_json::from_value(record["payload"]["decisions"].clone()).unwrap()
+    }
+}
+
+fn poll<T>(timeout: &str, mut comes: impl FnMut() -> Option<T>) -> T {
+    let end = std::time::Instant::now() + SOON;
+    loop {
+        if let Some(it) = comes() {
+            return it;
+        }
+        assert!(std::time::Instant::now() < end, "{timeout}");
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -845,19 +868,12 @@ fn a_client_starts_once_the_one_before_it_has_closed() {
 fn a_wake_ends_as_the_table_hears_from_the_session() {
     let mut evening = Evening::open(at_the_handoff);
     let launch = evening.hand_over(Directorio);
-    let news = |evening: &mut Evening| -> Vec<News> {
-        let end = std::time::Instant::now() + SOON;
-        while !evening.agents.has_news() && std::time::Instant::now() < end {
-            thread::sleep(Duration::from_millis(1));
-        }
-        evening.agents.news()
-    };
     let started = News {
         faction: Directorio,
         asked: Asked::HandOver,
         became: Became::Called,
     };
-    assert_eq!(news(&mut evening), [started]);
+    assert_eq!(evening.news(), [started]);
     let woken = |evening: &Evening| {
         let agents = &evening.agents;
         (agents.waking(Directorio), agents.woken(Directorio))
@@ -886,9 +902,41 @@ fn a_wake_ends_as_the_table_hears_from_the_session() {
         .unwrap();
     evening.start_fresh(Directorio);
     assert_eq!(woken(&evening), (false, false));
-    let came: Vec<Asked> = news(&mut evening).iter().map(|it| it.asked).collect();
+    let came: Vec<Asked> = evening.news().iter().map(|it| it.asked).collect();
     assert_eq!(came, [Asked::StartFresh]);
     assert_eq!(launch.client, evening.agents.client(Directorio).unwrap());
+}
+
+/// #883: when a superseded `Wake` has already posted its discarded entry to `Agents`'s
+/// mailbox before `start_fresh`'s worker pushes its live `News`, `Evening::news` waits
+/// for the live `StartFresh` news rather than returning `[]`.
+#[test]
+fn start_fresh_news_ignores_superseded_wake_entry_in_mailbox() {
+    let mut evening = Evening::open(at_the_handoff);
+    evening.hand_over(Directorio);
+    assert_eq!(evening.news().len(), 1);
+
+    let hold_return = Arc::clone(&evening.clients.hold_return);
+    evening
+        .agents
+        .wake(Directorio, std::time::Instant::now(), || {})
+        .unwrap();
+    hold_return.store(true, Ordering::SeqCst);
+    evening.start_fresh(Directorio);
+    // Wait for the cancelled `Wake` to post its `given_up` entry while `StartFresh` is still
+    // paused before returning to `Agents::work`.
+    evening.until(|| evening.agents.has_news().then_some(()));
+
+    let came: Vec<Asked> = thread::scope(|scope| {
+        // Keep `StartFresh` paused briefly while `evening.news()` runs so a single `has_news()`
+        // check would return `[]`; the live-news loop does not depend on this delay.
+        scope.spawn(move || {
+            thread::sleep(Duration::from_millis(40));
+            hold_return.store(false, Ordering::SeqCst);
+        });
+        evening.news().into_iter().map(|it| it.asked).collect()
+    });
+    assert_eq!(came, [Asked::StartFresh]);
 }
 
 // --- What an answer holds --------------------------------------------------------------
