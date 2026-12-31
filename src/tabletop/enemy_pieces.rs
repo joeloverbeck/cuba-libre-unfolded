@@ -774,8 +774,8 @@ mod tests {
     type Held = Vec<(&'static str, Vec<(Kept, u8)>)>;
 
     /// Every way to hold the 4 Cash markers in Las Villas and other spaces, or in others alone, by
-    /// Government's cubes, whose Cash an agent's turn lists too, and by a mix of other pieces, and
-    /// the tallest Cash lines that there can be.
+    /// Government's cubes, whose Cash an agent's turn lists too, and by a mix of the factions'
+    /// pieces, and the tallest Cash lines that there can be.
     fn spreads() -> Vec<Held> {
         let cubes = [T, P, T, P];
         let mixes = [[T, D, S, M], [P, MA, DA, SA]];
