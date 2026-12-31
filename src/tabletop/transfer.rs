@@ -202,13 +202,13 @@ pub(super) fn has_keyboard(transfer: Option<&Transfer>, decides: Faction, ui: &I
     shown(transfer, decides, ui) && !focus.is_some_and(|it| super::seat_cards::answers(ui, it))
 }
 
-/// Keeps the transfer modal's input state and any open seat-card question in
+/// Syncs the transfer modal's input state and keeps any open seat-card question in
 /// agreement after a match or seat-ownership change: if the modal now has the
 /// keyboard ([`has_keyboard`]), no seat card may stay asking "Choose its agent".
 /// When focus is still on a question's answer (for example when an agent's
 /// request arrives while the human is choosing a client), [`has_keyboard`] is
 /// false and the question keeps the keyboard.
-pub(super) fn handoff(
+pub(super) fn sync_keyboard(
     revision: u64,
     transfer: Option<&Transfer>,
     decides: Faction,
@@ -220,9 +220,8 @@ pub(super) fn handoff(
     }
 }
 
-/// Gives the keyboard back to an already-shown transfer modal on an explicit
-/// pointer interaction (a modal control click or slider change), dismissing any
-/// open seat-card question.
+/// Gives the keyboard back to an already-shown transfer modal on a non-seat
+/// control click or slider change, dismissing any open seat-card question.
 pub(super) fn take_keyboard(transfer: Option<&Transfer>, decides: Faction, ui: &mut Interface) {
     if shown(transfer, decides, ui) && super::seat_cards::put_away(ui) {
         ui.dirty = true;

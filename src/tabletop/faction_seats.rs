@@ -441,7 +441,7 @@ impl seats::Table for Sitting<'_> {
         match submit(self.play, self.ui, faction, revision, choice) {
             Ok(after) => {
                 self.ui.choice.agent_decided(&after);
-                transfer::handoff(
+                transfer::sync_keyboard(
                     after.revision,
                     after.transfer.as_ref(),
                     after.owner,
@@ -578,7 +578,7 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
         ui.dirty = true;
     }
     let game = session.game();
-    transfer::handoff(game.revision, game.transfer.as_ref(), game.owner(), ui);
+    transfer::sync_keyboard(game.revision, game.transfer.as_ref(), game.owner(), ui);
 }
 
 /// The table closes with the app, and its sessions are told before the app is gone.
@@ -889,6 +889,17 @@ pub(super) mod tests {
                 now: Instant::now(),
                 _dir: dir,
             }
+        }
+        /// The human plays every faction after applying `actions` from the opening position.
+        fn after(does: Does, actions: &[&str]) -> Self {
+            let mut evening = Self::begun(does);
+            let session = evening.play.session.as_mut().unwrap();
+            for action in actions {
+                let seen = session.observe();
+                let id = format!("{}:{action}", seen.revision);
+                session.submit(seen.owner, seen.revision, &id).unwrap();
+            }
+            evening
         }
         /// 26July, whose decision is the first of the match, is handed to Codex.
         fn handed_over(does: Does) -> Self {
@@ -1314,6 +1325,7 @@ pub(super) mod tests {
     const FIRST: [f32; 4] = [22., 130., 190., 48.];
     const SECOND: [f32; 4] = [226., 130., 170., 48.];
     const STRIP: [f32; 4] = [3545., 1453., 164., 60.];
+    /// A synthetic top-band click rectangle used in tests to activate the pending tab's Open.
     const TOP_BAND: [f32; 4] = [1400., 30., 120., 40.];
 
     /// An evening whose input goes the way of the app's: a click through [`click`], a key
@@ -1505,14 +1517,7 @@ pub(super) mod tests {
 
     /// An all-human screen after applying `actions` from the opening position.
     fn all_human(actions: &[&str]) -> Screen {
-        let mut evening = Evening::begun(Does::Waits);
-        let session = evening.play.session.as_mut().unwrap();
-        for action in actions {
-            let seen = session.observe();
-            let id = format!("{}:{action}", seen.revision);
-            session.submit(seen.owner, seen.revision, &id).unwrap();
-        }
-        Screen::of(evening)
+        Screen::of(Evening::after(Does::Waits, actions))
     }
 
     /// #856: a double click on a card's control is one press. The control that takes its place
@@ -1644,7 +1649,7 @@ pub(super) mod tests {
     /// puts the question away, keeps the requested (or typed) amount and hands the keyboard
     /// and focus mark cleanly to the transfer modal.
     #[test]
-    fn reopening_a_pending_transfer_puts_away_an_open_seat_question() {
+    fn reopening_a_transfer_request_puts_away_an_open_seat_question() {
         use Faction::Directorio;
         for (via_key, typed) in [(false, None), (true, None), (false, Some(KeyCode::Digit2))] {
             let mut screen = all_human(&["terror", "transfer", "ask:3:3"]);
@@ -1852,7 +1857,6 @@ pub(super) mod tests {
                 }
             );
             // Second Escape puts the transfer to Wait.
-            screen.read_edition();
             screen.key(KeyCode::Escape);
             assert_eq!(screen.revision(), rev + 1);
             assert_eq!(screen.ui().choosing, None);
@@ -1866,22 +1870,20 @@ pub(super) mod tests {
     fn an_agents_transfer_request_preserves_answer_focus_and_clears_an_unfocused_question() {
         use Faction::{Directorio, Government};
 
-        // 1. Focus on an answer (`claude` or `codex`): agent's `ask:0:3` keeps focus there.
-        for tab_to_codex in [false, true] {
-            let mut evening = Evening::begun(Does::Calls);
-            {
-                let session = evening.play.session.as_mut().unwrap();
-                for action in ["terror", "transfer"] {
-                    let seen = session.observe();
-                    let id = format!("{}:{action}", seen.revision);
-                    session.submit(seen.owner, seen.revision, &id).unwrap();
-                }
-            }
+        // 26July sits as a Codex agent in an open Transfer selection; Government and
+        // Directorio remain human.
+        let seated_transfer_screen = || {
+            let mut evening = Evening::after(Does::Calls, &["terror", "transfer"]);
             evening.press(Press::Launch(PLAYED, Client::Codex));
             evening.news();
             let key = evening.key();
-            let (_runs, player) = evening.looks(&key);
-            let mut screen = Screen::of(evening);
+            let (runs, player) = evening.looks(&key);
+            (Screen::of(evening), runs, player)
+        };
+
+        // 1. Focus on an answer (`claude` or `codex`): agent's `ask:0:3` keeps focus there.
+        for tab_to_codex in [false, true] {
+            let (mut screen, _runs, player) = seated_transfer_screen();
 
             screen.key(KEYS[Directorio.index()]);
             let expected_answer = if tab_to_codex {
@@ -1933,20 +1935,7 @@ pub(super) mod tests {
 
         // 2. Focus moved off the answers before agent's `ask:0:3`: question is dismissed.
         {
-            let mut evening = Evening::begun(Does::Calls);
-            {
-                let session = evening.play.session.as_mut().unwrap();
-                for action in ["terror", "transfer"] {
-                    let seen = session.observe();
-                    let id = format!("{}:{action}", seen.revision);
-                    session.submit(seen.owner, seen.revision, &id).unwrap();
-                }
-            }
-            evening.press(Press::Launch(PLAYED, Client::Codex));
-            evening.news();
-            let key = evening.key();
-            let (_runs, player) = evening.looks(&key);
-            let mut screen = Screen::of(evening);
+            let (mut screen, _runs, player) = seated_transfer_screen();
 
             screen.key(KEYS[Directorio.index()]);
             screen.tab_to("seat:syndicate:hand-over");
@@ -1978,15 +1967,7 @@ pub(super) mod tests {
         // 3. A failed hand-over returns the giver seat to human while a question is open:
         //    answer focus keeps the keyboard; unfocused question is put away.
         for move_focus_off in [false, true] {
-            let mut evening = Evening::begun(Does::IsNotReady);
-            {
-                let session = evening.play.session.as_mut().unwrap();
-                for action in ["terror", "transfer", "ask:0:3"] {
-                    let seen = session.observe();
-                    let id = format!("{}:{action}", seen.revision);
-                    session.submit(seen.owner, seen.revision, &id).unwrap();
-                }
-            }
+            let mut evening = Evening::after(Does::IsNotReady, &["terror", "transfer", "ask:0:3"]);
             let hold = Arc::clone(&evening.clients.held);
             let guard = hold.lock().unwrap();
             evening.frame(vec![Press::Launch(Government, Client::Codex)]);
@@ -2062,13 +2043,7 @@ pub(super) mod tests {
 
     /// The evening after `actions`, with `faction` handed over to an agent.
     fn held(actions: &[&str], faction: Faction) -> Screen {
-        let mut evening = Evening::begun(Does::Waits);
-        let session = evening.play.session.as_mut().unwrap();
-        for action in actions {
-            let seen = session.observe();
-            let id = format!("{}:{action}", seen.revision);
-            session.submit(seen.owner, seen.revision, &id).unwrap();
-        }
+        let mut evening = Evening::after(Does::Waits, actions);
         evening.press(Press::Launch(faction, Client::Codex));
         Screen::of(evening)
     }

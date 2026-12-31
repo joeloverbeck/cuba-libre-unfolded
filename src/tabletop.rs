@@ -1562,7 +1562,7 @@ fn decide(play: &mut Play, ui: &mut Interface, owner: Faction, rev: u64, name: &
     // A committed decision takes its pin and focus with it.
     let after = play.game().observe();
     ui.choice.decided(&after);
-    transfer::handoff(after.revision, after.transfer.as_ref(), after.owner, ui);
+    transfer::sync_keyboard(after.revision, after.transfer.as_ref(), after.owner, ui);
 }
 /// Submits a decision, the human's or an agent's, through the checked submission, which
 /// saves it, and has the table show it: the position it made.
