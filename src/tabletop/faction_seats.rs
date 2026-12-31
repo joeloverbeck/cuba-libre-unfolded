@@ -1073,8 +1073,9 @@ pub(super) mod tests {
         fn clear_notice(&mut self) {
             self.ui.notice = notice::Notice::default();
         }
-        /// Switch the session to the final card so passing ends the match.
-        fn load_last_card(&mut self) {
+        /// Switch the session to a two-card end of deck (card 23 and preview card 17)
+        /// so passing and advancing through both ends the match.
+        fn load_final_cards(&mut self) {
             self.play.session = Some(
                 Session::create_from(
                     &self.play.options.save.with_file_name("last-card.json"),
@@ -1341,7 +1342,7 @@ pub(super) mod tests {
             }
             assert!(evening.card().1.is_some());
             assert_eq!(evening.troubles().len(), 1);
-            evening.load_last_card();
+            evening.load_final_cards();
             evening.plays_to_the_end();
             assert_eq!(evening.card().1, None);
             assert_eq!(evening.troubles(), [""; 0]);
@@ -2773,7 +2774,7 @@ pub(super) mod tests {
                 })
             );
             // End the match on the session without refreshing ui.recoveries first.
-            evening.load_last_card();
+            evening.load_final_cards();
             evening.end_match_without_refresh();
             evening.clear_notice();
 
