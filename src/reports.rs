@@ -21,12 +21,12 @@ mod words;
 #[cfg(feature = "tabletop")]
 pub(crate) use words::listing;
 
-use crate::game::manifesto::ManifestoOutcome;
+use crate::game::{CommittedStep, Infiltrated, Subverted, manifesto::ManifestoOutcome};
 use crate::{
     ActionChoice, AssaultResolution, CapturedGoods, Choice, ConstructPlan, ConstructResolution,
     Eligibility, EventOutcome, EventProgress, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
     Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
-    Space, Standing, State, TerrorView, Transfer, title,
+    Space, SpecialActivity, Standing, State, TerrorView, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -157,10 +157,6 @@ impl Reports {
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
         });
-        moment.subverted = action
-            .strip_prefix("subvert:")
-            .filter(|id| seen.spaces.iter().any(|space| space.id == *id))
-            .map(str::to_owned);
         moment.cash_transfer = self
             .moments
             .last()
@@ -262,10 +258,14 @@ struct Moment {
     cash_transfer: Option<crate::CashTransfer>,
     removal: Option<Removal>,
     kidnap: Option<Kidnap>,
-    infiltrated: bool,
-    /// The Province that Subvert set to Neutral in the decision that led here (R 4.4.1). It
-    /// may have been Neutral already, so the map alone does not tell.
-    subverted: Option<String>,
+    /// This executing Operation's committed Infiltrate (R 4.3.1), read from
+    /// [`Observation::committed_steps`] while Infiltrate is this Operation's committed
+    /// Special Activity.
+    infiltrated: Option<Infiltrated>,
+    /// This executing Operation's committed Subvert (R 4.4.1), read from
+    /// [`Observation::committed_steps`] while Subvert is this Operation's committed
+    /// Special Activity.
+    subverted: Option<Subverted>,
     transport_outcome: Option<crate::TransportOutcome>,
     air_strike_outcome: Option<crate::AirStrikeOutcome>,
     reprisal_outcome: Option<crate::ReprisalOutcome>,
@@ -330,8 +330,14 @@ impl Moment {
             cash_transfer: None,
             removal: seen.removal.clone(),
             kidnap: seen.kidnap.clone(),
-            infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
-            subverted: None,
+            infiltrated: committed_activity(seen, SpecialActivity::Infiltrate, |step| match step {
+                CommittedStep::Infiltrate(done) => Some(done),
+                _ => None,
+            }),
+            subverted: committed_activity(seen, SpecialActivity::Subvert, |step| match step {
+                CommittedStep::Subvert(done) => Some(done),
+                _ => None,
+            }),
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
             air_strike_outcome: seen.air_strike.as_ref().and_then(|a| a.outcome.clone()),
             reprisal_outcome: seen.reprisal.as_ref().and_then(|r| r.outcome.clone()),
@@ -458,6 +464,20 @@ impl Moment {
     }
 }
 
+/// The executing Operation's committed Special Activity step, if `activity` is the
+/// Special Activity committed in the currently executing Operation. Gating on
+/// [`Observation::special_activity`] keeps finished Operations' retained
+/// [`Observation::committed_steps`] out of later moments.
+fn committed_activity<T: Clone>(
+    seen: &Observation,
+    activity: SpecialActivity,
+    read: impl Fn(&CommittedStep) -> Option<&T>,
+) -> Option<T> {
+    (seen.special_activity.as_deref() == Some(activity.name()))
+        .then(|| seen.committed_steps.iter().find_map(read).cloned())
+        .flatten()
+}
+
 /// A faction's Resources before and after one step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Balance {
@@ -527,6 +547,8 @@ enum Item {
         space: String,
         /// The Province's level before Subvert set it to Neutral (R 1.6).
         level: i8,
+        /// The Resources Directorio gained, capped at 49 (R 1.8, 4.4.1).
+        gained: u8,
         resources: FromTo,
     },
     Transport {
@@ -854,26 +876,23 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             kidnap: kidnap.clone(),
         });
     }
-    if !before.infiltrated && after.infiltrated {
-        for (was, is) in before.spaces.iter().zip(&after.spaces) {
-            if let Some(cube) = lost(was, is)
-                .into_iter()
-                .find(|group| group.faction == Faction::Government)
-            {
-                items.push(Item::Infiltrate {
-                    space: is.name.clone(),
-                    cube: cube.kind,
-                    replaced: crate::game::total(&is.pieces, Faction::M26, Kind::Guerrilla)
-                        > crate::game::total(&was.pieces, Faction::M26, Kind::Guerrilla),
-                });
-            }
-        }
+    if before.infiltrated.is_none()
+        && let Some(done) = &after.infiltrated
+    {
+        items.push(Item::Infiltrate {
+            space: name(&done.space),
+            cube: done.cube,
+            replaced: done.replaced,
+        });
     }
-    if let Some(id) = &after.subverted {
+    if before.subverted.is_none()
+        && let Some(done) = &after.subverted
+    {
         let index = Faction::Directorio.index();
         items.push(Item::Subvert {
-            space: name(id),
-            level: before.space(id).support,
+            space: name(&done.space),
+            level: before.space(&done.space).support,
+            gained: done.gained,
             resources: FromTo {
                 from: i16::from(before.resources[index]),
                 to: i16::from(after.resources[index]),
