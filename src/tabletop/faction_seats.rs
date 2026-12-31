@@ -31,6 +31,16 @@ pub(super) const KEY_NAMES: [&str; 4] = ["F1", "F2", "F3", "F4"];
 /// so that the second half of a double click presses no other control.
 const DOUBLE_CLICK: Duration = Duration::from_secs(1);
 
+/// What a faction's seat card shows and which recovery it may act on now. A recovery kept
+/// on the card for [`DOUBLE_CLICK`] holds its place and focus in `shown`, while `available`
+/// stays `None` until that hold has elapsed.
+#[derive(Clone, Copy)]
+struct SeatCard {
+    state: SeatState,
+    shown: Option<Recovery>,
+    available: Option<Recovery>,
+}
+
 #[derive(Resource)]
 pub(super) struct FactionSeats {
     host: Host<Reply>,
@@ -68,6 +78,7 @@ impl FactionSeats {
     fn press(
         &mut self,
         press: Press,
+        game: Option<&Game>,
         ui: &mut Interface,
         waker: &Option<Waker>,
         now: Instant,
@@ -95,12 +106,9 @@ impl FactionSeats {
                     }
                 }
             }
-            Press::Wake(faction) | Press::StartFresh(faction)
-                if self.just_pressed(faction, now).is_some() =>
+            Press::Wake(faction)
+                if self.available_recovery(faction, game, now) == Some(Recovery::Wake) =>
             {
-                None
-            }
-            Press::Wake(faction) if offers(ui, faction) == Some(Recovery::Wake) => {
                 notice::forget_trouble(ui, faction);
                 let agents = self.agents.as_mut()?;
                 match agents.wake(faction, now, ringing(waker)) {
@@ -114,7 +122,9 @@ impl FactionSeats {
                     }
                 }
             }
-            Press::StartFresh(faction) if offers(ui, faction) == Some(Recovery::StartFresh) => {
+            Press::StartFresh(faction)
+                if self.available_recovery(faction, game, now) == Some(Recovery::StartFresh) =>
+            {
                 notice::forget_trouble(ui, faction);
                 let agents = self.agents.as_mut()?;
                 let client = agents.client(faction)?;
@@ -239,33 +249,70 @@ impl FactionSeats {
         }
     }
 
+    /// What `faction`'s card shows and which recovery it may execute now.
+    fn seat_card(&self, faction: Faction, game: &Game, now: Instant) -> SeatCard {
+        let state = self.host.state(faction, game, now);
+        let agents = self.agents.as_ref();
+        let Some(agents) = agents.filter(|it| it.client(faction).is_some()) else {
+            return SeatCard {
+                state,
+                shown: None,
+                available: None,
+            };
+        };
+        let state = match (state, agents.unheard(faction, now)) {
+            (SeatState::Starting, Some(since)) => SeatState::Silent {
+                minutes: (since.as_secs() / 60).max(1),
+            },
+            _ => state,
+        };
+        let (state, live) = match state {
+            SeatState::Silent { .. } if agents.waking(faction) => {
+                (SeatState::Waking, Some(Recovery::StartFresh))
+            }
+            SeatState::Silent { .. } if !agents.woken(faction) => (state, Some(Recovery::Wake)),
+            SeatState::Silent { .. } | SeatState::Gone => (state, Some(Recovery::StartFresh)),
+            _ => (state, None),
+        };
+        if !Stands::of(game).goes_on() {
+            return SeatCard {
+                state,
+                shown: None,
+                available: None,
+            };
+        }
+        match self.just_pressed(faction, now) {
+            Some(held) => SeatCard {
+                state,
+                shown: Some(held),
+                available: None,
+            },
+            None => SeatCard {
+                state,
+                shown: live,
+                available: live,
+            },
+        }
+    }
+
+    /// The recovery a press for `faction` may execute now, if any.
+    fn available_recovery(
+        &self,
+        faction: Faction,
+        game: Option<&Game>,
+        now: Instant,
+    ) -> Option<Recovery> {
+        game.and_then(|game| self.seat_card(faction, game, now).available)
+    }
+
     /// Each faction's seat as its card shows it: the host's state of it with what is known
     /// of the agent that the table started there, and what the card offers when that agent
     /// does not play. A recovery that was [just pressed](Self::just_pressed) stands there
     /// still.
     fn shown(&self, game: &Game, now: Instant) -> [(SeatState, Option<Recovery>); 4] {
         Faction::ALL.map(|faction| {
-            let state = self.host.state(faction, game, now);
-            let agents = self.agents.as_ref();
-            let Some(agents) = agents.filter(|it| it.client(faction).is_some()) else {
-                return (state, None);
-            };
-            let state = match (state, agents.unheard(faction, now)) {
-                (SeatState::Starting, Some(since)) => SeatState::Silent {
-                    minutes: (since.as_secs() / 60).max(1),
-                },
-                _ => state,
-            };
-            let (state, recovery) = match state {
-                SeatState::Silent { .. } if agents.waking(faction) => {
-                    (SeatState::Waking, Some(Recovery::StartFresh))
-                }
-                SeatState::Silent { .. } if !agents.woken(faction) => (state, Some(Recovery::Wake)),
-                SeatState::Silent { .. } | SeatState::Gone => (state, Some(Recovery::StartFresh)),
-                _ => (state, None),
-            };
-            let recovery = self.just_pressed(faction, now).or(recovery);
-            (state, recovery.filter(|_| Stands::of(game).goes_on()))
+            let card = self.seat_card(faction, game, now);
+            (card.state, card.shown)
         })
     }
 
@@ -291,8 +338,9 @@ impl FactionSeats {
         waker: &Option<Waker>,
         now: Instant,
     ) {
+        let game = play.session.as_ref().map(Session::game);
         for press in pressed {
-            if let Some(notice) = self.press(press, ui, waker, now) {
+            if let Some(notice) = self.press(press, game, ui, waker, now) {
                 eprintln!("Faction seats: {}", notice.text);
                 ui.notice = notice;
             }
@@ -338,11 +386,6 @@ impl Drop for FactionSeats {
     fn drop(&mut self) {
         self.close();
     }
-}
-
-/// What the card of `faction` offered when the human pressed.
-fn offers(ui: &Interface, faction: Faction) -> Option<Recovery> {
-    ui.recoveries[faction.index()]
 }
 
 /// Keep why the agent of `faction`, which stays handed over, does not play.
@@ -667,6 +710,7 @@ pub(super) mod tests {
     use crate::agent_clients::{Clients, Launch, Refused, Stopped};
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     /// What the clients of a computer do.
@@ -691,6 +735,8 @@ pub(super) mod tests {
         key: Arc<Mutex<String>>,
         /// Held while nothing may become of it, as in the frame of a press.
         held: Arc<Mutex<()>>,
+        starts: Arc<AtomicUsize>,
+        wakes: Arc<AtomicUsize>,
     }
 
     impl StandIn {
@@ -698,6 +744,12 @@ pub(super) mod tests {
         pub(in crate::tabletop) fn launched(&self) -> String {
             until(|| !self.key.lock().unwrap().is_empty());
             self.key.lock().unwrap().clone()
+        }
+        fn starts(&self) -> usize {
+            self.starts.load(Ordering::SeqCst)
+        }
+        fn wakes(&self) -> usize {
+            self.wakes.load(Ordering::SeqCst)
         }
         fn comes(&self, stopped: Stopped) -> Result<(), Refused> {
             drop(self.held.lock().unwrap());
@@ -719,10 +771,12 @@ pub(super) mod tests {
     impl Clients for StandIn {
         fn clear(&self, _: &Rooms) {}
         fn start(&self, launch: &Launch, stopped: Stopped) -> Result<(), Refused> {
+            self.starts.fetch_add(1, Ordering::SeqCst);
             self.key.lock().unwrap().clone_from(&launch.key);
             self.comes(stopped)
         }
         fn wake(&self, _: &Launch, stopped: Stopped) -> Became {
+            self.wakes.fetch_add(1, Ordering::SeqCst);
             let does = *self.does.lock().unwrap();
             match (does, self.comes(stopped)) {
                 (Does::IsAtWork, Err(why)) => Became::AtWork(why),
@@ -741,6 +795,8 @@ pub(super) mod tests {
             does: Arc::new(Mutex::new(does)),
             key: Arc::default(),
             held: Arc::default(),
+            starts: Arc::new(AtomicUsize::new(0)),
+            wakes: Arc::new(AtomicUsize::new(0)),
         };
         let rooms = Rooms {
             data: dir.join("data"),
@@ -774,7 +830,7 @@ pub(super) mod tests {
         let mut seats = seats(dir.path(), Does::IsNotReady);
         let mut ui = Interface::default();
         assert_eq!(
-            seats.press(Press::Choose(PLAYED), &mut ui, &None, Instant::now()),
+            seats.press(Press::Choose(PLAYED), None, &mut ui, &None, Instant::now()),
             None
         );
         assert_eq!(ui.choosing, Some(PLAYED));
@@ -782,7 +838,9 @@ pub(super) mod tests {
         assert!(!dir.path().join("data").exists(), "nothing is prepared yet");
 
         let launch = Press::Launch(PLAYED, Client::Codex);
-        let notice = seats.press(launch, &mut ui, &None, Instant::now()).unwrap();
+        let notice = seats
+            .press(launch, None, &mut ui, &None, Instant::now())
+            .unwrap();
         assert_eq!(notice.kind, notice::Kind::Success, "{}", notice.text);
         assert_eq!(ui.choosing, None);
         assert_eq!(seats.host.player(PLAYED), Player::Nobody);
@@ -811,6 +869,7 @@ pub(super) mod tests {
         let mut ui = Interface::default();
         seats.press(
             Press::Launch(PLAYED, Client::Codex),
+            None,
             &mut ui,
             &None,
             Instant::now(),
@@ -837,6 +896,7 @@ pub(super) mod tests {
         let fails = |seats: &mut FactionSeats, ui: &mut Interface, faction| {
             seats.press(
                 Press::Launch(faction, Client::Codex),
+                None,
                 ui,
                 &None,
                 Instant::now(),
@@ -856,14 +916,29 @@ pub(super) mod tests {
         // Asking which client is to play starts nothing, and the reason is still there to read.
         seats.press(
             Press::Choose(Faction::Directorio),
+            None,
             &mut ui,
             &None,
             Instant::now(),
         );
         assert_eq!(troubles(&ui), both);
         let again = Press::Launch(Faction::Directorio, Client::ClaudeCode);
-        seats.press(again, &mut ui, &None, Instant::now());
+        seats.press(again, None, &mut ui, &None, Instant::now());
         assert_eq!(troubles(&ui), [why(Faction::Syndicate)]);
+    }
+
+    /// Write `request` to the agents' socket and wait until the table's transport has queued it.
+    fn send_socket_request(seats: &FactionSeats, request: &Value) -> UnixStream {
+        let mut call = UnixStream::connect(seats.socket()).unwrap();
+        writeln!(call, "{request}").unwrap();
+        until(|| seats.transport.as_ref().is_some_and(Transport::waiting));
+        call
+    }
+
+    fn read_socket_answer(call: UnixStream) -> Value {
+        let mut answer = String::new();
+        BufReader::new(call).read_line(&mut answer).unwrap();
+        serde_json::from_str(&answer).unwrap()
     }
 
     /// A running table, whose frames come when the test says, at the time it says.
@@ -929,9 +1004,9 @@ pub(super) mod tests {
             let _held = held.lock().unwrap();
             self.frame(vec![press]);
         }
-        /// Click the place of the first button on the card.
-        fn click(&mut self) {
-            let card = format!("seat:{}:", PLAYED.slug());
+        /// Click the place of the first button on `faction`'s card.
+        fn click_of(&mut self, faction: Faction) {
+            let card = format!("seat:{}:", faction.slug());
             let first = super::super::seat_cards::focusable(&self.ui)
                 .into_iter()
                 .find(|(name, _)| name.starts_with(&card));
@@ -939,6 +1014,10 @@ pub(super) mod tests {
                 panic!("a card with no button")
             };
             self.press(press);
+        }
+        /// Click the place of the first button on 26July's card.
+        fn click(&mut self) {
+            self.click_of(PLAYED);
         }
         /// Press Enter on the control that has keyboard focus, as [`choice::keys`] does.
         fn enter(&mut self) {
@@ -985,22 +1064,13 @@ pub(super) mod tests {
         }
         /// Ask the table at the agents' socket, and leave the request open.
         fn asks(&mut self, request: &Value) -> UnixStream {
-            let mut call = UnixStream::connect(self.seats.socket()).unwrap();
-            writeln!(call, "{request}").unwrap();
-            until(|| {
-                self.seats
-                    .transport
-                    .as_ref()
-                    .is_some_and(Transport::waiting)
-            });
+            let call = send_socket_request(&self.seats, request);
             self.frame(vec![]);
             call
         }
         fn answered(&mut self, request: &Value) -> Value {
-            let mut answer = String::new();
             let call = self.asks(request);
-            BufReader::new(call).read_line(&mut answer).unwrap();
-            serde_json::from_str(&answer).unwrap()
+            read_socket_answer(call)
         }
         /// The launch with this key runs, and its session looks at the table: its client's
         /// open request, and the session's identity.
@@ -1011,10 +1081,14 @@ pub(super) mod tests {
             self.answered(&json!({"op": "observe", "player": player}));
             (runs, player)
         }
-        /// What the card says and offers.
-        fn card(&self) -> (SeatState, Option<Recovery>) {
-            let seat = PLAYED.index();
+        /// What `faction`'s card says and offers.
+        fn card_of(&self, faction: Faction) -> (SeatState, Option<Recovery>) {
+            let seat = faction.index();
             (self.ui.seats[seat], self.ui.recoveries[seat])
+        }
+        /// What 26July's card says and offers.
+        fn card(&self) -> (SeatState, Option<Recovery>) {
+            self.card_of(PLAYED)
         }
         fn troubles(&self) -> Vec<&str> {
             troubles(&self.ui)
@@ -1288,11 +1362,18 @@ pub(super) mod tests {
         let mut ui = Interface::default();
         seats.press(
             Press::Launch(PLAYED, Client::ClaudeCode),
+            None,
             &mut ui,
             &None,
             Instant::now(),
         );
-        seats.press(Press::TakeBack(PLAYED), &mut ui, &None, Instant::now());
+        seats.press(
+            Press::TakeBack(PLAYED),
+            None,
+            &mut ui,
+            &None,
+            Instant::now(),
+        );
         assert_eq!(seats.host.player(PLAYED), Player::Human);
         until(|| seats.agents.as_ref().unwrap().has_news());
         seats.hear(&mut ui);
@@ -1310,8 +1391,11 @@ pub(super) mod tests {
         );
         let mut ui = Interface::default();
         let launch = Press::Launch(PLAYED, Client::Codex);
-        first.press(launch, &mut ui, &None, Instant::now());
-        assert_eq!(second.press(launch, &mut ui, &None, Instant::now()), None);
+        first.press(launch, None, &mut ui, &None, Instant::now());
+        assert_eq!(
+            second.press(launch, None, &mut ui, &None, Instant::now()),
+            None
+        );
         let told = troubles(&ui);
         assert_eq!(told.len(), 1);
         assert!(told[0].starts_with("26July is still yours. "), "{told:?}");
@@ -1335,7 +1419,8 @@ pub(super) mod tests {
     struct Screen {
         app: App,
         seats: FactionSeats,
-        _clients: StandIn,
+        clients: StandIn,
+        now: Instant,
         _dir: tempfile::TempDir,
     }
 
@@ -1358,7 +1443,8 @@ pub(super) mod tests {
             let mut screen = Self {
                 app,
                 seats: evening.seats,
-                _clients: evening.clients,
+                clients: evening.clients,
+                now: evening.now,
                 _dir: evening._dir,
             };
             screen.frame();
@@ -1370,9 +1456,40 @@ pub(super) mod tests {
         fn client(&self) -> Option<Client> {
             self.seats.agents.as_ref().unwrap().client(PLAYED)
         }
+        fn card(&self) -> (SeatState, Option<Recovery>) {
+            let seat = PLAYED.index();
+            (self.ui().seats[seat], self.ui().recoveries[seat])
+        }
+        fn launch_key(&self) -> String {
+            self.clients.key.lock().unwrap().clone()
+        }
+        fn advance(&mut self, duration: Duration) {
+            self.now += duration;
+        }
+        fn news(&mut self) {
+            until(|| self.seats.agents.as_ref().unwrap().has_news());
+            self.frame();
+        }
+        fn asks(&mut self, request: &Value) -> UnixStream {
+            let call = send_socket_request(&self.seats, request);
+            self.frame();
+            call
+        }
+        fn answered(&mut self, request: &Value) -> Value {
+            let call = self.asks(request);
+            read_socket_answer(call)
+        }
+        fn looks(&mut self, key: &str) -> (UnixStream, String) {
+            let runs = self.asks(&json!({"op": "runs", "key": key}));
+            let sat = self.answered(&json!({"op": "sit", "key": key}));
+            let player = sat["player"].as_str().unwrap().to_owned();
+            self.answered(&json!({"op": "observe", "player": player}));
+            (runs, player)
+        }
         fn frame(&mut self) {
             self.app.update();
             let seats = &mut self.seats;
+            let now = self.now;
             let world = self.app.world_mut();
             world.resource_scope(|world, mut play: Mut<Play>| {
                 world.resource_scope(|world, mut ui: Mut<Interface>| {
@@ -1380,7 +1497,7 @@ pub(super) mod tests {
                     if let Some(press) = &mut ui.seat_press {
                         press.hold();
                     }
-                    seats.frame(&mut play, &mut ui, pressed, true, &None, Instant::now());
+                    seats.frame(&mut play, &mut ui, pressed, true, &None, now);
                 });
             });
         }
@@ -1500,18 +1617,7 @@ pub(super) mod tests {
                 "revision": rev,
                 "id": format!("{rev}:{action}"),
             });
-            let mut call = UnixStream::connect(self.seats.socket()).unwrap();
-            writeln!(call, "{request}").unwrap();
-            until(|| {
-                self.seats
-                    .transport
-                    .as_ref()
-                    .is_some_and(Transport::waiting)
-            });
-            self.frame();
-            let mut answer = String::new();
-            BufReader::new(call).read_line(&mut answer).unwrap();
-            serde_json::from_str(&answer).unwrap()
+            self.answered(&request)
         }
     }
 
@@ -2092,6 +2198,665 @@ pub(super) mod tests {
             assert!(screen.ui().plays(faction));
             screen.key(KeyCode::Enter);
             assert_eq!(screen.revision(), before, "{actions:?}");
+        }
+    }
+
+    /// #873: a stale **Start fresh** press arriving on the first frame as the one-second hold
+    /// expires (before refresh) leaves a healthy or still-starting replacement session, its
+    /// launch, notices and the open decision untouched, drops the held button and moves focus
+    /// to **Take back**.
+    #[test]
+    fn a_stale_start_fresh_as_the_hold_expires_leaves_the_session_alone() {
+        for via_enter in [false, true] {
+            for elapsed_ms in [999_u64, 1_000] {
+                let mut evening = Evening::lost();
+                if via_enter {
+                    evening.ui.choice.focus = Some("seat:26july:start-fresh".into());
+                    evening.enter();
+                } else {
+                    evening.click();
+                }
+                evening.news();
+                let starts_after_first = evening.clients.starts();
+                let first_key = evening.key();
+                let (_runs, player) = evening.looks(&first_key);
+                evening.ui.notice = notice::Notice::default();
+                evening.now += Duration::from_millis(992);
+                evening.frame(vec![]);
+                assert_eq!(
+                    evening.card(),
+                    (SeatState::Thinking, Some(Recovery::StartFresh))
+                );
+                // Advance directly without an intervening empty refresh frame.
+                evening.now += Duration::from_millis(elapsed_ms - 992);
+                if via_enter {
+                    evening.enter();
+                } else {
+                    evening.click();
+                }
+                assert_eq!(
+                    evening.clients.starts(),
+                    starts_after_first,
+                    "via_enter={via_enter} ms={elapsed_ms}"
+                );
+                assert_eq!(
+                    evening.key(),
+                    first_key,
+                    "via_enter={via_enter} ms={elapsed_ms}"
+                );
+                let observed = evening.answered(&json!({"op": "observe", "player": player}));
+                assert_eq!(
+                    observed["status"], "observed",
+                    "via_enter={via_enter} ms={elapsed_ms}: {observed}"
+                );
+                assert!(
+                    evening.ui.notice.text.is_empty(),
+                    "via_enter={via_enter} ms={elapsed_ms}: {:?}",
+                    evening.ui.notice.text
+                );
+                assert!(evening.troubles().is_empty());
+                assert!(evening.is_undecided());
+                let expected_recovery = (elapsed_ms < 1_000).then_some(Recovery::StartFresh);
+                assert_eq!(
+                    evening.card(),
+                    (SeatState::Thinking, expected_recovery),
+                    "via_enter={via_enter} ms={elapsed_ms}"
+                );
+                if via_enter {
+                    let expected_focus = if elapsed_ms < 1_000 {
+                        Some("seat:26july:start-fresh")
+                    } else {
+                        Some("seat:26july:take-back")
+                    };
+                    assert_eq!(
+                        evening.focus(),
+                        expected_focus,
+                        "via_enter={via_enter} ms={elapsed_ms}"
+                    );
+                }
+            }
+        }
+
+        // While the replacement is still Starting (has not looked yet), a stale Start fresh
+        // at 1,000 ms (click or Enter) must not cancel or replace the in-progress launch.
+        for via_enter in [false, true] {
+            let mut evening = Evening::lost();
+            evening.does(Does::Waits);
+            let starts_before = evening.clients.starts();
+            if via_enter {
+                evening.ui.choice.focus = Some("seat:26july:start-fresh".into());
+                evening.enter();
+            } else {
+                evening.click();
+            }
+            until(|| evening.clients.starts() == starts_before + 1);
+            let first_key = evening.clients.launched();
+            evening.ui.notice = notice::Notice::default();
+            evening.now += Duration::from_millis(992);
+            evening.frame(vec![]);
+            assert_eq!(
+                evening.card(),
+                (SeatState::Starting, Some(Recovery::StartFresh))
+            );
+            evening.now += Duration::from_millis(8);
+            if via_enter {
+                evening.enter();
+            } else {
+                evening.click();
+            }
+            assert_eq!(evening.clients.starts(), starts_before + 1);
+            let wanted = evening.answered(&json!({"op": "wanted", "key": first_key}));
+            assert_eq!(
+                wanted["status"], "wanted",
+                "via_enter={via_enter}: {wanted}"
+            );
+            assert!(evening.ui.notice.text.is_empty());
+            assert!(evening.troubles().is_empty());
+            assert_eq!(evening.card(), (SeatState::Starting, None));
+            if via_enter {
+                assert_eq!(evening.focus(), Some("seat:26july:take-back"));
+            }
+            assert!(evening.is_undecided());
+        }
+
+        // Non-deciding faction (Directorio, AtTable) follows the same rule for click and Enter.
+        for via_enter in [false, true] {
+            let other = Faction::Directorio;
+            let mut evening = Evening::begun(Does::Calls);
+            evening.press(Press::Launch(other, Client::Codex));
+            evening.news();
+            let first = evening.key();
+            let (runs, _) = evening.looks(&first);
+            drop(runs);
+            until(|| {
+                evening.frame(vec![]);
+                evening.card_of(other) == (SeatState::Gone, Some(Recovery::StartFresh))
+            });
+            if via_enter {
+                evening.ui.choice.focus = Some("seat:directorio:start-fresh".into());
+                evening.enter();
+            } else {
+                evening.click_of(other);
+            }
+            evening.news();
+            let starts_after_first = evening.clients.starts();
+            let fresh = evening.key();
+            let (_runs, player) = evening.looks(&fresh);
+            evening.ui.notice = notice::Notice::default();
+            evening.now += Duration::from_millis(992);
+            evening.frame(vec![]);
+            assert_eq!(
+                evening.card_of(other),
+                (SeatState::AtTable, Some(Recovery::StartFresh))
+            );
+            evening.now += Duration::from_millis(8);
+            if via_enter {
+                evening.enter();
+            } else {
+                evening.click_of(other);
+            }
+            assert_eq!(evening.clients.starts(), starts_after_first);
+            assert_eq!(evening.key(), fresh);
+            let observed = evening.answered(&json!({"op": "observe", "player": player}));
+            assert_eq!(observed["status"], "observed", "{observed}");
+            assert!(evening.ui.notice.text.is_empty());
+            assert!(evening.troubles().is_empty());
+            assert_eq!(evening.card_of(other), (SeatState::AtTable, None));
+            if via_enter {
+                assert_eq!(evening.focus(), Some("seat:directorio:take-back"));
+            }
+            assert!(evening.is_undecided());
+        }
+    }
+
+    /// #873: a stale **Wake** press arriving on the first frame as the one-second hold expires
+    /// requests no second Wake and never redirects to **Start fresh** or **Take back**, across
+    /// `Thinking`, `AtTable`, `Waking` and `Silent` (after a failed wake).
+    #[test]
+    fn a_stale_wake_as_the_hold_expires_requests_no_wake_and_never_redirects() {
+        // 1. Agent answered (Thinking) — click & Enter at 999 ms vs 1,000 ms.
+        for via_enter in [false, true] {
+            for elapsed_ms in [999_u64, 1_000] {
+                let mut evening = Evening::handed_over(Does::Calls);
+                let key = evening.key();
+                let (_runs, player) = evening.looks(&key);
+                evening.pass(60);
+                evening.does(Does::Waits);
+                if via_enter {
+                    evening.ui.choice.focus = Some("seat:26july:wake".into());
+                    evening.enter();
+                } else {
+                    evening.click();
+                }
+                until(|| evening.clients.wakes() == 1);
+                let first_asked = evening.seats.agents.as_ref().unwrap().asked(PLAYED);
+                evening.answered(&json!({"op": "observe", "player": player}));
+                evening.ui.notice = notice::Notice::default();
+                evening.now += Duration::from_millis(992);
+                evening.frame(vec![]);
+                assert_eq!(evening.card(), (SeatState::Thinking, Some(Recovery::Wake)));
+
+                evening.now += Duration::from_millis(elapsed_ms - 992);
+                if via_enter {
+                    evening.enter();
+                } else {
+                    evening.click();
+                }
+                assert_eq!(evening.clients.wakes(), 1);
+                assert_eq!(
+                    evening.seats.agents.as_ref().unwrap().asked(PLAYED),
+                    first_asked,
+                    "via_enter={via_enter} ms={elapsed_ms}"
+                );
+                assert_eq!(evening.key(), key);
+                assert!(evening.ui.notice.text.is_empty());
+                assert!(evening.troubles().is_empty());
+                assert!(evening.is_undecided());
+                let expected_recovery = (elapsed_ms < 1_000).then_some(Recovery::Wake);
+                assert_eq!(evening.card(), (SeatState::Thinking, expected_recovery));
+                if via_enter {
+                    let expected_focus = if elapsed_ms < 1_000 {
+                        Some("seat:26july:wake")
+                    } else {
+                        Some("seat:26july:take-back")
+                    };
+                    assert_eq!(evening.focus(), expected_focus);
+                }
+            }
+        }
+
+        // 2. Non-deciding agent answered (AtTable) at 1,000 ms (click and Enter).
+        for via_enter in [false, true] {
+            let other = Faction::Directorio;
+            let mut evening = Evening::begun(Does::Calls);
+            evening.press(Press::Launch(other, Client::Codex));
+            evening.news();
+            let key = evening.key();
+            let (_runs, player) = evening.looks(&key);
+            evening.pass(60);
+            assert_eq!(
+                evening.card_of(other),
+                (SeatState::Silent { minutes: 1 }, Some(Recovery::Wake))
+            );
+            evening.does(Does::Waits);
+            if via_enter {
+                evening.ui.choice.focus = Some("seat:directorio:wake".into());
+                evening.enter();
+            } else {
+                evening.click_of(other);
+            }
+            until(|| evening.clients.wakes() == 1);
+            let first_asked = evening.seats.agents.as_ref().unwrap().asked(other);
+            evening.answered(&json!({"op": "observe", "player": player}));
+            evening.ui.notice = notice::Notice::default();
+            evening.now += Duration::from_millis(992);
+            evening.frame(vec![]);
+            assert_eq!(
+                evening.card_of(other),
+                (SeatState::AtTable, Some(Recovery::Wake))
+            );
+            evening.now += Duration::from_millis(8);
+            if via_enter {
+                evening.enter();
+            } else {
+                evening.click_of(other);
+            }
+            assert_eq!(evening.clients.wakes(), 1);
+            assert_eq!(
+                evening.seats.agents.as_ref().unwrap().asked(other),
+                first_asked
+            );
+            assert!(evening.ui.notice.text.is_empty());
+            assert!(evening.troubles().is_empty());
+            assert_eq!(evening.card_of(other), (SeatState::AtTable, None));
+            if via_enter {
+                assert_eq!(evening.focus(), Some("seat:directorio:take-back"));
+            }
+        }
+
+        // 3. Agent still Waking at 1,000 ms (click and Enter): no spurious notice, no Start
+        //    fresh redirect, and focus advances to Start fresh.
+        for via_enter in [false, true] {
+            let mut evening = Evening::handed_over(Does::Calls);
+            let key = evening.key();
+            let (_runs, _player) = evening.looks(&key);
+            evening.pass(60);
+            evening.does(Does::Waits);
+            if via_enter {
+                evening.ui.choice.focus = Some("seat:26july:wake".into());
+                evening.enter();
+            } else {
+                evening.click();
+            }
+            until(|| evening.clients.wakes() == 1);
+            let first_asked = evening.seats.agents.as_ref().unwrap().asked(PLAYED);
+            evening.ui.notice = notice::Notice::default();
+            evening.now += Duration::from_millis(992);
+            evening.frame(vec![]);
+            assert_eq!(evening.card(), (SeatState::Waking, Some(Recovery::Wake)));
+
+            evening.now += Duration::from_millis(8);
+            if via_enter {
+                evening.enter();
+            } else {
+                evening.click();
+            }
+            assert_eq!(evening.clients.wakes(), 1);
+            assert_eq!(evening.key(), key);
+            assert_eq!(
+                evening.seats.agents.as_ref().unwrap().asked(PLAYED),
+                first_asked
+            );
+            assert!(evening.ui.notice.text.is_empty());
+            assert_eq!(
+                evening.card(),
+                (SeatState::Waking, Some(Recovery::StartFresh))
+            );
+            if via_enter {
+                assert_eq!(evening.focus(), Some("seat:26july:start-fresh"));
+            }
+            assert!(evening.is_undecided());
+        }
+
+        // 4. Wake finished Silent (woken == true, trouble posted) at 1,000 ms (click and
+        //    Enter): keeps trouble, requests no second Wake, never redirects to Start fresh,
+        //    and refreshes card/focus.
+        for via_enter in [false, true] {
+            let mut evening = Evening::handed_over(Does::Calls);
+            let key = evening.key();
+            let (_runs, _player) = evening.looks(&key);
+            evening.pass(60);
+            evening.does(Does::IsSilent);
+            if via_enter {
+                evening.ui.choice.focus = Some("seat:26july:wake".into());
+                evening.enter();
+            } else {
+                evening.click();
+            }
+            evening.news();
+            assert_eq!(evening.clients.wakes(), 1);
+            assert_eq!(evening.troubles(), [SIGNED_OUT]);
+            let first_asked = evening.seats.agents.as_ref().unwrap().asked(PLAYED);
+            evening.ui.notice = notice::Notice::default();
+            evening.now += Duration::from_millis(992);
+            evening.frame(vec![]);
+            assert_eq!(
+                evening.card(),
+                (SeatState::Silent { minutes: 1 }, Some(Recovery::Wake))
+            );
+
+            evening.does(Does::Waits);
+            evening.now += Duration::from_millis(8);
+            if via_enter {
+                evening.enter();
+            } else {
+                evening.click();
+            }
+            assert_eq!(evening.clients.wakes(), 1);
+            assert_eq!(evening.key(), key);
+            assert_eq!(
+                evening.seats.agents.as_ref().unwrap().asked(PLAYED),
+                first_asked
+            );
+            assert_eq!(evening.troubles(), [SIGNED_OUT]);
+            assert!(evening.ui.notice.text.is_empty());
+            assert_eq!(
+                evening.card(),
+                (SeatState::Silent { minutes: 1 }, Some(Recovery::StartFresh))
+            );
+            if via_enter {
+                assert_eq!(evening.focus(), Some("seat:26july:start-fresh"));
+            }
+            assert!(evening.is_undecided());
+        }
+    }
+
+    /// #873: both click and Enter through the Bevy input handlers (`Screen`) ignore a stale
+    /// **Start fresh** or **Wake** on both sides of the one-second mark once the half-second
+    /// `SeatPress` guard has elapsed, keep `#856` protection intact, and leave **Take back**
+    /// available.
+    #[test]
+    fn bevy_input_handlers_ignore_a_stale_start_fresh_and_wake_as_the_hold_expires() {
+        // 1. Start fresh via Bevy click and Enter at 999 ms and 1,000 ms.
+        for via_enter in [false, true] {
+            let mut screen = Screen::of(Evening::lost());
+            assert_eq!(screen.card(), (SeatState::Gone, Some(Recovery::StartFresh)));
+            if via_enter {
+                screen.focus("seat:26july:start-fresh");
+                screen.enter("seat:26july:start-fresh");
+            } else {
+                screen.click("seat:26july:start-fresh", FIRST);
+            }
+            screen.news();
+            let starts_after_first = screen.clients.starts();
+            let first_key = screen.launch_key();
+            let (_runs, player) = screen.looks(&first_key);
+            screen.app.world_mut().resource_mut::<Interface>().notice = notice::Notice::default();
+            screen.advance(Duration::from_millis(992));
+            screen.frame();
+            assert_eq!(
+                screen.card(),
+                (SeatState::Thinking, Some(Recovery::StartFresh))
+            );
+            // Half-second #856 guard has elapsed; only the one-second hold remains.
+            screen.waits();
+            screen.advance(Duration::from_millis(7));
+            if via_enter {
+                screen.enter("seat:26july:start-fresh");
+            } else {
+                screen.click("seat:26july:start-fresh", FIRST);
+            }
+            assert_eq!(screen.clients.starts(), starts_after_first);
+            assert_eq!(screen.launch_key(), first_key);
+            assert_eq!(
+                screen.card(),
+                (SeatState::Thinking, Some(Recovery::StartFresh))
+            );
+
+            // Advance directly to 1,000 ms without an empty refresh frame, with #856 elapsed.
+            screen.waits();
+            screen.advance(Duration::from_millis(1));
+            if via_enter {
+                screen.enter("seat:26july:start-fresh");
+            } else {
+                screen.click("seat:26july:start-fresh", FIRST);
+            }
+            assert_eq!(screen.clients.starts(), starts_after_first);
+            assert_eq!(screen.launch_key(), first_key);
+            let observed = screen.answered(&json!({"op": "observe", "player": player}));
+            assert_eq!(observed["status"], "observed", "{observed}");
+            assert!(screen.ui().notice.text.is_empty());
+            assert!(screen.ui().troubles.is_empty());
+            assert_eq!(screen.revision(), 0);
+            assert_eq!(screen.card(), (SeatState::Thinking, None));
+            if via_enter {
+                assert_eq!(
+                    screen.ui().choice.focus.as_deref(),
+                    Some("seat:26july:take-back")
+                );
+                // #856 protects Take back right after that Enter, then works once waits() ends.
+                screen.enter("seat:26july:take-back");
+                assert!(!screen.ui().plays(PLAYED));
+                screen.waits();
+                screen.enter("seat:26july:take-back");
+                assert!(screen.ui().plays(PLAYED));
+            } else {
+                // #856 protects Take back in FIRST right after the click; works once waits() ends.
+                screen.click("seat:26july:take-back", FIRST);
+                assert!(!screen.ui().plays(PLAYED));
+                screen.waits();
+                screen.click("seat:26july:take-back", FIRST);
+                assert!(screen.ui().plays(PLAYED));
+            }
+        }
+
+        // 2. Wake via Bevy click and Enter at 1,000 ms after the agent has answered.
+        for via_enter in [false, true] {
+            let mut evening = Evening::handed_over(Does::Calls);
+            let key = evening.key();
+            let (_runs, player) = evening.looks(&key);
+            evening.pass(60);
+            evening.does(Does::Waits);
+            let mut screen = Screen::of(evening);
+            assert_eq!(
+                screen.card(),
+                (SeatState::Silent { minutes: 1 }, Some(Recovery::Wake))
+            );
+            if via_enter {
+                screen.focus("seat:26july:wake");
+                screen.enter("seat:26july:wake");
+            } else {
+                screen.click("seat:26july:wake", FIRST);
+            }
+            until(|| screen.clients.wakes() == 1);
+            screen.answered(&json!({"op": "observe", "player": player}));
+            screen.app.world_mut().resource_mut::<Interface>().notice = notice::Notice::default();
+            screen.advance(Duration::from_millis(992));
+            screen.frame();
+            assert_eq!(screen.card(), (SeatState::Thinking, Some(Recovery::Wake)));
+
+            // 999 ms with #856 elapsed: still held by the one-second window.
+            screen.waits();
+            screen.advance(Duration::from_millis(7));
+            if via_enter {
+                screen.enter("seat:26july:wake");
+            } else {
+                screen.click("seat:26july:wake", FIRST);
+            }
+            assert_eq!(screen.clients.wakes(), 1);
+            assert_eq!(screen.card(), (SeatState::Thinking, Some(Recovery::Wake)));
+
+            // 1,000 ms directly, with no empty refresh frame and #856 elapsed.
+            screen.waits();
+            screen.advance(Duration::from_millis(1));
+            if via_enter {
+                screen.enter("seat:26july:wake");
+            } else {
+                screen.click("seat:26july:wake", FIRST);
+            }
+            assert_eq!(screen.clients.wakes(), 1);
+            assert_eq!(screen.launch_key(), key);
+            assert!(screen.ui().notice.text.is_empty());
+            assert!(screen.ui().troubles.is_empty());
+            assert_eq!(screen.card(), (SeatState::Thinking, None));
+            if via_enter {
+                assert_eq!(
+                    screen.ui().choice.focus.as_deref(),
+                    Some("seat:26july:take-back")
+                );
+            }
+            // F2 still takes back immediately regardless of the half-second guard.
+            screen.key(KEYS[PLAYED.index()]);
+            assert!(screen.ui().plays(PLAYED));
+        }
+    }
+
+    /// #873: legitimate retries at the one-second mark (Wake after `Became::AtWork`, Start
+    /// fresh after `Became::Failed`, and an offered Start fresh after Wake) keep working,
+    /// while a stale recovery press once the match has ended does nothing.
+    #[test]
+    fn legitimate_retries_work_at_one_second_while_an_ended_match_honors_none() {
+        // 1. Busy agent (Became::AtWork): Wake is held at 999 ms and retries cleanly at 1,000 ms.
+        {
+            let mut evening = Evening::handed_over(Does::Calls);
+            let key = evening.key();
+            let (_runs, _player) = evening.looks(&key);
+            evening.pass(60);
+            evening.does(Does::IsAtWork);
+            evening.click();
+            evening.news();
+            assert_eq!(evening.clients.wakes(), 1);
+            assert_eq!(evening.troubles(), [SIGNED_OUT]);
+
+            evening.now += Duration::from_millis(999);
+            evening.click();
+            assert_eq!(evening.clients.wakes(), 1);
+            assert_eq!(evening.troubles(), [SIGNED_OUT]);
+
+            evening.does(Does::Waits);
+            evening.now += Duration::from_millis(1);
+            evening.click();
+            until(|| evening.clients.wakes() == 2);
+            assert!(evening.troubles().is_empty());
+            assert_eq!(evening.card(), (SeatState::Waking, Some(Recovery::Wake)));
+        }
+
+        // 2. Refused Start fresh (Became::Failed -> Gone): held at 999 ms, retries at 1,000 ms
+        //    with the same client and preserves the open decision.
+        {
+            let mut evening = Evening::lost();
+            evening.does(Does::IsNotReady);
+            evening.click();
+            evening.news();
+            let starts_after_first = evening.clients.starts();
+            let failed_key = evening.key();
+            assert_eq!(
+                evening.card(),
+                (SeatState::Gone, Some(Recovery::StartFresh))
+            );
+            assert_eq!(evening.troubles(), [SIGNED_OUT]);
+
+            evening.now += Duration::from_millis(999);
+            evening.click();
+            assert_eq!(evening.clients.starts(), starts_after_first);
+            assert_eq!(evening.key(), failed_key);
+
+            evening.does(Does::Calls);
+            evening.now += Duration::from_millis(1);
+            evening.click();
+            evening.news();
+            assert_eq!(evening.clients.starts(), starts_after_first + 1);
+            let fresh_key = evening.key();
+            assert_ne!(fresh_key, failed_key);
+            assert_eq!(
+                evening.seats.agents.as_ref().unwrap().client(PLAYED),
+                Some(Client::Codex)
+            );
+            assert!(evening.troubles().is_empty());
+            let _kept = evening.looks(&fresh_key);
+            assert!(evening.is_undecided());
+        }
+
+        // 3. Offered Start fresh after Wake replaces the stalled session with the same client
+        //    and preserves the decision.
+        {
+            let mut evening = Evening::handed_over(Does::Calls);
+            let first_key = evening.key();
+            let (_runs, old_player) = evening.looks(&first_key);
+            evening.pass(60);
+            evening.does(Does::Waits);
+            evening.click();
+            evening.pass(1);
+            assert_eq!(
+                evening.card(),
+                (SeatState::Waking, Some(Recovery::StartFresh))
+            );
+            evening.does(Does::Calls);
+            evening.click();
+            evening.news();
+            let fresh_key = evening.key();
+            assert_ne!(fresh_key, first_key);
+            assert_eq!(
+                evening.seats.agents.as_ref().unwrap().client(PLAYED),
+                Some(Client::Codex)
+            );
+            let old = evening.answered(&json!({"op": "observe", "player": old_player}));
+            assert_eq!(old["status"], "closed", "{old}");
+            let _kept = evening.looks(&fresh_key);
+            assert!(evening.is_undecided());
+        }
+
+        // 4. Stale Wake or Start fresh once the match has ended (!Stands::goes_on) does nothing,
+        //    even if the previous frame still showed that recovery.
+        for start_fresh in [false, true] {
+            let mut evening = if start_fresh {
+                Evening::lost()
+            } else {
+                let mut e = Evening::handed_over(Does::Calls);
+                let key = e.key();
+                let (_runs, _player) = e.looks(&key);
+                e.pass(60);
+                e
+            };
+            let before_key = evening.key();
+            let before_starts = evening.clients.starts();
+            let before_wakes = evening.clients.wakes();
+            assert_eq!(
+                evening.card().1,
+                Some(if start_fresh {
+                    Recovery::StartFresh
+                } else {
+                    Recovery::Wake
+                })
+            );
+            // End the match on the session without refreshing ui.recoveries first.
+            let mut ended = Session::create_from(
+                &evening.play.options.save.with_file_name("ended.json"),
+                crate::Start {
+                    current_card: 23,
+                    draw_deck: vec![17],
+                    ..crate::Start::standard(1)
+                },
+            )
+            .unwrap();
+            while !ended.observe().ended {
+                let seen = ended.observe();
+                let over = |it: &&Choice| it.turns_the_card() || it.action().ends_with("pass");
+                let choice = seen.choices.iter().find(over).unwrap();
+                ended
+                    .submit(choice.owner, seen.revision, &choice.id)
+                    .unwrap();
+            }
+            evening.play.session = Some(ended);
+            evening.ui.notice = notice::Notice::default();
+
+            // Stale button press arrives before refresh.
+            evening.click();
+            assert_eq!(evening.key(), before_key);
+            assert_eq!(evening.clients.starts(), before_starts);
+            assert_eq!(evening.clients.wakes(), before_wakes);
+            assert!(evening.ui.notice.text.is_empty());
+            assert_eq!(evening.card().1, None);
         }
     }
 }
