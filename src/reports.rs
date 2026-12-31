@@ -21,12 +21,12 @@ mod words;
 #[cfg(feature = "tabletop")]
 pub(crate) use words::listing;
 
-use crate::game::{CommittedStep, Infiltrated, Subverted, manifesto::ManifestoOutcome};
+use crate::game::{Infiltrated, Subverted, manifesto::ManifestoOutcome};
 use crate::{
     ActionChoice, AssaultResolution, CapturedGoods, Choice, ConstructPlan, ConstructResolution,
     Eligibility, EventOutcome, EventProgress, Faction, FangioView, Flip, Game, Group, Kidnap, Kind,
     Manifesto, ManifestoPlacement, Next, Observation, PaidRallyView, Rally, RallyAction, Removal,
-    Space, SpecialActivity, Standing, State, TerrorView, Transfer, title,
+    Space, Standing, State, TerrorView, Transfer, title,
 };
 use crate::{FangioShadedView, TwelveView};
 use serde::Serialize;
@@ -330,14 +330,8 @@ impl Moment {
             cash_transfer: None,
             removal: seen.removal.clone(),
             kidnap: seen.kidnap.clone(),
-            infiltrated: committed_activity(seen, SpecialActivity::Infiltrate, |step| match step {
-                CommittedStep::Infiltrate(done) => Some(done),
-                _ => None,
-            }),
-            subverted: committed_activity(seen, SpecialActivity::Subvert, |step| match step {
-                CommittedStep::Subvert(done) => Some(done),
-                _ => None,
-            }),
+            infiltrated: seen.committed_infiltrate().cloned(),
+            subverted: seen.committed_subvert().cloned(),
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
             air_strike_outcome: seen.air_strike.as_ref().and_then(|a| a.outcome.clone()),
             reprisal_outcome: seen.reprisal.as_ref().and_then(|r| r.outcome.clone()),
@@ -462,20 +456,6 @@ impl Moment {
     fn resources(&self, faction: Faction) -> u8 {
         self.resources[faction.index()]
     }
-}
-
-/// The executing Operation's committed Special Activity step, if `activity` is the
-/// Special Activity committed in the currently executing Operation. Gating on
-/// [`Observation::special_activity`] keeps finished Operations' retained
-/// [`Observation::committed_steps`] out of later moments.
-fn committed_activity<T: Clone>(
-    seen: &Observation,
-    activity: SpecialActivity,
-    read: impl Fn(&CommittedStep) -> Option<&T>,
-) -> Option<T> {
-    (seen.special_activity.as_deref() == Some(activity.name()))
-        .then(|| seen.committed_steps.iter().find_map(read).cloned())
-        .flatten()
 }
 
 /// A faction's Resources before and after one step.

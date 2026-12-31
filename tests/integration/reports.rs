@@ -1010,36 +1010,42 @@ fn directorio_subvert_reports_its_gain_and_neutral_province() {
     }
 }
 
+fn articles_with_prefix<'a>(reports: &'a [Report], prefix: &str) -> Vec<(Faction, &'a Article)> {
+    reports
+        .iter()
+        .flat_map(|report| {
+            report
+                .articles
+                .iter()
+                .filter(|article| article.title.starts_with(prefix))
+                .map(move |article| (report.faction, article))
+        })
+        .collect()
+}
+
+struct ActivityRoute<'a> {
+    file: &'a str,
+    start: Start,
+    actions: &'a [&'a str],
+    commit_action: &'a str,
+    title_prefix: &'a str,
+    expected_title: &'a str,
+    expected_lines: &'a [&'a str],
+}
+
 /// Verifies a route that commits one Infiltrate or Subvert Special Activity across
 /// `Reports::record`, `Reports::record_decision`, live `Session`, exact-replay reopening,
 /// and the independent `reader`.
-fn assert_committed_activity_route(
-    file: &str,
-    start: Start,
-    actions: &[&str],
-    commit_action: &str,
-    title_prefix: &str,
-    expected_title: &str,
-    expected_lines: &[&str],
-) {
+fn assert_committed_activity_route(route: ActivityRoute<'_>) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(file);
-    let mut session = Session::create_from(&path, start.clone()).unwrap();
+    let path = dir.path().join(route.file);
+    let mut session = Session::create_from(&path, route.start.clone()).unwrap();
     let mut by_record = Reports::new(&session.observe());
     let mut by_decision = Reports::new(&session.observe());
-    let mut played = Match::at(start.game().unwrap());
+    let mut played = Match::at(route.start.game().unwrap());
     let mut commit_rev = None;
 
-    let matching = |reports: &[Report]| -> Vec<Article> {
-        reports
-            .iter()
-            .flat_map(|report| &report.articles)
-            .filter(|article| article.title.starts_with(title_prefix))
-            .cloned()
-            .collect()
-    };
-
-    for action in actions {
+    for action in route.actions {
         act(&mut session, action);
         let seen = session.observe();
         by_record.record(&seen);
@@ -1047,19 +1053,26 @@ fn assert_committed_activity_route(
         played.play(&[action]);
 
         let rev = seen.revision;
-        assert_eq!(by_record.all(), session.reports(), "{file} rev {rev} all");
+        assert_eq!(
+            by_record.all(),
+            session.reports(),
+            "{} rev {rev} all",
+            route.file
+        );
         assert_eq!(
             by_decision.all(),
             session.reports(),
-            "{file} rev {rev} decision all"
+            "{} rev {rev} decision all",
+            route.file
         );
         assert_eq!(
             by_record.since(rev - 1),
             session.reports_since(rev - 1),
-            "{file} rev {rev} since"
+            "{} rev {rev} since",
+            route.file
         );
 
-        if *action == commit_action {
+        if *action == route.commit_action {
             commit_rev = Some(rev);
             let json = serde_json::to_value(&seen).unwrap();
             assert!(
@@ -1070,45 +1083,68 @@ fn assert_committed_activity_route(
             assert_eq!(
                 reopened.reports_since(rev - 1),
                 session.reports_since(rev - 1),
-                "{file} reopened at commit"
+                "{} reopened at commit",
+                route.file
             );
-            let articles = matching(&by_record.since(rev - 1));
-            assert_eq!(articles.len(), 1, "{file} commit articles: {articles:?}");
-            assert_eq!(articles[0].title, expected_title);
-            assert_eq!(articles[0].lines, expected_lines);
-            assert_eq!(articles[0].die, None);
+            let delta = by_record.since(rev - 1);
+            let articles = articles_with_prefix(&delta, route.title_prefix);
+            assert_eq!(
+                articles.len(),
+                1,
+                "{} commit articles: {articles:?}",
+                route.file
+            );
+            assert_eq!(articles[0].1.title, route.expected_title);
+            assert_eq!(articles[0].1.lines, route.expected_lines);
+            assert_eq!(articles[0].1.die, None);
         } else if let Some(committed) = commit_rev {
             assert!(
-                matching(&by_record.since(committed)).is_empty(),
-                "{file} rev {rev} repeated in record.since({committed})"
+                articles_with_prefix(&by_record.since(committed), route.title_prefix).is_empty(),
+                "{} rev {rev} repeated in record.since({committed})",
+                route.file
             );
             assert!(
-                matching(&session.reports_since(committed)).is_empty(),
-                "{file} rev {rev} repeated in session.reports_since({committed})"
+                articles_with_prefix(&session.reports_since(committed), route.title_prefix)
+                    .is_empty(),
+                "{} rev {rev} repeated in session.reports_since({committed})",
+                route.file
             );
             assert_eq!(
-                matching(&by_record.all()).len(),
+                articles_with_prefix(&by_record.all(), route.title_prefix).len(),
                 1,
-                "{file} rev {rev} duplicate in record.all()"
+                "{} rev {rev} duplicate in record.all()",
+                route.file
             );
         } else {
             assert!(
-                matching(&by_record.all()).is_empty(),
-                "{file} rev {rev} emitted before commit"
+                articles_with_prefix(&by_record.all(), route.title_prefix).is_empty(),
+                "{} rev {rev} emitted before commit",
+                route.file
             );
         }
     }
 
     let committed = commit_rev.expect("route commits activity");
     let reopened = Session::open(&path, None).unwrap();
-    assert_eq!(reopened.reports(), by_record.all(), "{file} reopened all");
+    assert_eq!(
+        reopened.reports(),
+        by_record.all(),
+        "{} reopened all",
+        route.file
+    );
     assert_eq!(
         reopened.reports_since(committed),
         by_record.since(committed),
-        "{file} reopened since commit"
+        "{} reopened since commit",
+        route.file
     );
-    assert!(matching(&reopened.reports_since(committed)).is_empty());
-    assert_eq!(matching(&reopened.reports()).len(), 1);
+    assert!(
+        articles_with_prefix(&reopened.reports_since(committed), route.title_prefix).is_empty()
+    );
+    assert_eq!(
+        articles_with_prefix(&reopened.reports(), route.title_prefix).len(),
+        1
+    );
     for report in &played.reports.all() {
         reader::check(&played, report).unwrap();
     }
@@ -1129,11 +1165,11 @@ fn subvert_reports_agree_across_recorders_live_session_and_exact_replay() {
         .unwrap()
         .support = 0;
 
-    let cases: [(&str, Start, &[&str], &str, &str, [&str; 2]); 3] = [
-        (
-            "subvert-before-rally.json",
-            Start::prepared(5),
-            &[
+    let routes = [
+        ActivityRoute {
+            file: "subvert-before-rally.json",
+            start: Start::prepared(5),
+            actions: &[
                 "pass",
                 "directorio:rally",
                 "subvert",
@@ -1143,17 +1179,18 @@ fn subvert_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "paid-rally:matanzas:place:1",
                 "paid-rally:finish",
             ],
-            "subvert:camaguey-province",
-            "Subvert in Camagüey Province",
-            [
+            commit_action: "subvert:camaguey-province",
+            title_prefix: "Subvert in ",
+            expected_title: "Subvert in Camagüey Province",
+            expected_lines: &[
                 "Directorio gained 1 Resource (5 → 6).",
                 "Passive Opposition → Neutral.",
             ],
-        ),
-        (
-            "subvert-between-march-moves.json",
-            Start::prepared(5),
-            &[
+        },
+        ActivityRoute {
+            file: "subvert-between-march-moves.json",
+            start: Start::prepared(5),
+            actions: &[
                 "pass",
                 "directorio:march",
                 "march:origin:havana",
@@ -1167,17 +1204,18 @@ fn subvert_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "march:group:1:0",
                 "march:finish",
             ],
-            "subvert:la-habana",
-            "Subvert in La Habana",
-            [
+            commit_action: "subvert:la-habana",
+            title_prefix: "Subvert in ",
+            expected_title: "Subvert in La Habana",
+            expected_lines: &[
                 "Directorio gained 1 Resource (4 → 5).",
                 "Passive Support → Neutral.",
             ],
-        ),
-        (
-            "subvert-neutral-at-cap.json",
-            neutral_at_cap,
-            &[
+        },
+        ActivityRoute {
+            file: "subvert-neutral-at-cap.json",
+            start: neutral_at_cap,
+            actions: &[
                 "pass",
                 "directorio:rally",
                 "subvert",
@@ -1185,25 +1223,18 @@ fn subvert_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "paid-rally:matanzas:place:1",
                 "paid-rally:finish",
             ],
-            "subvert:camaguey-province",
-            "Subvert in Camagüey Province",
-            [
+            commit_action: "subvert:camaguey-province",
+            title_prefix: "Subvert in ",
+            expected_title: "Subvert in Camagüey Province",
+            expected_lines: &[
                 "Directorio gained 0 Resources (49 → 49).",
                 "The Province was Neutral already.",
             ],
-        ),
+        },
     ];
 
-    for (file, start, actions, commit_action, expected_title, expected_lines) in cases {
-        assert_committed_activity_route(
-            file,
-            start,
-            actions,
-            commit_action,
-            "Subvert in ",
-            expected_title,
-            &expected_lines,
-        );
+    for route in routes {
+        assert_committed_activity_route(route);
     }
 }
 
@@ -1213,10 +1244,11 @@ fn subvert_reports_agree_across_recorders_live_session_and_exact_replay() {
 /// Guerrilla onward without repeating the article.
 #[test]
 fn infiltrate_reports_agree_across_recorders_live_session_and_exact_replay() {
-    let cases: [(&str, &[&str], &str, &str, &str); 4] = [
-        (
-            "infiltrate-remove-police.json",
-            &[
+    let routes = [
+        ActivityRoute {
+            file: "infiltrate-remove-police.json",
+            start: Start::prepared(5),
+            actions: &[
                 "march",
                 "infiltrate",
                 "infiltrate:cancel",
@@ -1227,13 +1259,15 @@ fn infiltrate_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "march:group:1:0",
                 "march:finish",
             ],
-            "infiltrate:santiago:remove",
-            "Infiltrate in Santiago de Cuba",
-            "26July returned one Government Police cube to Available Forces.",
-        ),
-        (
-            "infiltrate-remove-troop.json",
-            &[
+            commit_action: "infiltrate:santiago:remove",
+            title_prefix: "Infiltrate in ",
+            expected_title: "Infiltrate in Santiago de Cuba",
+            expected_lines: &["26July returned one Government Police cube to Available Forces."],
+        },
+        ActivityRoute {
+            file: "infiltrate-remove-troop.json",
+            start: Start::prepared(5),
+            actions: &[
                 "rally",
                 "transfer",
                 "ask:3:1",
@@ -1245,13 +1279,15 @@ fn infiltrate_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "infiltrate:las-villas:remove",
                 "paid-rally:finish",
             ],
-            "infiltrate:las-villas:remove",
-            "Infiltrate in Las Villas",
-            "26July returned one Government Troop to Available Forces.",
-        ),
-        (
-            "infiltrate-replace-police.json",
-            &[
+            commit_action: "infiltrate:las-villas:remove",
+            title_prefix: "Infiltrate in ",
+            expected_title: "Infiltrate in Las Villas",
+            expected_lines: &["26July returned one Government Troop to Available Forces."],
+        },
+        ActivityRoute {
+            file: "infiltrate-replace-police.json",
+            start: Start::prepared(5),
+            actions: &[
                 "rally",
                 "transfer",
                 "ask:3:1",
@@ -1261,13 +1297,17 @@ fn infiltrate_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "paid-rally:oriente:place:1",
                 "paid-rally:finish",
             ],
-            "infiltrate:santiago:replace",
-            "Infiltrate in Santiago de Cuba",
-            "26July returned one Government Police cube to Available Forces and placed one Available Underground Guerrilla.",
-        ),
-        (
-            "infiltrate-replace-troop-and-march-onward.json",
-            &[
+            commit_action: "infiltrate:santiago:replace",
+            title_prefix: "Infiltrate in ",
+            expected_title: "Infiltrate in Santiago de Cuba",
+            expected_lines: &[
+                "26July returned one Government Police cube to Available Forces and placed one Available Underground Guerrilla.",
+            ],
+        },
+        ActivityRoute {
+            file: "infiltrate-replace-troop-and-march-onward.json",
+            start: Start::prepared(5),
+            actions: &[
                 "march",
                 "transfer",
                 "ask:3:1",
@@ -1286,36 +1326,41 @@ fn infiltrate_reports_agree_across_recorders_live_session_and_exact_replay() {
                 "march:group:1:0",
                 "march:finish",
             ],
-            "infiltrate:las-villas:replace",
-            "Infiltrate in Las Villas",
-            "26July returned one Government Troop to Available Forces and placed one Available Underground Guerrilla.",
-        ),
+            commit_action: "infiltrate:las-villas:replace",
+            title_prefix: "Infiltrate in ",
+            expected_title: "Infiltrate in Las Villas",
+            expected_lines: &[
+                "26July returned one Government Troop to Available Forces and placed one Available Underground Guerrilla.",
+            ],
+        },
     ];
 
-    for (file, actions, commit_action, expected_title, expected_line) in cases {
-        assert_committed_activity_route(
-            file,
-            Start::prepared(5),
-            actions,
-            commit_action,
-            "Infiltrate in ",
-            expected_title,
-            &[expected_line],
-        );
+    for route in routes {
+        assert_committed_activity_route(route);
     }
 }
 
 /// #842: after 1st Eligible commits Infiltrate or Subvert and finishes, `committed_steps`
 /// falls back to 1st Eligible's finished Operation if 2nd Eligible opens a Limited
-/// Operation and chooses `back-to-choice` while `executing` and `special_activity` are
+/// Operation and chooses `back-to-choice`, leaving `executing` and `special_activity`
 /// `None`. Neither `Reports::record` nor `Reports::record_decision` may emit a phantom
 /// Infiltrate or Subvert article in 2nd Eligible's report.
 #[test]
 fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_subvert() {
-    let cases: [(&str, &[&str], &str, &str, Faction, Faction, &str); 2] = [
-        (
-            "back-to-choice-after-infiltrate.json",
-            &[
+    struct BackToChoiceCase<'a> {
+        file: &'a str,
+        first_actions: &'a [&'a str],
+        second_open: &'a str,
+        second_follow_up: &'a str,
+        first_faction: Faction,
+        second_faction: Faction,
+        prefix: &'a str,
+    }
+
+    let cases = [
+        BackToChoiceCase {
+            file: "back-to-choice-after-infiltrate.json",
+            first_actions: &[
                 "march",
                 "infiltrate",
                 "infiltrate:santiago:remove",
@@ -1324,15 +1369,15 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
                 "march:group:1:0",
                 "march:finish",
             ],
-            "directorio:limited-operation",
-            "directorio:pass",
-            Faction::M26,
-            Faction::Directorio,
-            "Infiltrate in ",
-        ),
-        (
-            "back-to-choice-after-subvert.json",
-            &[
+            second_open: "directorio:limited-operation",
+            second_follow_up: "directorio:pass",
+            first_faction: Faction::M26,
+            second_faction: Faction::Directorio,
+            prefix: "Infiltrate in ",
+        },
+        BackToChoiceCase {
+            file: "back-to-choice-after-subvert.json",
+            first_actions: &[
                 "pass",
                 "directorio:rally",
                 "subvert",
@@ -1340,26 +1385,13 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
                 "paid-rally:matanzas:place:1",
                 "paid-rally:finish",
             ],
-            "government:assault",
-            "government:pass",
-            Faction::Directorio,
-            Faction::Government,
-            "Subvert in ",
-        ),
+            second_open: "government:assault",
+            second_follow_up: "government:pass",
+            first_faction: Faction::Directorio,
+            second_faction: Faction::Government,
+            prefix: "Subvert in ",
+        },
     ];
-
-    fn matching_articles<'a>(reports: &'a [Report], prefix: &str) -> Vec<(Faction, &'a Article)> {
-        reports
-            .iter()
-            .flat_map(|report| {
-                report
-                    .articles
-                    .iter()
-                    .filter(|article| article.title.starts_with(prefix))
-                    .map(move |article| (report.faction, article))
-            })
-            .collect()
-    }
 
     fn step(
         session: &mut Session,
@@ -1376,24 +1408,15 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
         seen
     }
 
-    for (
-        file,
-        first_actions,
-        second_open,
-        second_follow_up,
-        first_faction,
-        second_faction,
-        prefix,
-    ) in cases
-    {
+    for case in cases {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(file);
+        let path = dir.path().join(case.file);
         let mut session = Session::create_seeded(&path, 5).unwrap();
         let mut by_record = Reports::new(&session.observe());
         let mut by_decision = Reports::new(&session.observe());
         let mut played = Match::opening(5);
 
-        for action in first_actions {
+        for action in case.first_actions {
             step(
                 &mut session,
                 &mut by_record,
@@ -1407,9 +1430,10 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
         assert_eq!(finished.executing, None);
         assert_eq!(finished.special_activity, None);
         assert_eq!(
-            matching_articles(&by_record.all(), prefix).len(),
+            articles_with_prefix(&by_record.all(), case.prefix).len(),
             1,
-            "{file}: 1st Eligible should emit once"
+            "{}: 1st Eligible should emit once",
+            case.file
         );
 
         let opened = step(
@@ -1417,10 +1441,10 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
             &mut by_record,
             &mut by_decision,
             &mut played,
-            second_open,
+            case.second_open,
         );
         let open_rev = opened.revision;
-        assert_eq!(opened.executing, Some(second_faction));
+        assert_eq!(opened.executing, Some(case.second_faction));
         assert_eq!(opened.special_activity, None);
 
         let backed = step(
@@ -1442,8 +1466,9 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
             ("session.since(open)", session.reports_since(open_rev)),
         ] {
             assert!(
-                matching_articles(&reports, prefix).is_empty(),
-                "{file} {label} emitted phantom article: {reports:?}"
+                articles_with_prefix(&reports, case.prefix).is_empty(),
+                "{} {label} emitted phantom article: {reports:?}",
+                case.file
             );
         }
         // `Reports::record_decision` keeps `went_back` intact for continued reports.
@@ -1453,16 +1478,21 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
                 .iter()
                 .flat_map(|r| &r.articles)
                 .any(|a| a.title == "Back to the action choice"),
-            "{file}: record_decision must preserve went_back"
+            "{}: record_decision must preserve went_back",
+            case.file
         );
         for (label, reports) in [
             ("record.all", by_record.all()),
             ("decision.all", by_decision.all()),
             ("session.all", session.reports()),
         ] {
-            let found = matching_articles(&reports, prefix);
-            assert_eq!(found.len(), 1, "{file} {label}: {found:?}");
-            assert_eq!(found[0].0, first_faction, "{file} {label}: {found:?}");
+            let found = articles_with_prefix(&reports, case.prefix);
+            assert_eq!(found.len(), 1, "{} {label}: {found:?}", case.file);
+            assert_eq!(
+                found[0].0, case.first_faction,
+                "{} {label}: {found:?}",
+                case.file
+            );
         }
 
         step(
@@ -1470,24 +1500,36 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
             &mut by_record,
             &mut by_decision,
             &mut played,
-            second_follow_up,
+            case.second_follow_up,
         );
         let reopened = Session::open(&path, None).unwrap();
-        assert_eq!(by_record.all(), session.reports(), "{file} final record");
+        assert_eq!(
+            by_record.all(),
+            session.reports(),
+            "{} final record",
+            case.file
+        );
         assert_eq!(
             by_decision.all(),
             session.reports(),
-            "{file} final decision"
+            "{} final decision",
+            case.file
         );
-        assert_eq!(reopened.reports(), session.reports(), "{file} reopened");
+        assert_eq!(
+            reopened.reports(),
+            session.reports(),
+            "{} reopened",
+            case.file
+        );
         let second_report = by_record
             .all()
             .into_iter()
-            .find(|r| r.faction == second_faction)
+            .find(|r| r.faction == case.second_faction)
             .expect("2nd Eligible report");
         assert!(
-            matching_articles(&[second_report], prefix).is_empty(),
-            "{file}: 2nd Eligible report must not include 1st Eligible's activity"
+            articles_with_prefix(&[second_report], case.prefix).is_empty(),
+            "{}: 2nd Eligible report must not include 1st Eligible's activity",
+            case.file
         );
         for report in &played.reports.all() {
             reader::check(&played, report).unwrap();
@@ -1500,50 +1542,44 @@ fn second_eligible_back_to_choice_never_repeats_first_eligible_infiltrate_or_sub
 /// `Reports::since` or `Reports::all`.
 #[test]
 fn cash_ask_steps_after_infiltrate_or_subvert_never_repeat_article() {
-    let mut subvert_start = Start::prepared(5);
-    let camaguey = subvert_start
-        .spaces
-        .iter_mut()
-        .find(|space| space.id == "camaguey-province")
-        .unwrap();
-    camaguey
-        .pieces
-        .iter_mut()
-        .find(|g| g.faction == Faction::Directorio && g.kind == Kind::Guerrilla)
-        .unwrap()
-        .count += 1;
-    camaguey.cash.push(CashHolder {
-        faction: Faction::Directorio,
-        kind: Kind::Guerrilla,
-        state: State::Underground,
-        cash: 1,
-    });
+    fn start_with_cash_guerrilla(space_id: &str, faction: Faction) -> Start {
+        let mut start = Start::prepared(5);
+        let space = start
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == space_id)
+            .unwrap();
+        space
+            .pieces
+            .iter_mut()
+            .find(|g| g.faction == faction && g.kind == Kind::Guerrilla)
+            .unwrap()
+            .count += 1;
+        space.cash.push(CashHolder {
+            faction,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        start
+    }
 
-    let mut infiltrate_start = Start::prepared(5);
+    struct CashAskCase<'a> {
+        file: &'a str,
+        start: Start,
+        actions: &'a [&'a str],
+        commit_action: &'a str,
+        prefix: &'a str,
+    }
+
+    let mut infiltrate_start = start_with_cash_guerrilla("oriente", Faction::M26);
     infiltrate_start.resources[Faction::M26.index()] = 2;
-    let oriente = infiltrate_start
-        .spaces
-        .iter_mut()
-        .find(|space| space.id == "oriente")
-        .unwrap();
-    oriente
-        .pieces
-        .iter_mut()
-        .find(|g| g.faction == Faction::M26 && g.kind == Kind::Guerrilla)
-        .unwrap()
-        .count += 1;
-    oriente.cash.push(CashHolder {
-        faction: Faction::M26,
-        kind: Kind::Guerrilla,
-        state: State::Underground,
-        cash: 1,
-    });
 
-    let cases: [(&str, Start, &[&str], &str, &str); 2] = [
-        (
-            "subvert-then-cash-ask.json",
-            subvert_start,
-            &[
+    let cases = [
+        CashAskCase {
+            file: "subvert-then-cash-ask.json",
+            start: start_with_cash_guerrilla("camaguey-province", Faction::Directorio),
+            actions: &[
                 "pass",
                 "directorio:rally",
                 "subvert",
@@ -1556,13 +1592,13 @@ fn cash_ask_steps_after_infiltrate_or_subvert_never_repeat_article() {
                 "paid-rally:exchange:commit",
                 "paid-rally:finish",
             ],
-            "subvert:camaguey-province",
-            "Subvert in ",
-        ),
-        (
-            "infiltrate-then-cash-ask.json",
-            infiltrate_start,
-            &[
+            commit_action: "subvert:camaguey-province",
+            prefix: "Subvert in ",
+        },
+        CashAskCase {
+            file: "infiltrate-then-cash-ask.json",
+            start: infiltrate_start,
+            actions: &[
                 "rally",
                 "infiltrate",
                 "infiltrate:santiago:remove",
@@ -1571,84 +1607,81 @@ fn cash_ask_steps_after_infiltrate_or_subvert_never_repeat_article() {
                 "paid-rally:exchange:commit",
                 "paid-rally:finish",
             ],
-            "infiltrate:santiago:remove",
-            "Infiltrate in ",
-        ),
+            commit_action: "infiltrate:santiago:remove",
+            prefix: "Infiltrate in ",
+        },
     ];
 
-    fn count_matching(reports: &[Report], prefix: &str) -> usize {
-        reports
-            .iter()
-            .flat_map(|report| &report.articles)
-            .filter(|article| article.title.starts_with(prefix))
-            .count()
-    }
-
-    for (file, start, actions, commit_action, prefix) in cases {
+    for case in cases {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(file);
-        let mut session = Session::create_from(&path, start).unwrap();
+        let path = dir.path().join(case.file);
+        let mut session = Session::create_from(&path, case.start).unwrap();
         let mut by_record = Reports::new(&session.observe());
         let mut by_decision = Reports::new(&session.observe());
         let mut commit_rev = None;
 
-        for action in actions {
+        for action in case.actions {
             act(&mut session, action);
             let seen = session.observe();
             by_record.record(&seen);
             by_decision.record_decision(&seen, action);
-            if *action == commit_action {
+            if *action == case.commit_action {
                 commit_rev = Some(seen.revision);
                 assert_eq!(
-                    count_matching(&by_record.since(seen.revision - 1), prefix),
+                    articles_with_prefix(&by_record.since(seen.revision - 1), case.prefix).len(),
                     1
                 );
                 assert_eq!(
-                    count_matching(&by_decision.since(seen.revision - 1), prefix),
+                    articles_with_prefix(&by_decision.since(seen.revision - 1), case.prefix).len(),
                     1
                 );
                 assert_eq!(
                     by_record.since(seen.revision - 1),
                     session.reports_since(seen.revision - 1),
-                    "{file} commit parity"
+                    "{} commit parity",
+                    case.file
                 );
             } else if let Some(committed) = commit_rev {
-                assert_eq!(
-                    count_matching(&by_record.since(committed), prefix),
-                    0,
-                    "{file} action {action} repeated in record.since({committed})"
+                assert!(
+                    articles_with_prefix(&by_record.since(committed), case.prefix).is_empty(),
+                    "{} action {action} repeated in record.since({committed})",
+                    case.file
                 );
-                assert_eq!(
-                    count_matching(&by_decision.since(committed), prefix),
-                    0,
-                    "{file} action {action} repeated in decision.since({committed})"
+                assert!(
+                    articles_with_prefix(&by_decision.since(committed), case.prefix).is_empty(),
+                    "{} action {action} repeated in decision.since({committed})",
+                    case.file
                 );
-                assert_eq!(
-                    count_matching(&session.reports_since(committed), prefix),
-                    0,
-                    "{file} action {action} repeated in session.reports_since({committed})"
+                assert!(
+                    articles_with_prefix(&session.reports_since(committed), case.prefix).is_empty(),
+                    "{} action {action} repeated in session.reports_since({committed})",
+                    case.file
                 );
-                assert_eq!(count_matching(&by_record.all(), prefix), 1);
-                assert_eq!(count_matching(&by_decision.all(), prefix), 1);
+                assert_eq!(articles_with_prefix(&by_record.all(), case.prefix).len(), 1);
+                assert_eq!(
+                    articles_with_prefix(&by_decision.all(), case.prefix).len(),
+                    1
+                );
             }
         }
 
         let committed = commit_rev.expect("route commits activity");
         let reopened = Session::open(&path, None).unwrap();
+        assert!(articles_with_prefix(&reopened.reports_since(committed), case.prefix).is_empty());
         assert_eq!(
-            count_matching(&reopened.reports_since(committed), prefix),
-            0
+            articles_with_prefix(&reopened.reports(), case.prefix).len(),
+            1
         );
-        assert_eq!(count_matching(&reopened.reports(), prefix), 1);
         assert_eq!(by_decision.all(), session.reports());
         assert_eq!(reopened.reports(), session.reports());
-        if actions.contains(&"withdraw-request") {
+        if case.actions.contains(&"withdraw-request") {
             assert!(
                 by_decision.all().iter().flat_map(|r| &r.articles).any(|a| a
                     .lines
                     .iter()
                     .any(|l| l == "Directorio withdraws 1 request.")),
-                "{file}: record_decision must preserve withdrawn_request"
+                "{}: record_decision must preserve withdrawn_request",
+                case.file
             );
         } else {
             assert_eq!(by_record.all(), session.reports());
