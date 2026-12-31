@@ -8,7 +8,6 @@ pub(super) const RESOLVE_PLAN: &str = "march:resolve-plan";
 /// The choice that removes a planned group: this, then its place in the plan.
 pub(crate) const UNDO_PREFIX: &str = "march:undo:";
 const RULE: &str = "R 3.3.2";
-const NO_MOVE_WITH_CASH: &str = "March has no move to accompany: each Guerrilla left holds Cash that no other piece there could take, and this build does not March with Cash yet.";
 const FACES: [State; 2] = [State::Underground, State::Active];
 
 // Neighbor pairs from the printed map. A City touches its own Province, and
@@ -47,6 +46,7 @@ enum MarchSelection {
         origin: String,
         destination: String,
         count: [u8; 2],
+        cash: [Vec<u8>; 2],
     },
 }
 
@@ -57,6 +57,15 @@ pub(crate) struct MovingGroup {
     pub(super) origin: String,
     pub(super) destination: String,
     pub(super) count: [u8; 2],
+    /// Cash held by each Cash-holding Guerrilla in this group, by face, sorted descending.
+    pub(super) cash: [Vec<u8>; 2],
+}
+
+impl MovingGroup {
+    /// Guerrillas of `face` in this group that hold no Cash.
+    fn bare(&self, face: usize) -> u8 {
+        self.count[face] - self.cash[face].len() as u8
+    }
 }
 
 /// One resolved origin/destination group, `moved` with the faces it arrived with. Its
@@ -126,12 +135,12 @@ impl March {
         }
     }
 
-    /// The groups planned and not moved yet, in the order planned: origin, destination, and how
-    /// many Guerrillas arrive Underground and Active (R 3.3.2).
+    /// The groups planned and not moved yet, in the order planned: origin, destination, how
+    /// many Guerrillas arrive Underground and Active, and the Cash carried by each face (R 3.3.2, 4.5.2).
     pub(crate) fn planned<'a>(
         &'a self,
         spaces: &'a [Space],
-    ) -> impl Iterator<Item = (&'a Space, &'a Space, [u8; 2])> {
+    ) -> impl Iterator<Item = (&'a Space, &'a Space, [u8; 2], [Vec<u8>; 2])> {
         let find = |id: &str| {
             let mut spaces = spaces.iter();
             let space = spaces.find(|space| space.id == id);
@@ -139,23 +148,25 @@ impl March {
         };
         self.groups.iter().map(move |group| {
             let destination = find(&group.destination);
-            let arrived = arrival(destination, group.count);
-            (find(&group.origin), destination, arrived)
+            let (arrived, arrived_cash) = arrival_with_cash(destination, group.count, &group.cash);
+            (find(&group.origin), destination, arrived, arrived_cash)
         })
     }
 
     /// Each planned group as an ON COMMIT item.
     pub(super) fn group_items(&self, spaces: &[Space]) -> Vec<ResultItem> {
         self.planned(spaces)
-            .map(|(origin, destination, arrived)| {
-                group_item(self.faction, origin, destination, arrived)
+            .map(|(origin, destination, arrived, arrived_cash)| {
+                group_item(self.faction, origin, destination, arrived, &arrived_cash)
             })
             .collect()
     }
 
     pub(crate) fn group_texts(&self, spaces: &[Space]) -> Vec<String> {
         self.planned(spaces)
-            .map(|(origin, destination, arrived)| route_text(origin, destination, arrived))
+            .map(|(origin, destination, arrived, arrived_cash)| {
+                route_text(origin, destination, arrived, &arrived_cash)
+            })
             .collect()
     }
 
@@ -191,6 +202,70 @@ impl March {
             .map(|group| group.remaining_at_destination[face])
             .sum();
         present - assigned - already_moved
+    }
+
+    /// Cash amounts of Cash-holding Guerrillas of `face` in `origin` not yet assigned to a
+    /// planned group, sorted descending.
+    fn unassigned_cash(&self, origin: &Space, face: usize) -> Vec<u8> {
+        let piece = (self.faction, Kind::Guerrilla, FACES[face]);
+        let mut holders = origin.holders_of(piece);
+        for group in self.groups.iter().filter(|group| group.origin == origin.id) {
+            for &amount in &group.cash[face] {
+                let pos = holders
+                    .iter()
+                    .position(|&held| held == amount)
+                    .expect("planned Cash holder is present");
+                holders.remove(pos);
+            }
+        }
+        holders.sort_unstable_by(|a, b| b.cmp(a));
+        holders
+    }
+
+    /// Guerrillas of `face` in `origin` holding no Cash and not yet assigned to a planned group.
+    fn unassigned_bare(&self, origin: &Space, face: usize) -> u8 {
+        let piece = (self.faction, Kind::Guerrilla, FACES[face]);
+        let assigned_bare: u8 = self
+            .groups
+            .iter()
+            .filter(|group| group.origin == origin.id)
+            .map(|group| group.bare(face))
+            .sum();
+        origin.free(piece) - assigned_bare
+    }
+
+    /// Note naming unassigned Cash holders in `origin`, or empty when none hold Cash.
+    fn origin_cash_note(&self, origin: &Space) -> String {
+        let mut parts = Vec::new();
+        for (face, label) in ["Underground", "Active"].into_iter().enumerate() {
+            let cash = self.unassigned_cash(origin, face);
+            if cash.is_empty() {
+                continue;
+            }
+            let held = if cash.len() > 1 && cash.iter().all(|&amount| amount == cash[0]) {
+                format!("{} Cash each", cash[0])
+            } else {
+                let each: Vec<String> = cash.iter().map(u8::to_string).collect();
+                format!("{} Cash", crate::game::said::and_list(&each))
+            };
+            parts.push(format!("{} {label} holding {held}", cash.len()));
+        }
+        if parts.is_empty() {
+            return String::new();
+        }
+        format!(
+            "Includes {} (Cash moves with its piece, R 4.5.2). ",
+            parts.join(" and ")
+        )
+    }
+
+    /// Drops uncommitted planned groups leaving `space` and cancels an open quantity selection
+    /// leaving `space`, preserving planned groups from other origins.
+    pub(super) fn clear_plan_in(&mut self, space: &str) {
+        self.groups.retain(|group| group.origin != space);
+        if matches!(&self.selection, MarchSelection::Quantity { origin, .. } if origin == space) {
+            self.selection = MarchSelection::Origin;
+        }
     }
 
     /// Removes `quantity` of `face` from already-moved Guerrillas in `space` first, so
@@ -288,30 +363,64 @@ impl March {
     }
 }
 
-/// A group of `count` that would go from `origin` to `destination`.
-fn group_text(origin: &Space, destination: &Space, count: [u8; 2]) -> String {
-    route_text(origin, destination, arrival(destination, count))
+/// A group of `count` carrying `cash` that would go from `origin` to `destination`.
+fn group_text(origin: &Space, destination: &Space, count: [u8; 2], cash: &[Vec<u8>; 2]) -> String {
+    let (arrived, arrived_cash) = arrival_with_cash(destination, count, cash);
+    route_text(origin, destination, arrived, &arrived_cash)
 }
 
-/// A group of `faction`'s that arrives as `arrived`, planned or moved, as a result item.
+/// A group of `faction`'s that arrives as `arrived` carrying `cash`, planned or moved,
+/// as a result item.
 pub(super) fn group_item(
     faction: Faction,
     origin: &Space,
     destination: &Space,
     arrived: [u8; 2],
+    cash: &[Vec<u8>; 2],
 ) -> ResultItem {
-    let guerrillas = Shown::guerrillas(faction, arrived);
-    ResultItem::new(route_text(origin, destination, arrived))
-        .drawn(PieceLine::new(&destination.name, guerrillas).from(&origin.name))
+    let u_cash: u8 = cash[0].iter().sum();
+    let a_cash: u8 = cash[1].iter().sum();
+    let [ug, ac] = Shown::guerrillas(faction, arrived);
+    let pieces = [ug, Shown::cash(u_cash), ac, Shown::cash(a_cash)];
+    ResultItem::new(route_text(origin, destination, arrived, cash))
+        .drawn(PieceLine::new(&destination.name, pieces).from(&origin.name))
 }
 
-fn route_text(origin: &Space, destination: &Space, arrived: [u8; 2]) -> String {
+fn route_text(
+    origin: &Space,
+    destination: &Space,
+    arrived: [u8; 2],
+    cash: &[Vec<u8>; 2],
+) -> String {
     format!(
         "{} → {} · {}",
         origin.name,
         destination.name,
-        faces(arrived)
+        faces_with_cash(arrived, cash)
     )
+}
+
+fn faces_with_cash(count: [u8; 2], cash: &[Vec<u8>; 2]) -> String {
+    let part = |n: u8, label: &str, held: &[u8]| -> Option<String> {
+        if n == 0 {
+            return None;
+        }
+        let sum: u8 = held.iter().sum();
+        Some(if sum == 0 {
+            format!("{n} {label}")
+        } else {
+            format!("{n} {label} + {sum} Cash")
+        })
+    };
+    match (
+        part(count[0], "Underground", &cash[0]),
+        part(count[1], "Active", &cash[1]),
+    ) {
+        (Some(u), Some(a)) => format!("{u}, {a}"),
+        (Some(u), None) => u,
+        (None, Some(a)) => a,
+        (None, None) => faces(count),
+    }
 }
 
 /// A group's Guerrillas by face, such as "2 Underground, 1 Active".
@@ -323,12 +432,56 @@ pub(super) fn faces(count: [u8; 2]) -> String {
     }
 }
 
-/// The faces with which a group of `count` enters `destination` (R 3.3.2).
-fn arrival(destination: &Space, count: [u8; 2]) -> [u8; 2] {
+/// The faces and carried Cash with which a group enters `destination` (R 3.3.2, 4.5.2).
+fn arrival_with_cash(
+    destination: &Space,
+    count: [u8; 2],
+    cash: &[Vec<u8>; 2],
+) -> ([u8; 2], [Vec<u8>; 2]) {
     if activates(destination, count) {
-        [0, count[0] + count[1]]
+        let mut combined = cash[0].clone();
+        combined.extend_from_slice(&cash[1]);
+        combined.sort_unstable_by(|a, b| b.cmp(a));
+        ([0, count[0] + count[1]], [Vec::new(), combined])
     } else {
-        count
+        (count, cash.clone())
+    }
+}
+
+fn cash_slug(cash: &[u8]) -> String {
+    if cash.is_empty() {
+        "0".into()
+    } else {
+        cash.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
+    }
+}
+
+fn parse_cash_slug(slug: &str) -> Result<Vec<u8>, &'static str> {
+    if slug == "0" {
+        return Ok(Vec::new());
+    }
+    let mut amounts = Vec::new();
+    for part in slug.split(',') {
+        let amount: u8 = part.parse().map_err(|_| "Invalid Cash amount.")?;
+        if amount == 0 || amount > CASH_MARKERS {
+            return Err("Invalid Cash amount.");
+        }
+        amounts.push(amount);
+    }
+    amounts.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(amounts)
+}
+
+fn group_action(count: [u8; 2], cash: &[Vec<u8>; 2]) -> String {
+    let base = format!("march:group:{}:{}", count[0], count[1]);
+    if cash[0].is_empty() && cash[1].is_empty() {
+        base
+    } else {
+        format!(
+            "{base}:cash:{}:{}",
+            cash_slug(&cash[0]),
+            cash_slug(&cash[1])
+        )
     }
 }
 
@@ -441,9 +594,7 @@ impl Game {
             .min()
     }
 
-    /// The cheapest move still available, ignoring any uncommitted plan. A Guerrilla whose
-    /// Cash no other Guerrilla or cube in its space could take has none, since March does not
-    /// carry Cash yet (#802).
+    /// The cheapest move still available, ignoring any uncommitted plan (R 3.3.2, 4.5.2).
     pub(super) fn march_minimum_cost(
         &self,
         faction: Faction,
@@ -452,21 +603,12 @@ impl Game {
         self.spaces
             .iter()
             .filter(|space| {
-                let removed = removed
+                let removed_count = removed
                     .filter(|(origin, group)| {
                         origin.id == space.id && group.kind == Kind::Guerrilla
                     })
-                    .map(|(_, group)| group);
-                let removed_count = removed.map_or(0, |group| group.count);
-                let could_hold = |group: &&Group| !matches!(group.kind, Kind::Base | Kind::Casino);
-                let holders = space.pieces.iter().filter(could_hold);
-                let left = holders.map(|group| group.count).sum::<u8>() - removed_count;
-                let cash_stays = left == 1
-                    && space
-                        .holders()
-                        .iter()
-                        .any(|(held, _)| removed.is_none_or(|group| group.piece() != held.piece()));
-                total(&space.pieces, faction, Kind::Guerrilla) > removed_count && !cash_stays
+                    .map_or(0, |(_, group)| group.count);
+                total(&space.pieces, faction, Kind::Guerrilla) > removed_count
             })
             .flat_map(|origin| {
                 self.spaces
@@ -475,17 +617,6 @@ impl Game {
             })
             .map(|destination| u8::from(destination.terrain != Terrain::EconomicCenter))
             .min()
-    }
-
-    /// Whether March has committed to a move and no Guerrilla can make one.
-    pub(super) fn march_stranded(&self) -> bool {
-        self.operations.march().is_some_and(|march| {
-            self.operations.committed()
-                && !march.has_moved()
-                && self
-                    .march_minimum_cost(march.faction, None)
-                    .is_none_or(|cost| cost > self.resources[march.faction.index()])
-        })
     }
 
     pub(super) fn clear_march_plan_after_removal(&mut self, selection: &str) {
@@ -508,18 +639,31 @@ impl Game {
         }
     }
 
-    /// Clears uncommitted March plans when Profit places Cash under a Syndicate Guerrilla in a
-    /// planned origin (March does not carry Cash yet, #802).
-    pub(super) fn clear_march_plan_on_cash(&mut self, placements: &[CashPlacement]) {
+    /// Drops uncommitted March plans from spaces where Profit added or removed Cash on a
+    /// Syndicate Guerrilla so Syndicate re-plans with the new Cash holders.
+    pub(super) fn clear_march_plan_on_profit(&mut self, spaces: &[String]) {
         if let Some(march) = self.operations.march_mut() {
-            let affects_planned = placements.iter().any(|p| {
-                p.faction == march.faction
-                    && p.kind == Kind::Guerrilla
-                    && march.groups.iter().any(|g| g.origin == p.space)
-            });
-            if affects_planned {
-                march.clear_plan();
+            for space in spaces {
+                march.clear_plan_in(space);
             }
+        }
+    }
+
+    /// Keeps an open March consistent when Cash moves onto or off one of the marching
+    /// faction's Guerrillas: drops uncommitted planned groups or a quantity selection leaving
+    /// that space so the player re-plans with the new Cash holders.
+    pub(in crate::game) fn march_follows(&mut self, moved: &cash::CashMoved) {
+        let Some(march) = self.operations.march_mut() else {
+            return;
+        };
+        let faction = march.faction;
+        let touches_from = moved.from.faction == faction && moved.from.kind == Kind::Guerrilla;
+        let touches_to = matches!(
+            &moved.to,
+            CashDestination::Holder(to) if to.faction == faction && to.kind == Kind::Guerrilla
+        );
+        if touches_from || touches_to {
+            march.clear_plan_in(&moved.from.space);
         }
     }
 
@@ -557,13 +701,16 @@ impl Game {
                             march.destination_allowed(origin, destination, limited)
                         })
                     {
+                        let cash_note = march.origin_cash_note(origin);
                         choices.push(
                             self.offer(
                                 &format!("march:origin:{}", origin.id),
                                 format!("March from {}", origin.name),
                                 true,
                                 RULE,
-                                "Choose an adjacent destination after selecting this origin.",
+                                format!(
+                                    "{cash_note}Choose an adjacent destination after selecting this origin."
+                                ),
                             )
                             .at(&origin.id, true),
                         );
@@ -614,22 +761,7 @@ impl Game {
                         (!limited && self.may_use_infiltrate()).then_some("Infiltrate")
                     }
                     Faction::Directorio => {
-                        let mut subvert = self.subvert_offer(limited, can_move);
-                        // Only a Guerrilla held back by its Cash stands on the map without a
-                        // move, and no Resources give it one (#802). 26July's Infiltrate can
-                        // place a Guerrilla that March may move.
-                        if minimum.is_none()
-                            && !march.has_moved()
-                            && let Some(offer) = &mut subvert
-                        {
-                            offer.explain(
-                                "R 3.3.2, 4.5.2",
-                                Said::words(NO_MOVE_WITH_CASH).gist(Gist::CashBlocks),
-                            );
-                            offer.remedies.clear();
-                            offer.refusal = Some(Refusal::CashBlocked);
-                        }
-                        choices.extend(subvert);
+                        choices.extend(self.subvert_offer(limited, can_move));
                         (!limited && self.may_use_subvert()).then_some("Subvert")
                     }
                     Faction::Syndicate => {
@@ -676,7 +808,8 @@ impl Game {
                             group_text(
                                 self.march_space(&group.origin),
                                 self.march_space(&group.destination),
-                                group.count
+                                group.count,
+                                &group.cash,
                             )
                         ),
                         true,
@@ -713,41 +846,166 @@ impl Game {
                 origin,
                 destination,
                 count,
+                cash,
             } => {
                 let origin_space = self.march_space(origin);
+                let dest_space = self.march_space(destination);
                 for (face, label) in ["Underground", "Active"].into_iter().enumerate() {
-                    for (amount, verb) in [
-                        (count[face].checked_sub(1), "Select one fewer"),
-                        (
-                            (count[face] < march.remaining(origin_space, face))
-                                .then_some(count[face] + 1),
-                            "Select one more",
-                        ),
-                    ] {
-                        if let Some(amount) = amount {
+                    let remaining = march.remaining(origin_space, face);
+                    let bare = march.unassigned_bare(origin_space, face);
+                    let holders = march.unassigned_cash(origin_space, face);
+                    let has_holders = !holders.is_empty();
+                    let selected_bare = count[face] - cash[face].len() as u8;
+                    if bare > 0 {
+                        if let Some(amount) = selected_bare.checked_sub(1) {
+                            let words = if has_holders {
+                                format!("{label} Guerrillas holding no Cash selected: {amount}.")
+                            } else {
+                                format!("{label} Guerrillas selected: {amount}.")
+                            };
                             choices.push(
                                 self.offer(
                                     &format!("march:quantity:{face}:{amount}"),
-                                    format!("{verb} {label} · {amount} selected"),
+                                    format!("Select one fewer {label} · {amount} selected"),
                                     true,
                                     RULE,
-                                    format!("{label} Guerrillas selected: {amount}."),
+                                    words,
                                 )
+                                .picking(has_holders.then_some("no Cash"))
                                 .at(destination, true),
                             );
                         }
+                        if selected_bare < bare {
+                            let amount = selected_bare + 1;
+                            let can_add = count[face] < remaining;
+                            let words = if !can_add {
+                                format!(
+                                    "Cannot add an {label} Guerrilla holding no Cash: at most {remaining} {label} {} can still move from {} (others already moved; R 3.3.2). Deselect another {label} Guerrilla first.",
+                                    if remaining == 1 {
+                                        "Guerrilla"
+                                    } else {
+                                        "Guerrillas"
+                                    },
+                                    origin_space.name
+                                )
+                            } else if has_holders {
+                                format!("{label} Guerrillas holding no Cash selected: {amount}.")
+                            } else {
+                                format!("{label} Guerrillas selected: {amount}.")
+                            };
+                            let mut choice = self
+                                .offer(
+                                    &format!("march:quantity:{face}:{amount}"),
+                                    format!("Select one more {label} · {amount} selected"),
+                                    can_add,
+                                    RULE,
+                                    words,
+                                )
+                                .picking(has_holders.then_some("no Cash"))
+                                .at(destination, true);
+                            if !can_add {
+                                choice = choice
+                                    .after_step(format!("Select one fewer {label} Guerrilla"));
+                            }
+                            choices.push(choice);
+                        }
+                    }
+                    let mut distinct = holders.clone();
+                    distinct.dedup();
+                    for held_cash in distinct {
+                        let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
+                        let selected_c =
+                            cash[face].iter().filter(|&&h| h == held_cash).count() as u8;
+                        let pick = format!("holding {held_cash} Cash");
+                        if let Some(amount) = selected_c.checked_sub(1) {
+                            choices.push(
+                                self.offer(
+                                    &format!("march:quantity:{face}:cash:{held_cash}:{amount}"),
+                                    format!("Select one fewer {label} · {amount} selected"),
+                                    true,
+                                    "R 3.3.2, 4.5.2",
+                                    format!(
+                                        "{label} Guerrillas holding {held_cash} Cash selected: {amount}. Their Cash moves with them (R 4.5.2)."
+                                    ),
+                                )
+                                .picking(Some(&pick))
+                                .at(destination, true),
+                            );
+                        }
+                        if selected_c < available_c {
+                            let amount = selected_c + 1;
+                            let can_add = count[face] < remaining;
+                            let words = if can_add {
+                                format!(
+                                    "{label} Guerrillas holding {held_cash} Cash selected: {amount}. Their Cash moves with them (R 4.5.2)."
+                                )
+                            } else {
+                                format!(
+                                    "Cannot add an {label} Guerrilla holding {held_cash} Cash: at most {remaining} {label} {} can still move from {} (others already moved; R 3.3.2). Deselect another {label} Guerrilla first.",
+                                    if remaining == 1 {
+                                        "Guerrilla"
+                                    } else {
+                                        "Guerrillas"
+                                    },
+                                    origin_space.name
+                                )
+                            };
+                            let mut choice = self
+                                .offer(
+                                    &format!("march:quantity:{face}:cash:{held_cash}:{amount}"),
+                                    format!("Select one more {label} · {amount} selected"),
+                                    can_add,
+                                    "R 3.3.2, 4.5.2",
+                                    words,
+                                )
+                                .picking(Some(&pick))
+                                .at(destination, true);
+                            if !can_add {
+                                choice = choice
+                                    .after_step(format!("Select one fewer {label} Guerrilla"));
+                            }
+                            choices.push(choice);
+                        }
                     }
                 }
+                let total_cash: u8 = cash[0].iter().sum::<u8>() + cash[1].iter().sum::<u8>();
+                let explanation = if total_cash == 0 {
+                    "Set this group's move. It goes to its destination when March finishes."
+                        .to_owned()
+                } else {
+                    let mut all_holders = cash[0].clone();
+                    all_holders.extend_from_slice(&cash[1]);
+                    let detail = if all_holders.len() == 1 {
+                        format!(
+                            "Its {} moves with it (R 4.5.2).",
+                            cash::cash_words(total_cash)
+                        )
+                    } else {
+                        let each: Vec<String> = all_holders.iter().map(u8::to_string).collect();
+                        format!(
+                            "Carried Cash: {} ({} Cash total, stays with its Guerrillas, R 4.5.2).",
+                            crate::game::said::and_list(&each),
+                            total_cash
+                        )
+                    };
+                    format!(
+                        "Set this group's move. It goes to its destination when March finishes. {detail}"
+                    )
+                };
                 choices.push(
                     self.offer(
-                        &format!("march:group:{}:{}", count[0], count[1]),
+                        &group_action(*count, cash),
                         format!(
                             "Plan · {}",
-                            group_text(origin_space, self.march_space(destination), *count)
+                            group_text(origin_space, dest_space, *count, cash)
                         ),
                         count[0] + count[1] > 0,
-                        RULE,
-                        "Set this group's move. It goes to its destination when March finishes.",
+                        if total_cash > 0 {
+                            "R 3.3.2, 4.5.2"
+                        } else {
+                            RULE
+                        },
+                        explanation,
                     )
                     .at(destination, true),
                 );
@@ -793,11 +1051,24 @@ impl Game {
             },
             (MarchSelection::Destination { origin }, ["march", "destination", destination]) => {
                 let space = self.march_space(origin);
-                // Start with the Guerrillas that have yet to be assigned from this origin.
+                // Start with every unassigned Guerrilla from this origin up to its remaining
+                // movable limit (when none already moved here, all bare and all Cash holders fit).
+                let mut count = [0u8; 2];
+                let mut cash = [Vec::new(), Vec::new()];
+                for face in 0..2 {
+                    let rem = march.remaining(space, face);
+                    let bare = march.unassigned_bare(space, face);
+                    let holders = march.unassigned_cash(space, face);
+                    let take_bare = bare.min(rem);
+                    let take_holders = usize::from(rem - take_bare).min(holders.len());
+                    count[face] = take_bare + take_holders as u8;
+                    cash[face] = holders[..take_holders].to_vec();
+                }
                 MarchSelection::Quantity {
                     origin: origin.clone(),
                     destination: (*destination).to_owned(),
-                    count: [march.remaining(space, 0), march.remaining(space, 1)],
+                    count,
+                    cash,
                 }
             }
             (
@@ -805,18 +1076,29 @@ impl Game {
                     origin,
                     destination,
                     count,
+                    cash,
                 },
                 ["march", "quantity", face, amount],
             ) => {
+                let face: usize = face.parse().map_err(|_| "Invalid Guerrilla face.")?;
+                if face > 1 {
+                    return Err("Invalid Guerrilla face.".into());
+                }
+                let amount: u8 = amount.parse().map_err(|_| "Invalid Guerrilla quantity.")?;
+                let space = self.march_space(origin);
+                let bare = march.unassigned_bare(space, face);
+                let remaining = march.remaining(space, face);
+                let holders_selected = cash[face].len() as u8;
+                if amount > bare || amount + holders_selected > remaining {
+                    return Err("Invalid Guerrilla quantity.".into());
+                }
                 let mut count = *count;
-                count[face
-                    .parse::<usize>()
-                    .map_err(|_| "Invalid Guerrilla face.")?] =
-                    amount.parse().map_err(|_| "Invalid Guerrilla quantity.")?;
+                count[face] = amount + holders_selected;
                 MarchSelection::Quantity {
                     origin: origin.clone(),
                     destination: destination.clone(),
                     count,
+                    cash: cash.clone(),
                 }
             }
             (
@@ -824,13 +1106,92 @@ impl Game {
                     origin,
                     destination,
                     count,
+                    cash,
                 },
-                ["march", "group", _, _],
+                ["march", "quantity", face, "cash", held_cash, amount],
             ) => {
+                let face: usize = face.parse().map_err(|_| "Invalid Guerrilla face.")?;
+                if face > 1 {
+                    return Err("Invalid Guerrilla face.".into());
+                }
+                let held_cash: u8 = held_cash.parse().map_err(|_| "Invalid Cash amount.")?;
+                let amount: u8 = amount.parse().map_err(|_| "Invalid Guerrilla quantity.")?;
+                let space = self.march_space(origin);
+                let holders = march.unassigned_cash(space, face);
+                let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
+                let remaining = march.remaining(space, face);
+                let current_c = cash[face].iter().filter(|&&h| h == held_cash).count() as u8;
+                let other_count = count[face] - current_c;
+                if amount > available_c || other_count + amount > remaining {
+                    return Err("Invalid Guerrilla quantity.".into());
+                }
+                let mut count = *count;
+                let mut cash = cash.clone();
+                cash[face].retain(|&h| h != held_cash);
+                cash[face].extend(std::iter::repeat_n(held_cash, usize::from(amount)));
+                cash[face].sort_unstable_by(|a, b| b.cmp(a));
+                count[face] = other_count + amount;
+                MarchSelection::Quantity {
+                    origin: origin.clone(),
+                    destination: destination.clone(),
+                    count,
+                    cash,
+                }
+            }
+            (
+                MarchSelection::Quantity {
+                    origin,
+                    destination,
+                    count,
+                    cash,
+                },
+                ["march", "group", u, a],
+            ) => {
+                let parsed = [
+                    u.parse::<u8>().map_err(|_| "Invalid March group.")?,
+                    a.parse::<u8>().map_err(|_| "Invalid March group.")?,
+                ];
+                if parsed != *count
+                    || !cash[0].is_empty()
+                    || !cash[1].is_empty()
+                    || count[0] + count[1] == 0
+                {
+                    return Err("Invalid March group.".into());
+                }
                 march.groups.push(MovingGroup {
                     origin: origin.clone(),
                     destination: destination.clone(),
                     count: *count,
+                    cash: cash.clone(),
+                });
+                MarchSelection::Origin
+            }
+            (
+                MarchSelection::Quantity {
+                    origin,
+                    destination,
+                    count,
+                    cash,
+                },
+                ["march", "group", u, a, "cash", u_cash, a_cash],
+            ) => {
+                let parsed_count = [
+                    u.parse::<u8>().map_err(|_| "Invalid March group.")?,
+                    a.parse::<u8>().map_err(|_| "Invalid March group.")?,
+                ];
+                let parsed_cash = [parse_cash_slug(u_cash)?, parse_cash_slug(a_cash)?];
+                if parsed_count != *count
+                    || parsed_cash != *cash
+                    || (cash[0].is_empty() && cash[1].is_empty())
+                    || count[0] + count[1] == 0
+                {
+                    return Err("Invalid March group.".into());
+                }
+                march.groups.push(MovingGroup {
+                    origin: origin.clone(),
+                    destination: destination.clone(),
+                    count: *count,
+                    cash: cash.clone(),
                 });
                 MarchSelection::Origin
             }
@@ -855,40 +1216,68 @@ impl Game {
     fn resolve_march_plan(&mut self, march: &mut March) -> Result<(), String> {
         let cost = self.march_cost(march);
         self.operations.pay(cost, &mut self.resources);
-        // Take all groups from their origins before adding any arrivals. This
-        // keeps the plan independent of the order the player selected the groups.
-        for group in &march.groups {
+        // Take all groups (and their Cash holders) from their origins before adding any
+        // arrivals. This keeps the plan independent of the order the player selected the groups.
+        let mut taken: Vec<(MovingGroup, [Vec<u8>; 2])> = Vec::with_capacity(march.groups.len());
+        for group in std::mem::take(&mut march.groups) {
             let origin = self
                 .spaces
                 .iter_mut()
                 .find(|space| space.id == group.origin)
                 .unwrap();
-            for (face, amount) in FACES.into_iter().zip(group.count) {
-                // That a holder may go, with its Cash, is #802's.
-                let moving = Pick::free((march.faction, Kind::Guerrilla, face), amount);
-                origin.take(&moving).ok_or(cash::LEFT_BEHIND)?;
+            let mut carried = [Vec::new(), Vec::new()];
+            for (face_idx, face) in FACES.into_iter().enumerate() {
+                let amount = group.count[face_idx];
+                if amount == 0 {
+                    continue;
+                }
+                let piece = (march.faction, Kind::Guerrilla, face);
+                let held = origin.holders_of(piece);
+                let mut used = vec![false; held.len()];
+                let mut holders = Vec::with_capacity(group.cash[face_idx].len());
+                for &wanted in &group.cash[face_idx] {
+                    let at = held
+                        .iter()
+                        .enumerate()
+                        .find(|&(i, &c)| !used[i] && c == wanted)
+                        .map(|(i, _)| i)
+                        .ok_or("A planned Cash holder is no longer there (R 4.5.2).")?;
+                    used[at] = true;
+                    holders.push(at as u8 + 1);
+                }
+                let moving = Pick {
+                    piece,
+                    count: amount,
+                    holders,
+                };
+                carried[face_idx] = origin
+                    .take(&moving)
+                    .ok_or("Planned March Guerrillas are no longer there (R 3.3.2, 4.5.2).")?;
             }
+            taken.push((group, carried));
         }
-        for group in std::mem::take(&mut march.groups) {
+        for (group, carried) in taken {
             let destination = self
                 .spaces
                 .iter_mut()
                 .find(|space| space.id == group.destination)
                 .unwrap();
-            let arrived = arrival(destination, group.count);
-            for (face, amount) in FACES.into_iter().zip(arrived).filter(|(_, n)| *n > 0) {
-                rally::adjust(
-                    &mut destination.pieces,
-                    march.faction,
-                    Kind::Guerrilla,
-                    face,
-                    i16::from(amount),
-                )?;
+            let (arrived, arrived_cash) = arrival_with_cash(destination, group.count, &carried);
+            for (face_idx, face) in FACES.into_iter().enumerate() {
+                if arrived[face_idx] > 0 {
+                    destination.put(
+                        (march.faction, Kind::Guerrilla, face),
+                        arrived[face_idx],
+                        &arrived_cash[face_idx],
+                    );
+                }
             }
             march.resolved.push(ResolvedGroup {
                 moved: MovingGroup {
+                    origin: group.origin,
+                    destination: group.destination,
                     count: arrived,
-                    ..group
+                    cash: arrived_cash,
                 },
                 remaining_at_destination: arrived,
             });

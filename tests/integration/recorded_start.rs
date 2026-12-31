@@ -734,16 +734,19 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         "march",
         "march:origin:santiago",
         "march:destination:sierra-maestra",
-        "march:group:1:0",
+        "march:group:1:0:cash:1:0",
     ];
     let mut march = played(&start, &to_the_sierra);
-    refused(&march, "march:resolve-plan");
-    // Its only Guerrilla there marches, so the Cash can stay with the Police cube.
-    assert_eq!(
-        remedies(&march, "march:resolve-plan"),
-        ["26July transfers its Cash there"]
-    );
-    march.play(&["back-to-choice", "pass"]);
+    assert!(offered(&march, "march:finish").supported);
+    march.play(&["march:finish"]);
+    let sierra = march
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap();
+    assert_eq!(sierra.cash.len(), 1);
+    assert_eq!(sierra.cash[0].cash, 1);
 
     let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
     start.spaces[SANTIAGO].cash.push(CashHolder {
@@ -842,19 +845,35 @@ fn an_attack_finishes_where_only_a_cash_holder_is_left() {
     assert_eq!(attack.now().owner, Faction::Directorio);
 }
 
-/// A removal commits March, which then has to move a Guerrilla (local policy). One is refused
-/// where it would leave only a Guerrilla whose Cash nobody else there could take, since this
-/// build does not March with Cash yet.
+/// A removal commits March, which then has to move a Guerrilla (local policy). Because a
+/// Cash-holding Guerrilla can March with its Cash (#802), removing Oriente's Guerrilla is
+/// allowed while Santiago's Cash holder remains, and removing that last holder is refused.
 #[test]
 fn a_removal_never_leaves_march_without_a_move() {
     let mut start = santiago_holding(&[(State::Underground, 1, 1)]);
     start.spaces[SANTIAGO].pieces.remove(0);
     let mut march = played(&start, &["march", "remove"]);
-    // Oriente holds 26July's only other Guerrilla.
-    let last = offered(&march, "remove:oriente:underground:1");
+    // Removing Oriente's Guerrilla still leaves Santiago's Cash-holding Guerrilla to March.
+    march.play(&["remove:oriente:underground:1"]);
+    let last = offered(
+        &march,
+        "remove:santiago:underground:1:holder:1:cash:available",
+    );
     assert!(!last.supported);
-    march.play(&["remove:santiago:underground:1:holder:1:cash:available"]);
-    march.play(&["done-removal", "march:origin:oriente"]);
+    march.play(&[
+        "done-removal",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0:cash:1:0",
+        "march:finish",
+    ]);
+    let sierra = march
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap();
+    assert_eq!(sierra.cash.len(), 1);
 }
 
 /// Terror needs an Underground Guerrilla (R 3.3.4), so without one 26July is refused it at the
@@ -953,11 +972,11 @@ fn infiltrate_says_when_cash_is_what_blocks_it() {
     );
 }
 
-/// A March into an economic center costs nothing (R 3.3.2). Without Resources, 26July could go
-/// there from La Habana after Infiltrate has removed Matanzas's Troop, but its one Guerrilla holds
-/// Cash. The row says so, beside the Resource transfer that would pay for another March.
+/// A March into an economic center costs nothing (R 3.3.2), even when the Guerrilla carries
+/// Cash (#802). Without Resources, 26July can still Infiltrate in Matanzas and then March its
+/// Cash-holding Guerrilla from La Habana into the adjacent economic center for 0.
 #[test]
-fn infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
+fn infiltrate_is_supported_when_the_free_march_carries_cash() {
     let mut start = Start::prepared(5);
     start.resources = [0, 0, 5, 10];
     for space in &mut start.spaces {
@@ -967,8 +986,6 @@ fn infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
             _ => vec![],
         };
     }
-    assert!(offered(&played(&start, &["march"]), "infiltrate").supported);
-
     let habana = start.spaces.iter_mut().find(|s| s.id == "la-habana");
     habana.unwrap().cash.push(CashHolder {
         faction: Faction::M26,
@@ -976,10 +993,23 @@ fn infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
         state: State::Underground,
         cash: 1,
     });
-    let held = played(&start, &["march"]);
-    let infiltrate = offered(&held, "infiltrate");
-    assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
-    assert_eq!(infiltrate.refusal, Some(Refusal::NeedsTransfer));
+    let mut held = played(&start, &["march"]);
+    assert!(offered(&held, "infiltrate").supported);
+    held.play(&[
+        "infiltrate",
+        "infiltrate:matanzas:remove",
+        "march:origin:la-habana",
+        "march:destination:ec-pinar-la-habana",
+        "march:group:1:0:cash:1:0",
+        "march:finish",
+    ]);
+    let ec = held
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "ec-pinar-la-habana")
+        .unwrap();
+    assert_eq!(ec.cash.len(), 1);
 }
 
 /// The same where the cube holds the Cash. 26July's one Guerrilla is in Santiago, from where a
@@ -1031,11 +1061,11 @@ fn infiltrate_says_when_the_free_march_needs_a_troop_that_holds_cash() {
     assert!(resources.contains("transfer") && cash == "Government transfers its Cash there");
 }
 
-/// The same for one space of the open Infiltrate. 26July has nothing, and only a March into an
-/// economic center is free. Matanzas has none beside it, and neither has Santiago's Guerrilla. La
-/// Habana's could go into the one that it shares with Pinar del Río, but for its Cash.
+/// The same for one space of the open Infiltrate: La Habana's Cash-holding Guerrilla can
+/// March into the economic center it shares with Pinar del Río for 0 (#802), so Matanzas's
+/// Infiltrate remove is supported even at 0 Resources.
 #[test]
-fn a_space_of_infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_cash() {
+fn a_space_of_infiltrate_is_supported_when_the_free_march_carries_cash() {
     let mut start = Start::prepared(5);
     start.resources = [0; 4];
     let guerrilla = CashHolder {
@@ -1056,16 +1086,11 @@ fn a_space_of_infiltrate_says_when_the_free_march_needs_a_guerrilla_that_holds_c
             _ => vec![],
         };
     }
-    let opened = ["march", "infiltrate"];
-    assert!(offered(&played(&start, &opened), "infiltrate:matanzas:remove").supported);
-
     let habana = start.spaces.iter_mut().find(|s| s.id == "la-habana");
     habana.unwrap().cash.push(guerrilla);
-    let held = played(&start, &opened);
+    let held = played(&start, &["march", "infiltrate"]);
     assert!(offered(&held, "infiltrate:pinar-del-rio:replace").supported);
-    let matanzas = offered(&held, "infiltrate:matanzas:remove");
-    assert!(!matanzas.supported && matanzas.explanation.contains("holds Cash"));
-    assert_eq!(matanzas.refusal, Some(Refusal::CashBlocked));
+    assert!(offered(&held, "infiltrate:matanzas:remove").supported);
 }
 
 /// Where Cash alone keeps Government's Troops from Transport (R 4.2.1), or an Active Guerrilla from
@@ -1118,11 +1143,10 @@ fn transport_and_air_strike_say_when_cash_is_what_blocks_them() {
     }
 }
 
-/// Where every Guerrilla left holds Cash that nobody beside it could take, no March can go with
-/// an Infiltrate that removes a cube, and this build says that Cash is why. One that replaces
-/// the cube places a Guerrilla that can March (R 4.1, 4.3.1).
+/// Where 26July's only Guerrilla holds Cash, Infiltrate remove is still supported because
+/// that Cash-holding Guerrilla can March with its Cash (#802).
 #[test]
-fn an_infiltrate_places_the_guerrilla_that_marches_where_cash_holds_the_others_back() {
+fn infiltrate_remove_is_supported_when_the_only_guerrilla_holds_cash() {
     let mut start = santiago_holding(&[(State::Underground, 1, 1)]);
     start.spaces[SANTIAGO].pieces.remove(0);
     for space in &mut start.spaces {
@@ -1134,25 +1158,27 @@ fn an_infiltrate_places_the_guerrilla_that_marches_where_cash_holds_the_others_b
     let police = group(Faction::Government, Kind::Police, State::Ordinary, 1);
     start.spaces[sierra.unwrap()].pieces.push(police);
     let mut march = played(&start, &["march", "infiltrate"]);
-    let remove = offered(&march, "infiltrate:sierra-maestra:remove");
-    assert!(!remove.supported && remove.explanation.contains("Cash"));
-    assert_eq!(remove.refusal, Some(Refusal::CashBlocked));
-    assert!(remove.remedies.is_empty());
+    assert!(offered(&march, "infiltrate:sierra-maestra:remove").supported);
     march.play(&[
-        "infiltrate:sierra-maestra:replace",
-        "march:origin:sierra-maestra",
-        "march:destination:oriente",
-        "march:group:1:0",
+        "infiltrate:sierra-maestra:remove",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0:cash:1:0",
         "march:finish",
     ]);
-    assert_eq!(march.now().spaces[SANTIAGO].cash.len(), 1);
+    let sierra = march
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap();
+    assert_eq!(sierra.cash.len(), 1);
 }
 
-/// Directorio's Subvert places nothing, so where its one Guerrilla holds Cash that nobody beside
-/// it could take, the March it would go with has no move at any price. Subvert says so, and
-/// suggests no Resource transfer.
+/// Directorio's Subvert is supported when its only Guerrilla holds Cash because that Guerrilla
+/// can March with its Cash (#802).
 #[test]
-fn subvert_asks_for_no_resources_where_cash_holds_march_back() {
+fn subvert_is_supported_when_directorio_s_only_guerrilla_holds_cash() {
     let mut start = Start::prepared(5);
     for space in &mut start.spaces {
         space.pieces.retain(|p| p.faction != Faction::Directorio);
@@ -1167,12 +1193,23 @@ fn subvert_asks_for_no_resources_where_cash_holds_march_back() {
         state: State::Underground,
         cash: 1,
     }];
-    let march = played(&start, &["pass", "directorio:march"]);
-    let subvert = offered(&march, "subvert");
-    assert!(!subvert.supported);
-    assert_eq!(subvert.refusal, Some(Refusal::CashBlocked));
-    assert!(subvert.explanation.contains("holds Cash"));
-    assert!(subvert.remedies.is_empty());
+    let mut march = played(&start, &["pass", "directorio:march"]);
+    assert!(offered(&march, "subvert").supported);
+    march.play(&[
+        "subvert",
+        "subvert:camaguey-province",
+        "march:origin:camaguey-province",
+        "march:destination:ec-las-villas-camaguey",
+        "march:group:1:0:cash:1:0",
+        "march:finish",
+    ]);
+    let ec = march
+        .now()
+        .spaces
+        .iter()
+        .find(|s| s.id == "ec-las-villas-camaguey")
+        .unwrap();
+    assert_eq!(ec.cash.len(), 1);
 }
 
 /// Muscle takes Troops from another space to an economic center (R 4.5.3). Where each space that

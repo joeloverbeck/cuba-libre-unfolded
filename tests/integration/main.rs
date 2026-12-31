@@ -106,6 +106,7 @@ mod m26_march;
 mod main_view;
 mod manifesto;
 mod map_targets;
+mod march_cash;
 mod marker_supply;
 mod moved_pieces;
 mod open_operation;

@@ -177,19 +177,8 @@ impl Game {
         after: &Game,
         activity: SpecialActivity,
     ) -> Option<Said> {
-        (self.activity_before_payment() && !after.activity_space_payable()).then(|| {
-            let cash_blocks = self.activity_operation() == Operation::March
-                && after
-                    .without_cash(|_| true)
-                    .is_some_and(|game| game.activity_space_payable());
-            Said::words(self.early_activity_policy(activity)).then_any(
-                Gist::CashBlocks,
-                cash_blocks.then(|| {
-                    "A Guerrilla that could March holds Cash, and this build does not March with Cash yet."
-                        .to_owned()
-                }),
-            )
-        })
+        (self.activity_before_payment() && !after.activity_space_payable())
+            .then(|| Said::words(self.early_activity_policy(activity)))
     }
 
     /// The local policy that refuses `activity` before its Operation can execute a space or move.

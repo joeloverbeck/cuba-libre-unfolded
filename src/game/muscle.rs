@@ -346,32 +346,18 @@ impl Game {
         let early = self.activity_before_payment();
         let balance = self.resources[Faction::Syndicate.index()];
         let max_balance = self.balance_after_transfers(Faction::Syndicate);
-        // Muscle neither pays nor gains, so without an Operation's cost no relocation helps —
-        // except during March when only a Cash-held Guerrilla stands alone and moving a cube
-        // into its Province lets Cash transfer so that Guerrilla can March to an EC for 0.
-        if early
-            && (self.activity_operation() != Operation::March
-                || self.march_minimum_cost(Faction::Syndicate, None).is_some())
-        {
+        // Muscle neither pays nor gains, so without an Operation's cost no relocation helps.
+        if early {
             let cost = self.activity_cost();
             if balance < cost {
                 let funded = self.syndicate_funded();
                 let helps = max_balance >= cost && funded.muscle_refusal().is_none();
-                let cash_note = (self.activity_operation() == Operation::March
-                    && self
-                        .without_cash(|_| true)
-                        .is_some_and(|game| game.muscle_refusal().is_none()))
-                .then(|| {
-                    "A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
-                        .to_owned()
-                });
                 let reason = Said::words(format!(
                     "Syndicate has {} and needs {} for {} first.",
                     resources(balance),
                     resources(cost),
                     self.activity_operation().name(),
                 ))
-                .then_any(Gist::CashBlocks, cash_note)
                 .then(self.early_activity_policy(SpecialActivity::Muscle));
                 return Some((reason, helps));
             }

@@ -844,7 +844,20 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if free_rally.is_some() {
             head_and_pick(choice, "Free Rally")
         } else if view.march.is_some() {
-            (choice.label.clone(), "March".into())
+            let (head, kind) = head_and_pick(choice, "March");
+            let head = if choice.action().starts_with("march:quantity:") {
+                let compact = |prefix: &str, delta: &str| {
+                    let rest = head.strip_prefix(prefix)?;
+                    let (face, tail) = rest.split_once(" · ")?;
+                    Some(format!("{face} {delta} · {tail}"))
+                };
+                compact("Select one fewer ", "−1")
+                    .or_else(|| compact("Select one more ", "+1"))
+                    .unwrap_or(head)
+            } else {
+                head
+            };
+            (head, kind)
         } else if view.attack.is_some() {
             ("Attack".into(), "Operation".into())
         } else if choice.opens_kidnap() {
@@ -1013,6 +1026,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     match choice.label.split_once(" · ") {
                         Some((_, cost)) => format!("March here · {cost}"),
                         None => "March here".into(),
+                    }
+                } else if view.march.is_some() && choice.action().starts_with("march:quantity:") {
+                    if choice.label.starts_with("Select one fewer") {
+                        "Select one fewer".into()
+                    } else {
+                        "Select one more".into()
                     }
                 } else if infiltrate || subvert || assassinate || view.march.is_some() {
                     choice.label.clone()
@@ -4625,5 +4644,86 @@ mod tests {
             Some("Activate none here")
         );
         check_card("Limited Sweep Activate none Camagüey Province", &act_none);
+    }
+
+    /// #802: a March quantity popover with Cash holders labels bare and Cash-holding rows
+    /// through `head_and_pick`, uses short +/- buttons, and fits the popover card cleanly.
+    #[test]
+    fn march_quantity_popover_with_cash_holders_fits_and_names_cash() {
+        let mut start = crate::Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        };
+        start.resources[Faction::M26.index()] = 10;
+        let santiago = start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "santiago")
+            .unwrap();
+        santiago
+            .pieces
+            .iter_mut()
+            .find(|g| {
+                g.faction == Faction::M26
+                    && g.kind == crate::Kind::Guerrilla
+                    && g.state == State::Underground
+            })
+            .unwrap()
+            .count += 2;
+        santiago.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: State::Underground,
+            cash: 2,
+        });
+        santiago.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        let mut game = start.game().unwrap();
+        for action in [
+            "march",
+            "march:origin:santiago",
+            "march:destination:sierra-maestra",
+        ] {
+            choose(&mut game, action);
+        }
+        let view = game.observe();
+        let card = content(&view, "sierra-maestra", None).unwrap();
+        assert_eq!(check_card_fit(&card), Vec::<String>::new());
+        let heads: Vec<(&str, &str)> = card
+            .rows
+            .iter()
+            .map(|r| (r.head.as_str(), r.kind.as_str()))
+            .collect();
+        assert_eq!(
+            heads,
+            vec![
+                ("Underground −1 · 0 selected", "no Cash"),
+                ("Underground −1 · 0 selected", "holding 2 Cash"),
+                ("Underground −1 · 0 selected", "holding 1 Cash"),
+                (
+                    "Plan · Santiago de Cuba → Sierra Maestra · 3 Underground + 3 Cash",
+                    "March"
+                ),
+            ]
+        );
+        for action in [
+            "march:quantity:0:0",
+            "march:quantity:0:cash:2:0",
+            "march:group:3:0:cash:2,1:0",
+        ] {
+            let selected = content(&view, "sierra-maestra", Some(action)).unwrap();
+            assert_eq!(check_card_fit(&selected), Vec::<String>::new(), "{action}");
+            let chosen = selected.rows.iter().find(|r| r.chosen).unwrap();
+            if action.starts_with("march:quantity:") {
+                assert_eq!(chosen.button.as_deref(), Some("Select one fewer"));
+            } else {
+                assert_eq!(chosen.button.as_deref(), Some("Plan move"));
+            }
+        }
     }
 }

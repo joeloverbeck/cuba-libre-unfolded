@@ -457,23 +457,33 @@ fn without_a_guerrilla_march_and_its_infiltrate_are_refused() {
     );
 }
 
-/// One March worked by R 3.3.2 while it is planned, on the board `seen`.
+type FaceMap<'a> = BTreeMap<&'a str, [u8; 2]>;
+type CashMap<'a> = BTreeMap<&'a str, [Vec<u8>; 2]>;
+type WorkedGroup<'a> = (&'a str, &'a str, [u8; 2], [Vec<u8>; 2]);
+
+/// One March worked by R 3.3.2 & R 4.5.2 while it is planned, on the board `seen`.
 struct Worked<'a> {
     seen: &'a Observation,
     /// "All moving Guerrillas must end in a single destination space" (R 2.3.5, 3.3.2).
     limited: bool,
     /// 26July's Guerrillas by face in each space, less those planned to leave.
-    left: BTreeMap<&'a str, [u8; 2]>,
-    /// Each planned group: its origin, its destination and its Guerrillas by face.
-    groups: Vec<(&'a str, &'a str, [u8; 2])>,
+    left: FaceMap<'a>,
+    /// 26July's Cash-holding Guerrillas' Cash amounts by face in each space, less planned.
+    left_cash: CashMap<'a>,
+    /// Each planned group: its origin, its destination, its Guerrillas by face, and its Cash.
+    groups: Vec<WorkedGroup<'a>>,
 }
 
 impl<'a> Worked<'a> {
     /// Where a group from `origin` may still go: "Guerrillas moving from a space to the same
     /// final destination move as a single group".
     fn destinations(&self, origin: &str) -> BTreeSet<&'a str> {
-        let planned = |to| self.groups.iter().any(|(o, d, _)| (*o, *d) == (origin, to));
-        let single = |to| !self.limited || self.groups.iter().all(|(_, d, _)| *d == to);
+        let planned = |to| {
+            self.groups
+                .iter()
+                .any(|(o, d, _, _)| (*o, *d) == (origin, to))
+        };
+        let single = |to| !self.limited || self.groups.iter().all(|(_, d, _, _)| *d == to);
         let ids = self.seen.spaces.iter().map(|space| space.id.as_str());
         ids.filter(|to| beside(origin, to) && !planned(*to) && single(*to))
             .collect()
@@ -490,28 +500,44 @@ impl<'a> Worked<'a> {
 
     /// "Pay 1 Resource per final destination City or Province (0 Resources to move to ECs)."
     fn cost(&self) -> u8 {
-        let destinations = self.groups.iter().map(|(_, to, _)| *to);
+        let destinations = self.groups.iter().map(|(_, to, _, _)| *to);
         let paid = destinations.filter(|to| !to.starts_with("ec-"));
         paid.collect::<BTreeSet<_>>().len() as u8
     }
 
-    /// Each space's 26July Guerrillas by face once all have moved. A group turns Active where
-    /// it enters an economic center or a space with Support and "the moving group's number of
-    /// Guerrillas plus the number of cubes in the entered space exceeds 3".
-    fn arrived(&self) -> BTreeMap<&'a str, [u8; 2]> {
+    /// Each space's 26July Guerrillas and Cash holders by face once all have moved. A group
+    /// turns Active where it enters an economic center or a space with Support and "the moving
+    /// group's number of Guerrillas plus the number of cubes in the entered space exceeds 3",
+    /// and Cash stays with its piece (R 4.5.2).
+    fn arrived(&self) -> (FaceMap<'a>, CashMap<'a>) {
         let mut now = self.left.clone();
-        for (_, to, [hidden, up]) in &self.groups {
+        let mut now_cash = self.left_cash.clone();
+        for (_, to, [hidden, up], cash) in &self.groups {
             let space = self.seen.spaces.iter().find(|s| s.id == *to).unwrap();
             let cubes = space.pieces.iter();
             let cubes = cubes.filter(|p| matches!(p.kind, Troops | Police));
             let met = hidden + up + cubes.map(|p| p.count).sum::<u8>();
             let watched = space.support > 0 || to.starts_with("ec-");
-            let turned = if watched && met > 3 { *hidden } else { 0 };
+            let turned = watched && met > 3;
             let faces = now.get_mut(to).unwrap();
-            faces[0] += hidden - turned;
-            faces[1] += up + turned;
+            let cfaces = now_cash.get_mut(to).unwrap();
+            if turned {
+                faces[1] += hidden + up;
+                cfaces[1].extend_from_slice(&cash[0]);
+                cfaces[1].extend_from_slice(&cash[1]);
+            } else {
+                faces[0] += hidden;
+                faces[1] += up;
+                cfaces[0].extend_from_slice(&cash[0]);
+                cfaces[1].extend_from_slice(&cash[1]);
+            }
         }
-        now
+        for faces in now_cash.values_mut() {
+            for c in faces {
+                c.sort_unstable_by(|a, b| b.cmp(a));
+            }
+        }
+        (now, now_cash)
     }
 }
 
@@ -527,18 +553,39 @@ fn guerrillas(seen: &Observation) -> BTreeMap<&str, [u8; 2]> {
         .collect()
 }
 
+/// 26July's Cash holders by face in each space, sorted descending.
+fn guerrilla_cash(seen: &Observation) -> BTreeMap<&str, [Vec<u8>; 2]> {
+    let of = |space: &Space, piece| {
+        let mut held: Vec<u8> = space
+            .cash
+            .iter()
+            .filter(|h| h.piece() == piece)
+            .map(|h| h.cash)
+            .collect();
+        held.sort_unstable_by(|a, b| b.cmp(a));
+        held
+    };
+    seen.spaces
+        .iter()
+        .map(|s| (s.id.as_str(), [of(s, HIDDEN), of(s, FACE_UP)]))
+        .collect()
+}
+
 /// What one random March turned out to be.
 struct Played {
     limited: bool,
     affordable: bool,
     /// Whether a Guerrilla turned Active.
     turned: bool,
+    /// Whether Cash moved with a Guerrilla.
+    carried_cash: bool,
     groups: usize,
 }
 
-/// R 3.3.2 "from any board": wherever 26July could choose March in the random games, it plans
-/// random groups. At each step the game offers the origins and the destinations that the rules
-/// leave, and its Finish takes the price and leaves the faces that they give.
+/// R 3.3.2 & R 4.5.2 "from any board": wherever 26July could choose March in the random games,
+/// it plans random groups, with and without Cash. At each step the game offers the origins and
+/// the destinations that the rules leave, and its Finish takes the price and leaves the faces
+/// and Cash holders that they give.
 #[test]
 fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
     let boards: Vec<Observation> = explore::shuffled().iter().map(Game::observe).collect();
@@ -548,11 +595,6 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
             let Some(march) = seen.choices.iter().find(|c| c.action() == "march") else {
                 return false;
             };
-            // A March that would leave Cash behind is refused until #802.
-            let mut held = seen.spaces.iter().flat_map(|space| &space.cash);
-            if held.any(|cash| cash.faction == M26) {
-                return false;
-            }
             // In every role it needs a Guerrilla, and no Resources yet (R 1.5.1).
             let any = guerrillas(seen).values().any(|faces| *faces != [0, 0]);
             assert_eq!(march.supported, any, "{seen:?}");
@@ -574,6 +616,7 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
             seen,
             limited: actions.iter().any(|action| !action.kind.is_pass()),
             left: guerrillas(seen),
+            left_cash: guerrilla_cash(seen),
             groups: vec![],
         };
         explore::choose(&mut game, "march");
@@ -590,35 +633,88 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
             let to = picks.below(destinations.len());
             let to = *destinations.iter().nth(to).unwrap();
             explore::choose(&mut game, &format!("march:destination:{to}"));
-            // The step starts with every Guerrilla that is left.
+            // The step starts with every Guerrilla that is left, bare and Cash-holding.
             let left = worked.left[from];
-            let mut group = left;
+            let left_cash = worked.left_cash[from].clone();
+            let mut bare = [
+                left[0] - left_cash[0].len() as u8,
+                left[1] - left_cash[1].len() as u8,
+            ];
+            let mut cash = left_cash.clone();
+            let total_selected =
+                |b: [u8; 2], c: &[Vec<u8>; 2]| b[0] + b[1] + c[0].len() as u8 + c[1].len() as u8;
             for face in 0..2 {
-                let least = u8::from(group[1 - face] == 0);
-                let fewer = picks.below(usize::from(left[face]) + 1) as u8;
-                while group[face] > fewer.max(least) {
-                    group[face] -= 1;
-                    let quantity = format!("march:quantity:{face}:{}", group[face]);
-                    explore::choose(&mut game, &quantity);
+                let target_bare = picks.below(usize::from(bare[face]) + 1) as u8;
+                while bare[face] > target_bare && total_selected(bare, &cash) > 1 {
+                    bare[face] -= 1;
+                    explore::choose(&mut game, &format!("march:quantity:{face}:{}", bare[face]));
+                }
+                let mut distinct = cash[face].clone();
+                distinct.dedup();
+                for held in distinct {
+                    let cur = cash[face].iter().filter(|&&h| h == held).count() as u8;
+                    let target = picks.below(usize::from(cur) + 1) as u8;
+                    let mut n = cur;
+                    while n > target && total_selected(bare, &cash) > 1 {
+                        n -= 1;
+                        let pos = cash[face].iter().position(|&h| h == held).unwrap();
+                        cash[face].remove(pos);
+                        explore::choose(
+                            &mut game,
+                            &format!("march:quantity:{face}:cash:{held}:{n}"),
+                        );
+                    }
                 }
             }
-            explore::choose(&mut game, &format!("march:group:{}:{}", group[0], group[1]));
+            let group = [bare[0] + cash[0].len() as u8, bare[1] + cash[1].len() as u8];
+            let group_id = if cash[0].is_empty() && cash[1].is_empty() {
+                format!("march:group:{}:{}", group[0], group[1])
+            } else {
+                let slug = |v: &[u8]| {
+                    if v.is_empty() {
+                        "0".to_owned()
+                    } else {
+                        v.iter().map(u8::to_string).collect::<Vec<_>>().join(",")
+                    }
+                };
+                format!(
+                    "march:group:{}:{}:cash:{}:{}",
+                    group[0],
+                    group[1],
+                    slug(&cash[0]),
+                    slug(&cash[1])
+                )
+            };
+            explore::choose(&mut game, &group_id);
             let staying = [left[0] - group[0], left[1] - group[1]];
+            let mut staying_cash = left_cash;
+            for face in 0..2 {
+                for &held in &cash[face] {
+                    let pos = staying_cash[face].iter().position(|&h| h == held).unwrap();
+                    staying_cash[face].remove(pos);
+                }
+            }
             worked.left.insert(from, staying);
-            worked.groups.push((from, to, group));
+            worked.left_cash.insert(from, staying_cash);
+            worked.groups.push((from, to, group, cash));
         }
         let had = seen.resources[M26.index()];
         let affordable = worked.cost() <= had;
         let finish = offered_in(&game, "march:finish");
         assert_eq!(finish.supported, affordable, "{:?}", worked.groups);
         let mut turned = false;
+        let carried_cash = worked
+            .groups
+            .iter()
+            .any(|(_, _, _, c)| !c[0].is_empty() || !c[1].is_empty());
         if affordable {
             explore::choose(&mut game, "march:finish");
             let after = game.observe();
             let paid = had - after.resources[M26.index()];
             assert_eq!(paid, worked.cost(), "{:?}", worked.groups);
-            let arrived = worked.arrived();
+            let (arrived, arrived_cash) = worked.arrived();
             assert_eq!(guerrillas(&after), arrived, "{:?}", worked.groups);
+            assert_eq!(guerrilla_cash(&after), arrived_cash, "{:?}", worked.groups);
             let active = |of: &BTreeMap<&str, [u8; 2]>| of.values().map(|f| f[1]).sum::<u8>();
             turned = active(&arrived) > active(&guerrillas(seen));
         }
@@ -626,6 +722,7 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
             limited: worked.limited,
             affordable,
             turned,
+            carried_cash,
             groups: worked.groups.len(),
         }
     });
@@ -636,6 +733,7 @@ fn a_march_from_any_board_moves_pays_and_activates_as_the_rules_say() {
         count(|m| !m.limited && m.turned),
         count(|m| m.limited && m.turned),
         count(|m| !m.affordable),
+        count(|m| m.affordable && m.carried_cash),
     ];
     assert!(reached.iter().all(|n| *n >= 5), "{reached:?}");
 }
@@ -682,7 +780,7 @@ fn a_committed_infiltrate_reopens_as_it_was_and_a_format_55_save_is_refused() {
     let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
-    let why = "in format 55; this build reads format 63";
+    let why = "in format 55; this build reads format 64";
     assert!(error.contains(why), "{error}");
     assert_eq!(files(), before);
 }

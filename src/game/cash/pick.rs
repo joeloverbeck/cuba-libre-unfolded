@@ -2,7 +2,7 @@
 //! Cash stays with its piece whatever the piece does (R 4.5.2), so every action that turns pieces
 //! which may hold Cash does it here, and so do Base exchanges, Reprisal's move, March's departures,
 //! Bribe's removals and every return of a faction's own pieces (`leaving`). The moves and removals
-//! that still change counts alone take no piece that holds Cash (#802 to #805).
+//! that still change counts alone take no piece that holds Cash (#803 to #805).
 use super::{
     holder::{CashPlacement, Piece, holder_kind},
     leaving::HOLDER,

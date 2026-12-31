@@ -646,16 +646,6 @@ impl Game {
         if balance < needed {
             let funded = self.syndicate_funded();
             let helps = max_balance >= needed && funded.bribe_refusal().is_none();
-            let cash_blocks_free = early
-                && balance >= COST
-                && self.activity_operation() == Operation::March
-                && self
-                    .without_cash(|_| true)
-                    .is_some_and(|game| game.bribe_refusal().is_none());
-            let cash_note = cash_blocks_free.then(|| {
-                "A Guerrilla that could March for 0 holds Cash, and this build does not March with Cash yet."
-                    .to_owned()
-            });
             let reason = if early {
                 Said::words(format!(
                     "Syndicate has {} and needs {}: {COST} for Bribe (R 4.5.4), then {} for {}'s first space.",
@@ -664,7 +654,6 @@ impl Game {
                     self.activity_cost(),
                     self.activity_operation().name(),
                 ))
-                .then_any(Gist::CashBlocks, cash_note)
                 .then(self.early_activity_policy(SpecialActivity::Bribe))
             } else {
                 Said::words(format!(
