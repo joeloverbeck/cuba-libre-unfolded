@@ -43,6 +43,8 @@ mod at {
     /// The Cash of the piece that gives: its top, its size, its distance from the piece and
     /// from the next Cash.
     pub const CASH: [f32; 4] = [13., 54., 6., 4.];
+    /// Opacity of a Cash marker left behind on the giving piece (#801), matching `available::fig`.
+    pub const LEFT_BEHIND: f32 = 0.4;
     /// "1 of 2": its distance from the Cash, its top and its type size.
     pub const LIKE: [f32; 3] = [10., 22., 30.];
     /// The arrow, from the widest giver's right: its left, its top, its type size and the left
@@ -66,6 +68,7 @@ mod at {
 
 const NOBODY: &str = "no other Guerrilla or cube is there";
 const ONLY_ALIKE: &str = "only pieces like it are there";
+const ASSASSINATE_FIRST: &str = "Assassinate's question comes first";
 
 fn width(piece: Piece) -> f32 {
     piece.either(at::CUBE, at::CYLINDER)
@@ -111,15 +114,35 @@ pub(super) struct Line<'a> {
     pub space: &'a str,
     pub giver: Piece,
     pub cash: u8,
+    /// How many of its Cash markers are selected to move (`1..=cash`).
+    pub sending: u8,
+    /// Distinct Cash amounts this holder has offered transfers for, ascending.
+    pub amounts: Vec<u8>,
     /// How many pieces like it there hold as much. They share its line.
     pub like: usize,
     pub to: To<'a>,
+    /// Every offered choice of this holder across all `amounts`.
+    #[cfg(test)]
+    all: Vec<&'a Choice>,
+    /// Maximum horizontal reach after the giver across all `amounts`, so toggling Cash never
+    /// shifts whether a space's name stands beside or above its lines.
+    max_reach: f32,
 }
 
 impl Line<'_> {
     /// "1 of 2", where the line stands for several pieces.
     fn like(&self) -> Option<String> {
         (self.like > 1).then(|| format!("1 of {}", self.like))
+    }
+
+    /// What clicking the `n`-th Cash icon (1-indexed) beside the giver sets `sending` to, or
+    /// `None` if that icon is fixed (1st icon, single offered amount, or an amount not offered).
+    fn cash_toggle(&self, n: u8) -> Option<u8> {
+        if n < 2 || self.amounts.len() < 2 {
+            return None;
+        }
+        let target = if n <= self.sending { n - 1 } else { n };
+        self.amounts.contains(&target).then_some(target)
     }
 
     fn giver_width(&self) -> f32 {
@@ -136,36 +159,28 @@ impl Line<'_> {
         let To::Receivers(receivers) = &self.to else {
             return vec![];
         };
-        let [same, other] = at::RECEIVERS_GAP;
-        let mut left = at::ARROW[3];
-        let mut before = None;
-        let mut placed = vec![];
-        for receiver in receivers {
-            left += match before {
-                None => 0.,
-                Some(faction) if faction == receiver.faction => same,
-                Some(_) => other,
-            };
-            placed.push((receiver, left));
-            left += receiver.width();
-            before = Some(receiver.faction);
-        }
-        placed
+        place_receivers(receivers)
     }
+}
 
-    /// How far what stands after the giver reaches, from the widest giver's right.
-    fn reach(&self) -> f32 {
-        match &self.to {
-            To::Receivers(_) => self
-                .receivers()
-                .last()
-                .map_or(0., |(receiver, left)| left + receiver.width()),
-            To::Nobody(_, why) => {
-                let [left, _, size] = at::REASON;
-                left + line_width(Face::Regular, size, why)
-            }
-        }
+fn place_receivers<'a>(
+    receivers: impl IntoIterator<Item = &'a Receiver<'a>>,
+) -> Vec<(&'a Receiver<'a>, f32)> {
+    let [same, other] = at::RECEIVERS_GAP;
+    let mut left = at::ARROW[3];
+    let mut before = None;
+    let mut placed = vec![];
+    for receiver in receivers {
+        left += match before {
+            None => 0.,
+            Some(faction) if faction == receiver.faction => same,
+            Some(_) => other,
+        };
+        placed.push((receiver, left));
+        left += receiver.width();
+        before = Some(receiver.faction);
     }
+    placed
 }
 
 /// The pieces that hold Cash of one or more owners, under their heading.
@@ -203,10 +218,11 @@ fn lines<'a>(view: &'a Observation, ui: &Interface) -> Vec<Line<'a>> {
     let order = |at: &CashPlacement| (at.faction.index(), at.kind as u8, at.state as u8);
     let mut lines = vec![];
     for space in &view.spaces {
-        let mut holders = cash_transfer::held(space);
+        let mut holders = cash_transfer::held(space, view.assassinated_holder.as_ref());
         holders.sort_by_key(|held| (order(&held.at), held.cash));
         for held in holders {
-            let Some(to) = to(&held, &order, &find) else {
+            let holder = held.action(None);
+            let Some(offered) = to(&held, &holder, ui, &order, &find) else {
                 continue;
             };
             let alike = |other: &&crate::CashHolder| {
@@ -214,43 +230,116 @@ fn lines<'a>(view: &'a Observation, ui: &Interface) -> Vec<Line<'a>> {
             };
             lines.push(Line {
                 owner: held.at.faction,
-                holder: held.action(None),
+                holder,
                 space: &space.name,
                 giver: Piece::of(&held.at),
                 cash: held.cash,
+                sending: offered.sending,
+                amounts: offered.amounts,
                 like: space.cash.iter().filter(alike).count(),
-                to,
+                to: offered.to,
+                #[cfg(test)]
+                all: offered.all,
+                max_reach: offered.max_reach,
             });
         }
     }
     lines
 }
 
+/// The resolved transfer offers for one Cash holder on the panel.
+struct Offered<'a> {
+    sending: u8,
+    amounts: Vec<u8>,
+    to: To<'a>,
+    #[cfg(test)]
+    all: Vec<&'a Choice>,
+    max_reach: f32,
+}
+
 /// What the panel offers for the Cash of `held`, or `None` where it offers nothing for it.
 fn to<'a>(
     held: &Held,
+    holder: &str,
+    ui: &Interface,
     order: &impl Fn(&CashPlacement) -> (usize, u8, u8),
     find: &impl Fn(String) -> Option<&'a Choice>,
-) -> Option<To<'a>> {
-    let mut receivers: Vec<_> = held.receivers.iter().collect();
-    receivers.sort_by_key(|receiver| order(&receiver.at));
-    let receivers: Vec<Receiver> = receivers
-        .into_iter()
-        .filter_map(|receiver| {
-            Some(Receiver {
-                choice: find(held.action(Some(receiver)))?,
-                piece: Piece::of(&receiver.at),
-                faction: receiver.at.faction,
-                holds: receiver.holds,
-                words: receiver.label(),
-            })
+) -> Option<Offered<'a>> {
+    let mut all_moves: Vec<(u8, (usize, u8, u8), Receiver<'a>)> = held
+        .moves
+        .iter()
+        .filter_map(|m| {
+            let choice = find(held.action(Some((&m.to.at, m.amount))))?;
+            Some((
+                m.amount,
+                order(&m.to.at),
+                Receiver {
+                    choice,
+                    piece: Piece::of(&m.to.at),
+                    faction: m.to.at.faction,
+                    holds: m.to.holds,
+                    words: m.to.label(),
+                },
+            ))
         })
         .collect();
-    if receivers.is_empty() {
-        let why = if held.alike { ONLY_ALIKE } else { NOBODY };
-        return Some(To::Nobody(find(held.action(None))?, why));
+    if all_moves.is_empty() {
+        let why = if held.blocked_by_assassinate() {
+            ASSASSINATE_FIRST
+        } else if held.alike() {
+            ONLY_ALIKE
+        } else {
+            NOBODY
+        };
+        let refused = find(held.action(None))?;
+        let reach = at::REASON[0] + line_width(Face::Regular, at::REASON[2], why);
+        return Some(Offered {
+            sending: held.cash,
+            amounts: vec![],
+            to: To::Nobody(refused, why),
+            #[cfg(test)]
+            all: vec![refused],
+            max_reach: reach,
+        });
     }
-    Some(To::Receivers(receivers))
+    // Order receivers by piece order, bare before holding.
+    all_moves.sort_by_key(|(_, ord, r)| (*ord, r.holds));
+    let mut amounts: Vec<u8> = all_moves.iter().map(|(amt, ..)| *amt).collect();
+    amounts.sort_unstable();
+    amounts.dedup();
+    let sending = ui
+        .choice
+        .cash_send
+        .get(holder)
+        .copied()
+        .filter(|amt| amounts.contains(amt))
+        .unwrap_or_else(|| *amounts.last().expect("non-empty amounts"));
+    #[cfg(test)]
+    let all: Vec<&'a Choice> = all_moves.iter().map(|(_, _, r)| r.choice).collect();
+    let max_reach = amounts
+        .iter()
+        .map(|&amt| {
+            let by_amount = all_moves
+                .iter()
+                .filter(|(a, ..)| *a == amt)
+                .map(|(_, _, r)| r);
+            place_receivers(by_amount)
+                .last()
+                .map_or(0., |(receiver, left)| left + receiver.width())
+        })
+        .fold(0., f32::max);
+    let receivers: Vec<Receiver<'a>> = all_moves
+        .into_iter()
+        .filter_map(|(amt, _, r)| (amt == sending).then_some(r))
+        .collect();
+    Some(Offered {
+        sending,
+        amounts,
+        to: To::Receivers(receivers),
+        #[cfg(test)]
+        all,
+        max_reach,
+    })
 }
 
 /// The transfers of the factions the human plays at `view`, or `None` where they have none.
@@ -316,7 +405,7 @@ pub(super) fn block<'a>(
     let [_, size, after] = at::NAME;
     let mut spaces: Vec<(&str, [f32; 2])> = vec![];
     for line in every() {
-        let reach = line.reach();
+        let reach = line.max_reach;
         match spaces.iter_mut().find(|(space, _)| *space == line.space) {
             Some((_, [_, most])) => *most = most.max(reach),
             None => {
@@ -400,8 +489,8 @@ impl Block<'_> {
         self.top
     }
 
-    /// What the plate of the receiver `option` says, and its place: below the receiver's button,
-    /// or above it on the last line, where the commit or the strip's hint stands beneath.
+    /// What the plate of the receiver or Cash icon `option` says, and its place: below the
+    /// button, or above it on the last line, where the commit or the strip's hint stands beneath.
     fn words(&self, option: &str) -> Option<(String, [f32; 4])> {
         let lines: Vec<Placed> = self
             .placed()
@@ -409,19 +498,40 @@ impl Block<'_> {
             .flat_map(|section| section.lines)
             .collect();
         let last = lines.len().checked_sub(1)?;
-        let mut buttons = lines.iter().enumerate().flat_map(|(at, line)| {
-            let buttons = self.buttons(line).into_iter();
-            buttons.map(move |button| (at == last, button))
-        });
-        let (above, (to, [x, y, _, height])) =
-            buttons.find(|(_, (to, _))| to.choice.action() == option)?;
         let [back, apart, plate, inset, _, size] = at::WORDS;
-        let said = format!("to {}", to.words);
-        let wide = line_width(Face::Regular, size, &said) + 2. * inset;
-        let left = (x - back).min(fig::ROW_X + fig::ROW_W - wide);
-        let below = y + height + apart;
-        let top = if above { y - apart - plate } else { below };
-        Some((said, [left, top, wide, plate]))
+        let place_plate = |said: String, x: f32, y: f32, height: f32, above: bool| {
+            let wide = line_width(Face::Regular, size, &said) + 2. * inset;
+            let left = (x - back).clamp(fig::ROW_X, fig::ROW_X + fig::ROW_W - wide);
+            let top = if above {
+                y - apart - plate
+            } else {
+                y + height + apart
+            };
+            (said, [left, top, wide, plate])
+        };
+        for (at, line) in lines.iter().enumerate() {
+            let above = at == last;
+            if let Some((to, [x, y, _, height])) = self
+                .buttons(line)
+                .into_iter()
+                .find(|(to, _)| to.choice.action() == option)
+            {
+                return Some(place_plate(format!("to {}", to.words), x, y, height, above));
+            }
+            for (n, target, [x, _, _, _]) in Self::cash_buttons(line) {
+                if format!("{}-cash:{n}", line.line.holder) == option {
+                    let said = if target < line.line.sending {
+                        format!("leave behind · send {target} of {}", line.line.cash)
+                    } else if target == line.line.cash {
+                        format!("send all {}", line.line.cash)
+                    } else {
+                        format!("send {target} of {}", line.line.cash)
+                    };
+                    return Some(place_plate(said, x, line.top, at::LINE, above));
+                }
+            }
+        }
+        None
     }
 
     /// The bottom of the last line.
@@ -431,7 +541,7 @@ impl Block<'_> {
         last.map_or(self.top, |line| line.top + at::LINE)
     }
 
-    /// The choices that the lines pin, in the order drawn.
+    /// The choices that the lines pin at their currently selected amounts, in the order drawn.
     pub(super) fn choices(&self) -> Vec<&Choice> {
         let lines = self.sections.iter().flat_map(|section| &section.lines);
         lines
@@ -442,12 +552,61 @@ impl Block<'_> {
             .collect()
     }
 
-    /// The block's stops for Tab, in the order drawn.
-    pub(super) fn focusable(&self) -> Vec<(String, Action)> {
-        let choices = self.choices().into_iter().map(Choice::action);
-        choices
-            .map(|action| (format!("option:{action}"), Action::Pin(action.into())))
+    /// Every offered Cash transfer choice reachable through this block across all amounts.
+    #[cfg(test)]
+    pub(super) fn all_choices(&self) -> Vec<&Choice> {
+        self.sections
+            .iter()
+            .flat_map(|section| &section.lines)
+            .flat_map(|line| line.all.iter().copied())
             .collect()
+    }
+
+    /// The interactive Cash icon controls on `placed`: `(icon_n, target_amount, place)`.
+    fn cash_buttons(placed: &Placed) -> Vec<(u8, u8, [f32; 4])> {
+        let [below, size, after, between] = at::CASH;
+        let mut left = placed.left + width(placed.line.giver) + after;
+        let mut buttons = vec![];
+        for n in 1..=placed.line.cash {
+            if let Some(target) = placed.line.cash_toggle(n) {
+                buttons.push((
+                    n,
+                    target,
+                    [fig::ROW_X + left, placed.top + below, size, size],
+                ));
+            }
+            left += size + between;
+        }
+        buttons
+    }
+
+    /// The block's stops for Tab, in the order drawn: each line's Cash amount controls, then its
+    /// receiver buttons (or refused line).
+    pub(super) fn focusable(&self) -> Vec<(String, Action)> {
+        let mut stops = vec![];
+        for section in self.placed() {
+            for line in &section.lines {
+                for (n, target, _) in Self::cash_buttons(line) {
+                    stops.push((
+                        format!("option:{}-cash:{n}", line.line.holder),
+                        Action::CashAmount(line.line.holder.clone(), target),
+                    ));
+                }
+                match &line.line.to {
+                    To::Receivers(receivers) => {
+                        for to in receivers {
+                            let action = to.choice.action();
+                            stops.push((format!("option:{action}"), Action::Pin(action.into())));
+                        }
+                    }
+                    To::Nobody(refused, _) => {
+                        let action = refused.action();
+                        stops.push((format!("option:{action}"), Action::Pin(action.into())));
+                    }
+                }
+            }
+        }
+        stops
     }
 
     /// Each receiver with its button's place.
@@ -480,7 +639,7 @@ impl Block<'_> {
                 wide.push(format!("{heading} measures {across:.1}"));
             }
             for placed in &placed.lines {
-                let right = placed.left + self.givers + placed.line.reach();
+                let right = placed.left + self.givers + placed.line.max_reach;
                 if right > fig::ROW_W {
                     wide.push(format!("{:?} ends at {right:.1}", placed.line));
                 }
@@ -488,6 +647,57 @@ impl Block<'_> {
         }
         wide
     }
+}
+
+/// Sets how many Cash markers `holder` transfers, updating a pinned or focused transfer of
+/// `holder` to keep the same receiving piece at the new amount if offered (else clearing it),
+/// and keeping keyboard focus on a live Cash control of `holder` if the focused icon disappeared.
+pub(super) fn choose_amount(view: &Observation, ui: &mut Interface, holder: &str, amount: u8) {
+    ui.choice.cash_send.insert(holder.to_owned(), amount);
+    let prefix = format!("{holder}:to:");
+    let remap_receiver = |action: &str, next: Option<&Block>| -> Option<String> {
+        let rest = action.strip_prefix(&prefix)?;
+        let receiver = cash_transfer::receiver_without_amount(rest);
+        next.and_then(|block| {
+            block
+                .choices()
+                .into_iter()
+                .map(Choice::action)
+                .find(|act| {
+                    act.strip_prefix(&prefix).is_some_and(|tail| {
+                        cash_transfer::receiver_without_amount(tail) == receiver
+                    })
+                })
+                .map(str::to_owned)
+        })
+    };
+    let next_block = block(view, ui, None, 0.);
+    if let Some(pinned) = ui.choice.pinned.as_deref()
+        && pinned.starts_with(&prefix)
+    {
+        ui.choice.pinned = remap_receiver(pinned, next_block.as_ref());
+    }
+    let receiver_focus = format!("option:{prefix}");
+    let cash_prefix = format!("option:{holder}-cash:");
+    if let Some(focused) = ui.choice.focus.as_deref() {
+        if let Some(action) = focused.strip_prefix("option:")
+            && focused.starts_with(&receiver_focus)
+        {
+            ui.choice.focus =
+                remap_receiver(action, next_block.as_ref()).map(|act| format!("option:{act}"));
+        } else if focused.starts_with(&cash_prefix)
+            && let Some(block) = next_block.as_ref()
+        {
+            let stops = block.focusable();
+            if stops.iter().all(|(name, _)| name != focused) {
+                ui.choice.focus = stops
+                    .into_iter()
+                    .find(|(name, _)| name.starts_with(&cash_prefix))
+                    .map(|(name, _)| name);
+            }
+        }
+    }
+    ui.dirty = true;
 }
 
 /// Draws the block.
@@ -503,12 +713,24 @@ pub(super) fn draw(
         planned::words(commands, art, content, at, kind, part, s, o)
     };
     // The first Cash stands over the next ones.
-    let cash = |commands: &mut Commands, n: u8, [x, y]: [f32; 2], layer: i32, part: &str| {
+    let cash = |commands: &mut Commands,
+                n: u8,
+                [x, y]: [f32; 2],
+                layer: i32,
+                part_name: String,
+                left_behind: bool| {
         let size = at::CASH[1];
         let place = rect(x, y, size, size);
         let icon = picture(commands, art, "atlas-top-cash.png", place, s, o, layer);
-        let part = Part(format!("{part}-cash:{n}"));
-        commands.entity(icon).insert((part, ZIndex(-i32::from(n))));
+        commands
+            .entity(icon)
+            .insert((Part(part_name), ZIndex(-i32::from(n))));
+        if left_behind {
+            commands
+                .entity(icon)
+                .entry::<ImageNode>()
+                .and_modify(|mut image| image.color = Color::WHITE.with_alpha(at::LEFT_BEHIND));
+        }
     };
     let [piece_top, height] = at::PIECE;
     for placed in block.placed() {
@@ -537,7 +759,36 @@ pub(super) fn draw(
             let [below, size, after, between] = at::CASH;
             let mut left = line.left + width(giver) + after;
             for n in 1..=line.line.cash {
-                cash(commands, n, [fig::ROW_X + left, line.top + below], 5, &part);
+                let icon_pos = [fig::ROW_X + left, line.top + below];
+                let left_behind = n > line.line.sending;
+                if let Some(target) = line.line.cash_toggle(n) {
+                    let control_part = format!("{part}-cash:{n}");
+                    planned::area(
+                        commands,
+                        [icon_pos[0], icon_pos[1], size, size],
+                        &control_part,
+                        Action::CashAmount(line.line.holder.clone(), target),
+                        s,
+                        o,
+                    );
+                    cash(
+                        commands,
+                        n,
+                        icon_pos,
+                        5,
+                        format!("{control_part}-icon"),
+                        left_behind,
+                    );
+                } else {
+                    cash(
+                        commands,
+                        n,
+                        icon_pos,
+                        5,
+                        format!("{part}-cash:{n}"),
+                        left_behind,
+                    );
+                }
                 left += size + between;
             }
             let quiet = (Face::Regular, QUIET);
@@ -579,7 +830,14 @@ pub(super) fn draw(
                 let right = x + side + width(to.piece) + first;
                 for n in 1..=to.holds {
                     let left = right - at::CASH[1] + f32::from(n - 1) * next;
-                    cash(commands, n, [left, y + below], 4, &part);
+                    cash(
+                        commands,
+                        n,
+                        [left, y + below],
+                        4,
+                        format!("{part}-cash:{n}"),
+                        false,
+                    );
                 }
                 let place = [x + side, y + piece_top, width(to.piece), height];
                 to.piece
@@ -589,9 +847,9 @@ pub(super) fn draw(
     }
 }
 
-/// Says which piece `option` would give the Cash to, on a plate beside its button
-/// ([`Block::words`]), unless it is `pinned`: then the button is inked and the commit names the
-/// piece. Marks the line where `option` is the refusal of a holder whose Cash nobody can
+/// Draws the plate beside a hovered or focused receiver button or Cash amount control
+/// ([`Block::words`]), unless `option` is `pinned` (then the button is inked and the commit names
+/// the piece). Marks the line where `option` is the refusal of a holder whose Cash nobody can
 /// receive. Returns what it drew.
 #[allow(clippy::too_many_arguments)] // The block, its option and the shared layout.
 pub(super) fn say(
@@ -639,7 +897,7 @@ pub(super) fn say(
     Some(plate)
 }
 
-/// The words of the receiver under the pointer, at their place in their plate.
+/// The words of a hovered or focused receiver button or Cash amount control, inside their plate.
 fn words_in_plate(art: &Art, said: &str, [left, top, size]: [f32; 3], s: f32) -> impl Bundle {
     (
         Text::new(said),
@@ -917,18 +1175,169 @@ mod tests {
         assert_eq!(
             lines_of(&[
                 ("havana", &[P], &[(P, 1)]),
-                ("santiago", &[S, S, S], &[(S, 3)]),
+                ("santiago", &[S, S, S], &[(S, 1)]),
+                ("camaguey-city", &[S, S, S], &[(S, 2)]),
             ]),
             [
                 "Police 1 → no other Guerrilla or cube is there",
-                "Underground(Syndicate) 3 → only pieces like it are there",
+                // Splitting 1 of 2 onto a bare Syndicate Guerrilla leaves a new position [1, 1].
+                "Underground(Syndicate) 2 → Underground(Syndicate)",
+                "Underground(Syndicate) 1 → only pieces like it are there",
             ]
         );
-        // Whichever of the two gives, one of them holds 3, so the first offers it for both.
+        // Whichever of the two gives, one of them holds 3, so the first offers it for both;
+        // the 2-holder can also split 1 onto the 1-holder, which is unchanged ([1, 2] == [2, 1]).
         assert_eq!(
             lines_of(&[("havana", &[P, P], &[(P, 1), (P, 2)])]),
             ["Police 1 → Police+2"]
         );
+    }
+
+    /// #801: clicking a Cash icon beside a multi-Cash giver leaves that Cash (and any after it)
+    /// behind, updates the offered receivers and any pinned receiver, and clicking a dimmed icon
+    /// brings it back; single-amount splits and non-contiguous amounts ([1, 3]) work cleanly too.
+    #[test]
+    fn cash_icons_select_how_much_cash_transfers() {
+        // 1. 2 Cash on Police beside Troops + Directorio: default sends all 2; clicking Cash 2
+        // leaves 1 behind (sending 1 of 2), updating a pinned receiver to `:amount:1`, and
+        // clicking dimmed Cash 2 brings it back.
+        let view = at(7, &[("havana", &[P, P, T, D], &[(P, 2)])], &[]);
+        let mut ui = Interface::default();
+        let holder = "cash-transfer:havana:government:police:1";
+        let block = choice::transfers(&view, &ui).unwrap();
+        let line = &block.sections[0].lines[0];
+        assert_eq!(
+            (line.cash, line.sending, line.amounts.as_slice()),
+            (2, 2, &[1, 2][..])
+        );
+        assert_eq!(line.cash_toggle(1), None);
+        assert_eq!(line.cash_toggle(2), Some(1));
+        let full_to_dr = format!("{holder}:to:directorio:underground");
+        let half_to_dr = format!("{holder}:to:directorio:underground:amount:1");
+        assert!(block.choices().iter().any(|c| c.action() == full_to_dr));
+        assert!(block.choices().iter().all(|c| c.action() != half_to_dr));
+
+        // Pin and focus Directorio at 2 Cash, then click Cash 2 -> sending 1, both pin and
+        // focus move to `:amount:1`, and bare Police also appears as a receiver (splitting 2 into
+        // 1 + 1).
+        ui.choice.pinned = Some(full_to_dr.clone());
+        ui.choice.focus = Some(format!("option:{full_to_dr}"));
+        choose_amount(&view, &mut ui, holder, 1);
+        assert_eq!(ui.choice.pinned.as_deref(), Some(half_to_dr.as_str()));
+        assert_eq!(
+            ui.choice.focus.as_deref(),
+            Some(format!("option:{half_to_dr}").as_str())
+        );
+        let block = choice::transfers(&view, &ui).unwrap();
+        let line = &block.sections[0].lines[0];
+        assert_eq!((line.sending, line.cash_toggle(2)), (1, Some(2)));
+        assert!(block.choices().iter().any(|c| c.action() == half_to_dr));
+        assert!(
+            block
+                .choices()
+                .iter()
+                .any(|c| c.action() == format!("{holder}:to:government:police:amount:1"))
+        );
+
+        // Pin and focus bare Police (only valid at amount 1), then bring Cash 2 back -> both
+        // pin and focus clear cleanly.
+        let half_to_police = format!("{holder}:to:government:police:amount:1");
+        ui.choice.pinned = Some(half_to_police.clone());
+        ui.choice.focus = Some(format!("option:{half_to_police}"));
+        choose_amount(&view, &mut ui, holder, 2);
+        assert_eq!(ui.choice.pinned, None);
+        assert_eq!(ui.choice.focus, None);
+
+        // 2. Single-amount partial split: 2 Police alone with 2 Cash on one -> only amount 1 is
+        // offered, so sending defaults to 1 (icon 2 left behind) with zero toggles.
+        let split_only = at(7, &[("havana", &[P, P], &[(P, 2)])], &[]);
+        let block = choice::transfers(&split_only, &Interface::default()).unwrap();
+        let line = &block.sections[0].lines[0];
+        assert_eq!(
+            (line.cash, line.sending, line.amounts.as_slice()),
+            (2, 1, &[1][..])
+        );
+        assert_eq!(line.cash_toggle(2), None);
+
+        // 3. Non-contiguous amounts [1, 3]: 2 Police alone holding 3 and 1 -> moving 2 is
+        // unchanged ([1, 3] == [3, 1]), so amounts are [1, 3]; icon 2 switches 3 -> 1 and
+        // icon 3 switches 1 -> 3, with hover plates staying inside the panel.
+        let gap = at(7, &[("havana", &[P, P], &[(P, 3), (P, 1)])], &[]);
+        let mut ui = Interface::default();
+        let block = choice::transfers(&gap, &ui).unwrap();
+        let line = &block.sections[0].lines[0];
+        assert_eq!(
+            (line.cash, line.sending, line.amounts.as_slice()),
+            (3, 3, &[1, 3][..])
+        );
+        assert_eq!((line.cash_toggle(2), line.cash_toggle(3)), (Some(1), None));
+        let (said, [left, top, wide, high]) = block.words(&format!("{holder}-cash:2")).unwrap();
+        assert_eq!(said, "leave behind · send 1 of 3");
+        assert!(top + high <= block.bottom());
+        assert!(left >= fig::ROW_X && left + wide <= fig::ROW_X + fig::ROW_W + 0.1);
+        ui.choice.focus = Some(format!("option:{holder}-cash:2"));
+        choose_amount(&gap, &mut ui, holder, 1);
+        assert_eq!(
+            ui.choice.focus.as_deref(),
+            Some(format!("option:{holder}-cash:3").as_str())
+        );
+        let block = choice::transfers(&gap, &ui).unwrap();
+        let line = &block.sections[0].lines[0];
+        assert_eq!(
+            (line.sending, line.cash_toggle(2), line.cash_toggle(3)),
+            (1, None, Some(3))
+        );
+        let (said, _) = block.words(&format!("{holder}-cash:3")).unwrap();
+        assert_eq!(said, "send all 3");
+    }
+
+    /// #801: while Assassinate asks about Government Troop holder 1 and Troop holder 2 also holds
+    /// Cash, M26's Cash in the space transfers to Troop holder 2 and the panel lists it cleanly.
+    #[test]
+    fn assassinate_cash_panel_lists_the_non_target_holder() {
+        let mut s = start(
+            7,
+            &[(
+                "camaguey-province",
+                &[D, D, T, T, MA],
+                &[(T, 1), (T, 1), (MA, 1)],
+            )],
+        );
+        s.eligible = [false, false, true, false];
+        let view = submitted(
+            s.game().unwrap(),
+            &[
+                "directorio:terror",
+                "directorio:assassinate",
+                "directorio:assassinate:space:camaguey-province",
+                "directorio:assassinate:target:government:troops:1",
+            ],
+        )
+        .observe();
+        assert!(choice::options_without_a_row(&view).is_empty());
+        let block = choice::transfers(&view, &Interface::default()).unwrap();
+        assert!(block.all_choices().iter().any(|c| {
+            c.action() == "cash-transfer:camaguey-province:26july:active:1:to:government:troops:2"
+        }));
+
+        // When Assassinate's target is the only other piece in the space, the refused row states
+        // that Assassinate's Cash question comes first (not "no other Guerrilla or cube is there").
+        let mut alone = start(7, &[("camaguey-province", &[D, T], &[(D, 1), (T, 1)])]);
+        alone.eligible = [false, false, true, false];
+        let view = submitted(
+            alone.game().unwrap(),
+            &[
+                "directorio:terror",
+                "directorio:assassinate",
+                "directorio:assassinate:space:camaguey-province",
+                "directorio:assassinate:target:government:troops:1",
+            ],
+        )
+        .observe();
+        let block = choice::transfers(&view, &Interface::default()).unwrap();
+        assert_eq!(block.too_wide(), [""; 0]);
+        let line = &block.sections[0].lines[0];
+        assert!(matches!(line.to, To::Nobody(_, ASSASSINATE_FIRST)));
     }
 
     /// The panel ends where the accepted drawing's sheets end, in reference px.
@@ -1116,29 +1525,37 @@ mod tests {
         ],
     ];
 
-    /// The steps on card 7 to the question that Syndicate's Finish asks the other owners of Cash.
-    const ASKED: &[&str] = &[
-        "government:pass",
-        "directorio:pass",
-        "syndicate:rally",
-        "paid-rally:havana:place:1",
-        "paid-rally:finish",
-        "paid-rally:decline-launder",
-    ];
-
     /// What is wrong with the panel at `view` for the human deciding and for an agent: every
-    /// transfer has its place, its line fits, and the panel ends above the seat cards.
+    /// transfer (full and partial) is reachable by Tab + Cash amount controls, its line fits, and
+    /// the panel ends above the seat cards.
     fn misplaced(what: &str, view: &Observation) -> Vec<String> {
         let mut wrong = choice::check_panel_row_and_commit_fit(view);
         let unlisted = choice::options_without_a_row(view);
         wrong.extend(unlisted.iter().map(|act| format!("{act} has no place")));
         for agents in [&[][..], &[view.owner]] {
             let ui = seated(agents);
-            let stops = choice::panel_focusable(view, &ui);
+            let mut reached: std::collections::BTreeSet<String> =
+                choice::panel_focusable(view, &ui)
+                    .into_iter()
+                    .map(|(s, _)| s)
+                    .collect();
+            // Every Cash amount toggle reachable by Tab exposes its receivers' Tab stops.
+            for (_, action) in choice::panel_focusable(view, &ui) {
+                if let Action::CashAmount(holder, amount) = action {
+                    let mut toggled = seated(agents);
+                    choose_amount(view, &mut toggled, &holder, amount);
+                    for (s, _) in choice::panel_focusable(view, &toggled) {
+                        reached.insert(s);
+                    }
+                    if let Some(extents) = choice::over_the_seat_cards(view, &toggled) {
+                        wrong.push(format!("agents {agents:?}, {holder}={amount}: {extents}"));
+                    }
+                }
+            }
             for choice in &view.choices {
                 let transfers = cash_transfer::is_transfer(choice.action());
                 let stop = format!("option:{}", choice.action());
-                if transfers && ui.can_confirm(choice) && stops.iter().all(|(s, _)| *s != stop) {
+                if transfers && ui.can_confirm(choice) && !reached.contains(&stop) {
                     wrong.push(format!("agents {agents:?}: Tab does not reach {stop}"));
                 }
             }
@@ -1151,14 +1568,16 @@ mod tests {
             .collect()
     }
 
-    /// #821: the panel ends above the seat cards with 1 to 4 holders, in the fullest space, and
-    /// with the tallest lines there can be, at each of [`DECISIONS`] and at the question of
-    /// Syndicate's Finish. A long DONE list is #822's.
+    /// #821, #801: the panel ends above the seat cards with 1 to 4 holders, in the fullest space,
+    /// with stacked Cash (partial transfers), and with the tallest lines there can be, at each of
+    /// [`DECISIONS`]. A long DONE list is #822's.
     #[test]
-    fn the_panel_ends_above_the_seat_cards_at_each_menu_operation_and_question() {
+    fn the_panel_ends_above_the_seat_cards_at_each_menu_and_operation() {
         let mut boards: Vec<(String, Board)> = (1..=4)
             .map(|holders| (format!("{holders} holders"), &FOUR[..holders]))
             .collect();
+        let stacked: Board = &[("havana", &[T, P, P, M, D, S], &[(P, 3), (D, 1)])];
+        boards.push(("stacked Cash".into(), stacked));
         boards.push(("the fullest space".into(), FULLEST));
         boards.extend(TALLEST.map(|board| ("the tallest lines".into(), board)));
         boards.extend(TALLEST_OF_OTHERS.map(|board| ("the tallest lines".into(), board)));
@@ -1168,16 +1587,6 @@ mod tests {
                 let what = format!("{name}, {}", steps.last().unwrap_or(&"the first menu"));
                 wrong.extend(misplaced(&what, &at(7, board, steps)));
             }
-        }
-        for (name, board) in [
-            ("one in each of 4 spaces", FOUR),
-            ("the fullest space", FULLEST),
-            ("all 4 Government's", TALLEST[1]),
-        ] {
-            let view = at(7, board, ASKED);
-            let asked = view.cash_ask.is_some();
-            assert!(asked, "{name}: Syndicate's Finish asks about the Cash");
-            wrong.extend(misplaced(&format!("{name}, the question at Finish"), &view));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }

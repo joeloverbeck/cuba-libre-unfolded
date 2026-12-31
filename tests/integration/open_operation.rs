@@ -249,7 +249,6 @@ fn routes() -> [Route; 11] {
             "reprisal:here:sierra-maestra",
             &["sweep:finish"],
         ),
-        // Its Finish asks Government about the Cash before it records the Construct.
         route(
             Syndicate,
             SpecialActivity::Profit,
@@ -261,7 +260,7 @@ fn routes() -> [Route; 11] {
                 "profit:place:havana:government:police",
             ],
             "profit:commit",
-            &["end-construct", "keep-cash"],
+            &["end-construct"],
         ),
         route(
             Syndicate,

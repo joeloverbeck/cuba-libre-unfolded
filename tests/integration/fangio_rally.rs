@@ -24,7 +24,6 @@
 //!   away the last Resource; after removing a needed piece, a paid space then finishes
 //!   Rally with that removal kept.
 use super::persistence::{SPLIT, havana_tie};
-use super::raul::keep_cash;
 use super::session::act;
 use crate::seated;
 use cuba_libre_unfolded::editions::Editions;
@@ -91,7 +90,6 @@ pub(super) fn open_card_21_with_government_cash(mut session: Session) -> Session
         "profit:place:havana:government:troops",
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
     ] {
         act(&mut session, action);
@@ -388,7 +386,6 @@ fn both_fangio_event_endings_offer_rally_and_apply_live_havana_and_camaguey_rule
     );
     assert_eq!(unshaded.observe(), unshaded_launder);
     act(&mut unshaded, "paid-rally:decline-launder");
-    keep_cash(&mut unshaded);
     let unshaded_done = unshaded.observe();
     assert_eq!(
         unshaded_done.eligibility.eligible,
@@ -535,7 +532,6 @@ fn both_fangio_event_endings_offer_rally_and_apply_live_havana_and_camaguey_rule
             .any(|c| c.action() == "paid-rally:launder:other" && !c.supported)
     );
     act(&mut shaded, "paid-rally:decline-launder");
-    keep_cash(&mut shaded);
     let shaded_done = shaded.observe();
     assert_eq!(shaded_done.eligibility.eligible, [false, true, false, true]);
     assert_eq!(shaded_done.cash_available, 2);
@@ -816,7 +812,6 @@ fn paid_no_effect_finish_unpaid_refusal_and_side_decisions_work_across_open_rall
         );
         assert!(pending.eligibility.next_card.is_none());
         act(&mut s, "paid-rally:decline-launder");
-        keep_cash(&mut s);
         let settled = s.observe();
         assert_eq!(settled.eligibility.eligible, [false, true, false, true]);
         assert_eq!(settled.cash_available, 3);
@@ -1198,7 +1193,6 @@ fn played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens()
             "profit:place:havana:directorio:underground",
             "profit:commit",
             "end-construct",
-            "keep-cash",
             "advance-card",
             "event:unshaded",
             "fangio:shift:havana",
@@ -1502,8 +1496,11 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
         .find(|c| c.action() == "paid-rally:decline-launder")
         .unwrap();
     let decline_preview = decline.preview.as_ref().expect("decline preview");
-    // Government, which holds Cash, answers before the card settles (R 4.5.2).
-    assert_eq!(decline_preview.next_card, None);
+    // Declining Launder settles the card directly (#801: no separate Cash question at Finish).
+    assert_eq!(
+        decline_preview.next_card,
+        Some(expected_card_22_rally_eligibility())
+    );
     for act_name in ["paid-rally:launder:own", "paid-rally:launder:other"] {
         let opt = pending
             .choices
@@ -1591,15 +1588,11 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     assert_eq!(reopened_pending.observe(), pending);
     assert_eq!(reopened_pending.proclamations().len(), 1);
 
-    // Finish without laundering, and Government keeps its Cash -> settles card 21, adjusts
-    // Eligibility once, preserves Cash.
+    // Finish without laundering -> settles card 21 directly, adjusts Eligibility once,
+    // preserves Cash (#801: no separate Cash question at Finish).
     act(&mut reopened_pending, "paid-rally:decline-launder");
-    let asked = reopened_pending.observe();
-    assert_eq!(asked.cash_ask, Some(Government));
-    let asked_bytes = std::fs::read(&shaded_path).unwrap();
-    act(&mut reopened_pending, "keep-cash");
     let settled = reopened_pending.observe();
-    assert_eq!(settled.revision, pending.revision + 2);
+    assert_eq!(settled.revision, pending.revision + 1);
     assert_eq!(settled.current_card, 21);
     assert_eq!(settled.preview_card, Some(22));
     assert_eq!(settled.cards.preview.as_ref().unwrap().title, "Raúl");
@@ -1710,7 +1703,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     // Same-build reopen after settlement and recovery from `.previous`.
     assert_eq!(
         std::fs::read(unfolded_record_replacement::previous_path(&shaded_path)).unwrap(),
-        asked_bytes
+        pending_bytes
     );
     drop(reopened_pending);
     let reopened_settled = Session::open(&shaded_path, None).unwrap();
@@ -1724,8 +1717,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     )
     .unwrap();
     let mut recovered = Session::open(&recovered_path, None).unwrap();
-    assert_eq!(recovered.observe(), asked);
-    act(&mut recovered, "keep-cash");
+    assert_eq!(recovered.observe(), pending);
+    act(&mut recovered, "paid-rally:decline-launder");
     assert_eq!(recovered.observe(), settled);
 
     // 2. Own-faction Cash ONLY on card 21 (played route: no card 20 Profit Cash; shaded Fangio
@@ -1922,7 +1915,6 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
 
     // Confirm Finish without laundering -> settles card 21, retains Government + Syndicate Cash!
     act(&mut a, "paid-rally:decline-launder");
-    keep_cash(&mut a);
     let settled = a.observe();
     assert_eq!(settled.current_card, 21);
     assert_eq!(settled.preview_card, Some(22));
@@ -2066,7 +2058,6 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
         "profit:place:havana:directorio:underground",
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
         "event:unshaded",
         "fangio:shift:havana",
@@ -2107,7 +2098,6 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
         ]
     );
     act(&mut c, "paid-rally:decline-launder");
-    keep_cash(&mut c);
     let settled_c = c.observe();
     assert_eq!(settled_c.cash_available, 3);
     assert_eq!(settled_c.eligibility.eligible, [false, true, false, true]);
@@ -2226,7 +2216,6 @@ fn open_paid_rally_dispatch_preserves_state_precedence_and_card_boundaries() {
 
     // 6. Settled card 21 after declining Launder: only Advance, Raúl in preview.
     act(&mut s, "paid-rally:decline-launder");
-    keep_cash(&mut s);
     let settled = s.observe();
     super::raul::assert_only_advance(&settled);
     assert_eq!(settled.preview_card, Some(22));

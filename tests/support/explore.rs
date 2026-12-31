@@ -216,9 +216,6 @@ pub fn finish_rally_placing_nothing(game: &mut Game) {
     {
         choose(game, "paid-rally:decline-launder");
     }
-    while game.observe().cash_ask.is_some() {
-        choose(game, "keep-cash");
-    }
 }
 
 /// The choices explored. Of the transfer amounts: 1 and the largest offered in each

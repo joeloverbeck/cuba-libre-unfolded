@@ -314,19 +314,10 @@ mod tests {
             .unwrap_or_else(|e| panic!("{action}: {e}"));
     }
 
-    /// Decides `action`, and then that each owner asked about its Cash keeps it.
+    /// Decides `action`.
     fn step(game: &mut Game, route: &str, action: &str, out: &mut Vec<(String, Game)>) {
         decide(game, action);
         out.push((format!("{route}:{action}"), game.clone()));
-        keep(game, route, out);
-    }
-
-    /// Decides that each owner asked about its Cash keeps it.
-    fn keep(game: &mut Game, route: &str, out: &mut Vec<(String, Game)>) {
-        while game.observe().cash_ask.is_some() {
-            decide(game, "keep-cash");
-            out.push((format!("{route}:keep-cash"), game.clone()));
-        }
     }
 
     /// The real positions the tests reach on cards 17 to 22, each after the actions
@@ -347,7 +338,6 @@ mod tests {
             for action in route {
                 decide(&mut game, action);
                 out.push(((*action).to_owned(), game.clone()));
-                keep(&mut game, action, out);
             }
             game
         };
@@ -1133,25 +1123,6 @@ mod tests {
                 num(a) == Some(held(before))
                     && num(b) == Some(held(after))
                     && num(n) == Some(held(before) - held(after)),
-            );
-        }
-        // "Government keeps its Cash", which the question asked of it.
-        if let Some(f) = item.strip_suffix(" keeps its Cash").and_then(faction_named) {
-            let held =
-                |v: &Observation| v.spaces.iter().map(|s| s.cash.clone()).collect::<Vec<_>>();
-            return Some(
-                before.cash_ask == Some(f)
-                    && after.cash_ask != Some(f)
-                    && held(before) == held(after),
-            );
-        }
-        // "Government transfers its Cash or keeps it before Syndicate's action ends".
-        if let Some((who, acts)) = item.split_once(" transfers its Cash or keeps it before ") {
-            let acts = acts.strip_suffix("'s action ends").and_then(faction_named);
-            return Some(
-                after.cash_ask == Some(faction_named(who)?)
-                    && acts.is_some()
-                    && after.executing == acts,
             );
         }
         if item == "Profit is then used for this action (R 4.1, 4.5.1)" {

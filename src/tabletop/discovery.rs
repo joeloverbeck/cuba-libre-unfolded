@@ -406,11 +406,11 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
                     batch.subtitle_notes += 1;
                 }
                 let panel_text = choice::panel_lines(&view);
-                // The option rows, and the Cash transfers below them (#821).
+                // The option rows, and the Cash transfers below them (#821, #801).
                 let block = choice::transfers(&view, &Interface::default());
                 let rows: Vec<&Choice> = choice::panel_rows(&view, &Interface::default())
                     .map(|(row, _)| row)
-                    .chain(block.iter().flat_map(|block| block.choices()))
+                    .chain(block.iter().flat_map(|block| block.all_choices()))
                     .collect();
                 let dropped = choice::options_without_a_row(&view);
                 if !dropped.is_empty() {
@@ -3179,9 +3179,6 @@ fn drawn_results_are_what_changed_on_the_board() {
         let mut last = (None, vec![]);
         // What Attack changed since it paid for its last space, which its one item tells.
         let mut attacked = Change::new();
-        // Moves committed by Syndicate's `march:finish` while a Cash question hides the DONE
-        // list until the last Cash owner answers and the ended panel reveals them (#798).
-        let mut deferred_march: Option<Change> = None;
         for _ in 0..500 {
             let view = game.observe();
             let Some(action) = explore::pick_any(&view, &mut picks) else {
@@ -3210,14 +3207,6 @@ fn drawn_results_are_what_changed_on_the_board() {
             // Profit's item says later whether its Cash still lies where Profit put it.
             done.retain(|item| action == "profit:commit" || !item.text.starts_with("Profit · "));
             let change = board_change(&view, &after);
-            let revealed_march = if action == "march:finish" && after.cash_ask.is_some() {
-                deferred_march = Some(change.clone());
-                None
-            } else if after.cash_ask.is_none() {
-                deferred_march.take()
-            } else {
-                None
-            };
             let attacks = action.starts_with("attack:") && action != "attack:finish";
             if attacks {
                 if commit.space().is_some() {
@@ -3228,13 +3217,7 @@ fn drawn_results_are_what_changed_on_the_board() {
                 }
                 attacked.retain(|_, n| *n != 0);
             }
-            let whole = if attacks {
-                &attacked
-            } else if let Some(deferred) = &revealed_march {
-                deferred
-            } else {
-                &change
-            };
+            let whole = if attacks { &attacked } else { &change };
             for (list, items, change) in [
                 ("ON COMMIT", commit.on_commit(), &change),
                 ("DONE", &done[..], whole),
@@ -3256,7 +3239,6 @@ fn drawn_results_are_what_changed_on_the_board() {
                     let kind = match (&view.terror, &view.march, action.split(':').next().unwrap())
                     {
                         _ if action.starts_with("directorio:assassinate:") => "assassinate",
-                        _ if list == "DONE" && revealed_march.is_some() => "Syndicate's March",
                         (Some(terror), _, "terror") => match terror.faction {
                             Faction::M26 => "26July's Terror",
                             Faction::Directorio => "Directorio's Terror",

@@ -332,6 +332,8 @@ enum Action {
     Commit(Faction, u64),
     /// An option row of the panel: pins (or unpins) its briefing.
     Pin(String),
+    /// A Cash icon beside a giving piece on the panel: sets how many Cash markers it transfers.
+    CashAmount(String, u8),
     /// Shows a page of a list that is longer than its panel has room for ([`pages`]).
     Page(pages::Page),
     /// A completed action row of the Sequence of Play record: hover/focus disclosure only.
@@ -1303,7 +1305,12 @@ fn hover_disclosures(
                 Action::Card(slot) => Some(Target::Card(slot)),
                 Action::Pile(pile) => Some(Target::Pile(pile)),
                 Action::Quit => Some(Target::Top(top::Item::SaveQuit)),
-                Action::Decision(..) | Action::Unsupported(_) | Action::Pin(_) if !rested => {
+                Action::Decision(..)
+                | Action::Unsupported(_)
+                | Action::Pin(_)
+                | Action::CashAmount(..)
+                    if !rested =>
+                {
                     Some(Target::Choice(control.name.clone()))
                 }
                 Action::Submit(..) if !rested && profit_tags::is_tag(&control.name) => {
@@ -1491,6 +1498,9 @@ fn click(
             decide(&mut play, &mut ui, *owner, *rev, &control.name);
         }
         Action::Pin(_) | Action::Page(_) => choice::activate(&mut ui, &control.action),
+        Action::CashAmount(holder, amount) => {
+            cash_transfers::choose_amount(&play.game().observe(), &mut ui, holder, *amount);
+        }
         Action::Unsupported(reason) => notice::refuse(&mut ui, reason.clone()),
         Action::DismissNotice => notice::put_away(&mut ui),
         Action::Transfer(input) => transfer::input(&mut ui, &play.game().observe(), *input),
@@ -1624,7 +1634,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             .find(|s| s.id == id)
             .map_or(id.to_owned(), |s| s.name.clone())
     };
-    if let Some(cash) = crate::game::cash_transfer::notice(previous, after, action) {
+    if let Some(cash) = crate::game::cash_transfer::notice(previous, action) {
         return cash;
     }
     // What a Pass leads to: the card's end or the next faction's decision.
@@ -1882,7 +1892,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             after.eligibility.first.name(),
         ),
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
-        "end-assault" => format!("{}. Saved.", after.operation),
+        "end-assault" | "end-construct" => format!("{}. Saved.", after.operation),
         _ if crate::Game::assault_payment_space(action).is_some() => {
             let result = after.assault_paid.last().expect("Assault payment has a record");
             format!("Assault resolved in {}. Saved.", result.space_name())
@@ -2707,10 +2717,10 @@ mod tests {
         );
     }
 
-    /// The notices of a Cash owner's commits on card 17 (#560) and of the Finish that asks
-    /// one name the pieces, the owner and who is asked next, or that the card is recorded.
+    /// The notices of a Cash owner's transfers (#560, #801) name the pieces and the owner,
+    /// and Syndicate's Finish settles card 17 directly without a separate question.
     #[test]
-    fn the_cash_transfer_notices_state_the_move_and_the_question() {
+    fn the_cash_transfer_notices_state_the_move() {
         let mut game = Game::opening_with_seed(5);
         for action in [
             "pass",
@@ -2730,20 +2740,14 @@ mod tests {
                 "Havana: 1 Cash goes from Government's Police to Government's Troops, Government still owns it. Saved.",
             ),
             (
-                "end-construct",
-                "Syndicate has finished. Government transfers its Cash or keeps it. Saved.",
-            ),
-            (
                 "cash-transfer:havana:government:troops:1:to:directorio:underground",
-                "Havana: 1 Cash goes from Government's Troops to Directorio's Guerrilla (Underground), Directorio owns it. Directorio transfers its Cash or keeps it. Saved.",
-            ),
-            (
-                "keep-cash",
-                "Directorio keeps its Cash. Eligibility for card 18 recorded. Saved.",
+                "Havana: 1 Cash goes from Government's Troops to Directorio's Guerrilla (Underground), Directorio owns it. Saved.",
             ),
         ] {
             assert_eq!(noticed(&mut game, action, |_, _| {}), expected);
         }
+        let settled = noticed(&mut game, "end-construct", |_, _| {});
+        assert!(settled.contains("Card 17 ended"), "{settled}");
     }
 
     /// A Terror notice words the authority's preview of that Terror, which committing

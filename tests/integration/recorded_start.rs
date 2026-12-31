@@ -6,10 +6,7 @@ use super::{card_17_seats::Seats, persistence::reseal, random_play::Match, sessi
 use crate::routes::CARDS_17_TO_22;
 use cuba_libre_unfolded::{
     CashHolder, Choice, Faction, Group, HeldCash, Kind, Refusal, SequenceBox, Space, Start, State,
-    UsAlliance,
-    faction_seats::{Player, View},
-    save::Session,
-    title,
+    UsAlliance, save::Session, title,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -1246,15 +1243,13 @@ fn three_cash_owners() -> Start {
     start
 }
 
-/// Every faction holding Cash that it could transfer is asked once when another finishes
-/// a paid Rally (local policy, “Voluntary Cash transfers”; R 4.5.2). Directorio does here, so 26July
-/// and Syndicate are asked in turn, and Directorio, which could transfer before it finished,
-/// is not.
+/// #801: Finish records the Operation directly with no separate Cash question; every Cash
+/// owner could already transfer at every decision before it (R 4.5.2).
 #[test]
-fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
+fn a_finish_records_without_asking_other_cash_owners() {
     let mut start = three_cash_owners();
     start.eligible = [false, false, true, true];
-    let mut rally = played(
+    let rally = played(
         &start,
         &[
             "directorio:rally",
@@ -1263,35 +1258,20 @@ fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
             "paid-rally:decline-launder",
         ],
     );
-    for owner in [Faction::M26, Faction::Syndicate] {
-        let asked = rally.now();
-        assert_eq!(asked.owner, owner);
-        assert_eq!(asked.executing, Some(Faction::Directorio));
-        assert!(
-            asked
-                .choices
-                .iter()
-                .filter(|choice| choice.action().starts_with("cash-transfer:"))
-                .all(|choice| choice.explanation.contains("Directorio's Finish")),
-            "{:?}",
-            asked.choices
-        );
-        for seat in [Faction::M26, Faction::Government] {
-            let told = View::of(asked, rally.reports.all(), &[], seat, [Player::Agent; 4]);
-            let stand = serde_json::to_string(&told).unwrap();
-            assert!(stand.contains("Directorio has finished."), "{stand}");
-            assert!(!stand.contains("Syndicate has finished"), "{stand}");
-        }
-        rally.play(&["keep-cash"]);
-    }
     let recorded = rally.now();
-    assert!(recorded.executing.is_none() && recorded.cash_ask.is_none());
+    assert!(recorded.executing.is_none());
     assert!(
         recorded
             .eligibility
             .card_actions
             .iter()
             .any(|action| action.faction == Faction::Directorio)
+    );
+    assert!(
+        recorded
+            .choices
+            .iter()
+            .all(|choice| choice.action() != "keep-cash")
     );
 }
 
@@ -1301,7 +1281,7 @@ fn a_finish_asks_every_other_cash_owner_and_not_the_faction_that_finished() {
 fn directorio_s_rally_after_the_event_does_not_give_syndicate_s_box_note() {
     let mut start = three_cash_owners();
     start.eligible = [false, true, true, false];
-    let mut rally = played(
+    let rally = played(
         &start,
         &[
             "event:shaded",
@@ -1310,21 +1290,20 @@ fn directorio_s_rally_after_the_event_does_not_give_syndicate_s_box_note() {
             "subvert",
             "subvert:camaguey-province",
             "paid-rally:las-villas:place:1",
-            "paid-rally:finish",
         ],
     );
-    rally.play(&["keep-cash"]);
-    // Syndicate, the last asked, records Directorio's Operation with its answer.
-    let keep = offered(&rally, "keep-cash");
-    let preview = keep.preview.as_ref().unwrap();
-    assert_eq!(keep.owner, Faction::Syndicate);
+    // Finish directly records Directorio's Operation (#801: no separate Cash question).
+    let finish = offered(&rally, "paid-rally:finish");
+    let preview = finish.preview.as_ref().unwrap();
+    assert_eq!(finish.owner, Faction::Directorio);
     assert_eq!(preview.records, Some(SequenceBox::OperationAfterEvent));
     assert!(
-        keep.rule_notes
+        finish
+            .rule_notes
             .iter()
             .all(|note| !note.contains("Syndicate's Rally")),
         "{:?}",
-        keep.rule_notes
+        finish.rule_notes
     );
 }
 

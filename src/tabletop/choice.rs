@@ -262,6 +262,10 @@ pub(super) struct State {
     pub pinned: Option<String>,
     /// The control that has keyboard focus, by its seat name.
     pub focus: Option<String>,
+    /// How many Cash markers each giving holder sends on the panel (#801), by holder action
+    /// prefix (`cash-transfer:<space>:<holder>`). Missing entries use the holder's maximum offered
+    /// amount.
+    pub cash_send: std::collections::BTreeMap<String, u8>,
     /// The page of a March's, Garrison's or Sweep's plan.
     pub planned: planned::State,
     /// The page of a long DONE list, counted back from its newest.
@@ -275,17 +279,33 @@ impl State {
     pub fn decided(&mut self, view: &Observation) {
         self.pinned = None;
         self.focus = None;
+        self.cash_send.clear();
         self.done = 0;
         self.planned.decided(view);
     }
-    /// An agent's decision committed: what the human pinned and focused stays (#197,
-    /// correction 2), but the pin of a planned group goes when the plan changes.
-    pub fn agent_decided(&mut self, after: &Observation) {
+    /// An agent's decision committed: while an agent decides, what the human pinned and focused
+    /// stays (#197, correction 2), except a planned group when the plan changed or a Cash
+    /// transfer no longer offered. When the human decides (the agent made an out-of-turn Cash
+    /// transfer), any pin no longer offered goes.
+    pub fn agent_decided(&mut self, after: &Observation, human_decides: bool) {
         self.done = 0;
         // A planned group is pinned by its place, which another group may have taken.
         if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
         }
+        if self.pinned.as_deref().is_some_and(|act| {
+            (human_decides || crate::game::cash_transfer::is_transfer(act))
+                && after.choices.iter().all(|c| c.action() != act)
+        }) {
+            self.pinned = None;
+        }
+        self.cash_send.retain(|holder, _| {
+            after.choices.iter().any(|c| {
+                c.action()
+                    .strip_prefix(holder.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(":to:"))
+            })
+        });
     }
     /// Closes the pinned tag: a space or piece popover opened on the map wins over it (owner's
     /// clash rule, #58).
@@ -893,7 +913,7 @@ pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRallyView> {
 /// tell: while a request for Resources waits, it is the giver and not the one that executes
 /// (#775). During Assault the rows follow the map line and the record of paid spaces (#169).
 fn compact_rows(view: &Observation) -> bool {
-    view.executing.is_some() || view.cash_ask.is_some() || shown_rally(view).is_some()
+    view.executing.is_some() || shown_rally(view).is_some()
 }
 
 /// Whether the action menu lists the card's Event: the 2nd Eligible's does only after an
@@ -1723,17 +1743,6 @@ const TWELVE_NONE: &str =
 /// record, shown while the next faction decides, is of 26July's ended Event, not this
 /// decision's action, so it is a rule note (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
-    if view.cash_ask.is_some() {
-        let mut text = PanelText::uninstructed();
-        text.notes(std::iter::once((
-            "cash-ask-note".into(),
-            format!(
-                "Each other faction holding Cash is asked once, {} (local policy; R 4.5.2).",
-                crate::game::cash_transfer::before_the_action_ends(view.executing)
-            ),
-        )));
-        return text;
-    }
     if view.infiltrate_open {
         return PanelText::instructed(
             "infiltrate-map-line",
@@ -2798,11 +2807,10 @@ fn giver_decides(giver: Faction) -> String {
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
 pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
-    // Whom Finish asks about Cash follows the Operation just finished, not another faction's
-    // turn. Removal in a paid Rally and Launder after it have two lines of their own.
+    // Removal in a paid Rally and Launder after it have two lines of their own.
     let rally_s_own =
         shown_rally(view).is_some_and(|rally| rally.launder_pending || view.removal.is_some());
-    if view.cash_ask.is_some() || rally_s_own {
+    if rally_s_own {
         return None;
     }
     if !view.event_pending
@@ -2850,13 +2858,6 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool) -> String {
-    if let Some(asked) = view.cash_ask {
-        return format!(
-            "{} its Operation.\n{}.",
-            crate::game::cash_transfer::has_finished(view.executing),
-            crate::game::cash_transfer::asks(asked)
-        );
-    }
     if view.infiltrate_open {
         return "Special Activity · 0 Resources".into();
     }
@@ -3427,9 +3428,6 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 
 /// The decision panel's heading: the faction and what it is doing.
 pub(super) fn panel_title(view: &Observation) -> String {
-    if let Some(asked) = view.cash_ask {
-        return format!("{} · Cash", asked.name());
-    }
     if view.infiltrate_open {
         return "26July · Infiltrate".into();
     }
@@ -3650,6 +3648,7 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
                 _ => "Choose a holder on the map first",
             }),
         ),
+        muscle::COMMIT if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         muscle::COMMIT => (
             "CHOOSE FIRST",
             Some(match &view.muscle {
@@ -3722,7 +3721,7 @@ pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     let list = planned::list(view, &ui);
     let groups = || list.iter().flat_map(|list| &list.groups);
     let block = transfers(view, &ui);
-    let lines = || block.iter().flat_map(|block| block.choices());
+    let lines = || block.iter().flat_map(|block| block.all_choices());
     let (listed, options): (Vec<_>, Vec<_>) = panel_options(view, &ui).partition(|choice| {
         let act = choice.action();
         planned::removes(act) || crate::game::cash_transfer::is_transfer(act)
@@ -3765,7 +3764,7 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     }
     let block = transfers(view, &ui);
     violations.extend(block.iter().flat_map(|block| block.too_wide()));
-    let transfers = block.iter().flat_map(|block| block.choices());
+    let transfers = block.iter().flat_map(|block| block.all_choices());
     let mut commit_fits = |act: &str| {
         ui.choice.pinned = Some(act.to_owned());
         let button = commit(view, &ui);
@@ -3956,7 +3955,7 @@ pub(super) fn panel(
     s: f32,
     o: Vec2,
 ) {
-    let executor = view.cash_ask.or(view.executing).unwrap_or(view.owner);
+    let executor = view.executing.unwrap_or(view.owner);
     let emblem_faction = if view.manifesto.is_some() && view.event_pending {
         view.owner
     } else {
@@ -4686,6 +4685,9 @@ pub(super) fn keys(
             proclamation_composer::open(&play, &mut ui);
         }
         Action::Pin(_) => activate(&mut ui, &action),
+        Action::CashAmount(holder, amount) => {
+            cash_transfers::choose_amount(&view, &mut ui, &holder, amount);
+        }
         Action::Page(page) => {
             activate(&mut ui, &action);
             pages::refocus(&view, &mut ui, page);
@@ -4876,13 +4878,25 @@ fn run_in(
 }
 
 /// What [`draw`] last drew: the revision, the shown option and whether it is pinned, the
-/// factions the human plays, on which the rows' places depend, and the window size.
-type Drawn = (u64, Option<(String, bool)>, [bool; 4], [u32; 2]);
+/// factions the human plays, the chosen Cash transfer amounts, and the window size.
+type Drawn = (
+    u64,
+    Option<(String, bool)>,
+    [bool; 4],
+    std::collections::BTreeMap<String, u8>,
+    [u32; 2],
+);
 
 /// The state [`draw`] draws from: it draws again when this changes.
 fn drawn(revision: u64, wanted: Option<&(String, bool)>, ui: &Interface, size: [f32; 2]) -> Drawn {
     let size = size.map(f32::to_bits);
-    (revision, wanted.cloned(), ui.played(), size)
+    (
+        revision,
+        wanted.cloned(),
+        ui.played(),
+        ui.choice.cash_send.clone(),
+        size,
+    )
 }
 
 /// Draws the briefing tag and the active row's outline when what they show changes.
@@ -4914,11 +4928,17 @@ pub(super) fn draw(
         return;
     };
     let view = game.observe();
+    let s = reference_pixel(&window);
+    let o = Vec2::new(window.width() - WIDTH * s, 0.);
+    let block = transfers(&view, &ui);
+    let said = block
+        .and_then(|block| cash_transfers::say(&mut commands, &art, &block, &option, pinned, s, o));
+    if let Some(words) = said {
+        commands.entity(words).insert((Tag, layers::Beneath));
+    }
     let Some(briefing) = briefing::content(&view, &option) else {
         return;
     };
-    let s = reference_pixel(&window);
-    let o = Vec2::new(window.width() - WIDTH * s, 0.);
     let at = |x: f32, y: f32| o + Vec2::new(rx(x), ry(y)) * s;
     // The active row's outline.
     let line = planned::list(&view, &ui).and_then(|list| list.line(&option));
@@ -4927,12 +4947,6 @@ pub(super) fn draw(
         commands
             .entity(plate)
             .insert((Tag, layers::Beneath, Part("option-active".into())));
-    }
-    let block = transfers(&view, &ui);
-    let said = block
-        .and_then(|block| cash_transfers::say(&mut commands, &art, &block, &option, pinned, s, o));
-    if let Some(words) = said {
-        commands.entity(words).insert((Tag, layers::Beneath));
     }
     if let Some([x, y, w, h]) = option_row(&view, &ui, &option) {
         let plate = picture(
@@ -5715,11 +5729,158 @@ mod tests {
         let mut ui = Interface::default();
         ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
         activate(&mut ui, &Action::Pin("kidnap:cancel".into()));
-        ui.choice.agent_decided(&after);
+        ui.choice.agent_decided(&after, ui.plays(after.owner));
         assert_eq!(ui.choice.pinned.as_deref(), Some("kidnap:cancel"));
         assert!(opened(&game, &ui, false));
         ui.choice.decided(&after);
         assert!(!opened(&game, &ui, false));
+    }
+
+    /// #801: when an agent makes an out-of-turn Cash transfer during the human's turn, a pin
+    /// whose choice disappeared goes, while a choice that is still offered stays pinned.
+    #[test]
+    fn an_agents_out_of_turn_cash_transfer_clears_a_vanished_pin_during_the_humans_turn() {
+        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            eligible: [false, false, false, true],
+            resources: [10, 10, 10, 15],
+            ..Start::standard(1)
+        };
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana
+            .pieces
+            .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+        havana.pieces.push(Group {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            count: 1,
+        });
+        havana.pieces.push(Group {
+            faction: Faction::Government,
+            kind: Kind::Police,
+            state: PieceState::Ordinary,
+            count: 1,
+        });
+        havana.cash.push(CashHolder {
+            faction: Faction::Directorio,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            cash: 2,
+        });
+        let mut game = start.game().unwrap();
+        for action in [
+            "syndicate:construct",
+            "bribe",
+            "bribe:flip:havana:directorio-underground:cash:2",
+        ] {
+            decide(&mut game, action);
+        }
+        let mut ui = Interface::default();
+        ui.seats[Faction::Directorio.index()] = crate::faction_seats::SeatState::Thinking;
+        activate(
+            &mut ui,
+            &Action::Pin("bribe:drop:flip:havana:directorio-underground:cash:2".into()),
+        );
+        // Directorio's agent transfers 1 of its 2 Cash out of turn while Syndicate decides.
+        let rev = game.observe().revision;
+        game.submit(
+            Faction::Directorio,
+            rev,
+            &format!(
+                "{rev}:cash-transfer:havana:directorio:underground:1:to:government:police:amount:1"
+            ),
+        )
+        .unwrap();
+        let after = game.observe();
+        assert_eq!(after.owner, Faction::Syndicate);
+        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned, None);
+
+        // Pin a choice that stays offered (`bribe:commit`), then Directorio moves its last Cash.
+        activate(&mut ui, &Action::Pin("bribe:commit".into()));
+        let rev = after.revision;
+        game.submit(
+            Faction::Directorio,
+            rev,
+            &format!("{rev}:cash-transfer:havana:directorio:underground:1:to:government:police:1"),
+        )
+        .unwrap();
+        let after = game.observe();
+        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned.as_deref(), Some("bribe:commit"));
+    }
+
+    /// #801: when a Cash transfer blocks Muscle's selected cubes and no other cubes can move,
+    /// the panel's pill and commit read the Cash transfer remedy rather than "Choose other cubes".
+    #[test]
+    fn muscle_commit_blocked_by_cash_reads_its_cash_remedy() {
+        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            eligible: [false, false, false, true],
+            resources: [10, 10, 10, 15],
+            ..Start::standard(1)
+        };
+        for space in &mut start.spaces {
+            if space.id == "santiago" {
+                space
+                    .pieces
+                    .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+                space.pieces.push(Group {
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: PieceState::Ordinary,
+                    count: 1,
+                });
+                space.pieces.push(Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: PieceState::Underground,
+                    count: 1,
+                });
+                space.cash.push(CashHolder {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: PieceState::Underground,
+                    cash: 1,
+                });
+            } else if space.id != "havana" {
+                space
+                    .pieces
+                    .retain(|g| !(g.faction == Faction::Government && g.kind == Kind::Police));
+            }
+        }
+        let mut game = start.game().unwrap();
+        for action in [
+            "syndicate:construct",
+            "muscle",
+            "muscle:to:havana",
+            "muscle:take:santiago:1",
+        ] {
+            decide(&mut game, action);
+        }
+        let rev = game.observe().revision;
+        game.submit(
+            Faction::M26,
+            rev,
+            &format!("{rev}:cash-transfer:santiago:26july:underground:1:to:government:police"),
+        )
+        .unwrap();
+        let view = game.observe();
+        let commit = view
+            .choices
+            .iter()
+            .find(|c| c.action() == crate::game::muscle::COMMIT)
+            .unwrap();
+        assert_eq!(refusal_pill(&view, commit), Some("NOT YET"));
+        assert_eq!(
+            refusal_words(&view, commit),
+            "Government transfers its Cash there"
+        );
     }
 
     /// While an agent's faction decides, no stop submits anything: the strip's Take back
@@ -7831,46 +7992,15 @@ mod tests {
         );
     }
 
-    /// Syndicate's Finish asks Government: the panel names it, lists its transfers and
-    /// Keep the Cash, and nothing of Syndicate's, and says it is asked once.
+    /// #801: Syndicate's Finish settles card 17 directly without a separate Cash question.
     #[test]
-    fn the_question_at_finish_is_the_asked_faction_s_panel() {
+    fn syndicate_finish_settles_without_a_separate_cash_question() {
         let mut game = card_17_cash();
         decide(&mut game, "end-construct");
         let view = game.observe();
-        assert_eq!(view.cash_ask, Some(Faction::Government));
-        assert_eq!(panel_title(&view), "Government · Cash");
-        assert_eq!(
-            panel_subtitle(&view, Faction::Government, false),
-            "Syndicate has finished its Operation.\nGovernment transfers its Cash or keeps it."
-        );
-        let text = panel_lines(&view);
-        assert!(text.lists.is_empty());
-        assert!(text.lines.iter().all(|l| l.kind == LineKind::RuleNote));
-        let words: Vec<String> = (text.lines.iter())
-            .map(|line| line.words.replace('\n', " "))
-            .collect();
-        assert_eq!(
-            words.join(" "),
-            "Each other faction holding Cash is asked once, before Syndicate's action ends (local policy; R 4.5.2)."
-        );
-        let mut ui = Interface::default();
-        assert_eq!(listed(&view, &ui), ["keep-cash", TO_TROOPS, TO_DIRECTORIO]);
-        ui.choice.pinned = Some("keep-cash".into());
-        assert_eq!(commit(&view, &ui).label, "Keep the Cash");
-        let briefing = super::super::briefing::content(&view, "keep-cash").unwrap();
-        let said: Vec<String> = briefing
-            .entries
-            .iter()
-            .flat_map(|e| said(&e.items))
-            .collect();
-        assert_eq!(said[0], "Government keeps its Cash");
-        assert_eq!(check_panel_row_and_commit_fit(&view), [""; 0]);
-        // While an agent holds Government the human reads the question and confirms nothing.
-        ui = seated(&[Faction::Government]);
-        assert_eq!(listed(&view, &ui), ["keep-cash"]);
-        ui.choice.pinned = Some("keep-cash".into());
-        assert!(!commit(&view, &ui).enabled);
+        assert!(view.card_complete());
+        assert_eq!(view.choices.len(), 1);
+        assert_eq!(view.choices[0].action(), "advance-card");
     }
 
     /// Decisions from the opening (seed 5) that grant 26July the free Rally in each other

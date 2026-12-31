@@ -88,7 +88,6 @@ pub(super) fn advance_to_fangio(mut session: Session) -> Session {
         "profit:place:havana:government:troops",
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
     ] {
         act(&mut session, action);

@@ -459,7 +459,6 @@ fn cash_placed_before_rally_belongs_to_government_and_leaves_a_space_owed() {
     let paid = session.game().observe();
     assert_eq!(paid.resources[3], 0);
     act(&mut session, "paid-rally:finish");
-    act(&mut session, "keep-cash");
     act(&mut session, "advance-card");
     assert_eq!(cash(&session.game().observe()), [("havana", Government, 1)]);
 }
@@ -550,10 +549,6 @@ fn profit_before_rally_commits_only_while_one_resource_remains_for_a_space() {
         refuse(&mut session, &path, "paid-rally:finish");
         act(&mut session, "paid-rally:la-habana:place:1");
         act(&mut session, "paid-rally:finish");
-        if left != 0 {
-            // Directorio owns the Cash placed here, and keeps it when asked (#560).
-            act(&mut session, "keep-cash");
-        }
         assert_eq!(
             session.game().observe().eligibility.syndicate_box,
             Some(SequenceBox::OperationAfterEvent)
@@ -960,7 +955,7 @@ fn a_format_45_save_is_refused_and_both_files_stay() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 45; this build reads format 62"),
+        error.contains("in format 45; this build reads format 63"),
         "{error}"
     );
     let after = (

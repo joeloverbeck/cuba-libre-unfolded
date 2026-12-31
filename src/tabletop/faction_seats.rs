@@ -483,7 +483,9 @@ impl seats::Table for Sitting<'_> {
     fn commit(&mut self, faction: Faction, revision: u64, choice: &str) -> Result<(), String> {
         match submit(self.play, self.ui, faction, revision, choice) {
             Ok(after) => {
-                self.ui.choice.agent_decided(&after);
+                self.ui
+                    .choice
+                    .agent_decided(&after, self.ui.plays(after.owner));
                 transfer::sync_keyboard(
                     after.revision,
                     after.transfer.as_ref(),
@@ -2786,5 +2788,136 @@ pub(super) mod tests {
             assert!(evening.ui.notice.text.is_empty());
             assert_eq!(evening.card().1, None);
         }
+    }
+
+    /// #801 (AC 6): On the live table (`Screen`), the human can split and transfer Cash via the
+    /// panel's Cash icons while an agent decides (rejecting the agent's stale submission without
+    /// effect), and an agent can transfer Cash while the human decides (keeping the human's turn,
+    /// updating the panel, and emitting no spurious edition).
+    #[test]
+    fn human_and_agent_transfer_partial_cash_during_each_others_turns() {
+        use Faction::{Directorio, Government, Syndicate};
+        let mut start = crate::Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            eligible: [false, false, false, true],
+            resources: [20; 4],
+            ..crate::Start::standard(1)
+        };
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.cash.push(crate::CashHolder {
+            faction: Government,
+            kind: crate::Kind::Police,
+            state: crate::State::Ordinary,
+            cash: 2,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (seats, clients) = seats_with(dir.path(), Does::Calls);
+        let mut play = test_play(dir.path().join("unused.json"));
+        let save = dir.path().join("partial-cash.json");
+        play.options.save = save.clone();
+        let mut session = Session::create_from(&save, start).unwrap();
+        for action in ["syndicate:construct", "construct:havana:place"] {
+            let seen = session.observe();
+            session
+                .submit(
+                    seen.owner,
+                    seen.revision,
+                    &format!("{}:{action}", seen.revision),
+                )
+                .unwrap();
+        }
+        play.session = Some(session);
+        let mut screen = Screen::of(Evening {
+            seats,
+            clients,
+            play,
+            ui: Interface::default(),
+            now: Instant::now(),
+            _dir: dir,
+        });
+
+        // 1. Hand Syndicate (deciding) to Codex; human Government clicks Cash 2 to send 1 of 2
+        // Cash to Directorio during agent Syndicate's turn.
+        screen.click("seat:syndicate:hand-over", FIRST);
+        screen.waits();
+        screen.click("seat:syndicate:codex", FIRST);
+        screen.news();
+        let syn_key = screen.launch_key();
+        let (_syn_runs, syn_player) = screen.looks(&syn_key);
+        let stale_rev = screen.revision();
+
+        let holder = "cash-transfer:havana:government:police:1";
+        let split = format!("{holder}:to:directorio:underground:amount:1");
+        let panel = [1400., 600., 40., 40.];
+        screen.click(&format!("option:{holder}-cash:2"), panel);
+        assert_eq!(screen.ui().choice.cash_send.get(holder), Some(&1));
+        screen.click(&format!("option:{split}"), panel);
+        assert_eq!(screen.ui().choice.pinned.as_deref(), Some(split.as_str()));
+        screen.click(&format!("{stale_rev}:{split}"), panel);
+        assert_eq!(screen.revision(), stale_rev + 1);
+        assert_eq!(screen.observe().owner, Syndicate);
+
+        // Agent Syndicate's stale Finish at the earlier revision is refused without effect.
+        let before_stale = screen.observe();
+        let refused = screen.answered(&json!({
+            "op": "choose",
+            "player": syn_player,
+            "revision": stale_rev,
+            "id": format!("{stale_rev}:end-construct"),
+        }));
+        assert_eq!(refused["status"], "refused", "{refused}");
+        assert_eq!(screen.observe(), before_stale);
+
+        // 2. Take Syndicate back (human decides) and hand Government to Codex: agent Government
+        // transfers its remaining 1 Cash to Troops while human Syndicate decides.
+        screen.waits();
+        screen.click("seat:syndicate:take-back", FIRST);
+        screen.waits();
+        screen.click("seat:government:hand-over", FIRST);
+        screen.waits();
+        screen.click("seat:government:codex", FIRST);
+        screen.news();
+        let gov_key = screen.launch_key();
+        let (_gov_runs, gov_player) = screen.looks(&gov_key);
+        let rev_before_agent = screen.revision();
+        let move_gov = format!("{rev_before_agent}:{holder}:to:government:troops");
+        let ok = screen.answered(&json!({
+            "op": "choose",
+            "player": gov_player,
+            "revision": rev_before_agent,
+            "id": move_gov,
+        }));
+        assert_eq!(ok["status"], "applied", "{ok}");
+        assert_eq!(screen.observe().owner, Syndicate);
+        assert!(
+            !screen.ui().editions.due(),
+            "an agent's Cash transfer during a human's turn opens no Edition"
+        );
+        // Agent Government's stale repeat is refused without effect.
+        let after_agent = screen.observe();
+        let stale_gov = screen.answered(&json!({
+            "op": "choose",
+            "player": gov_player,
+            "revision": rev_before_agent,
+            "id": format!("{rev_before_agent}:{holder}:to:directorio:underground"),
+        }));
+        assert_eq!(stale_gov["status"], "refused", "{stale_gov}");
+        assert_eq!(screen.observe(), after_agent);
+        assert_eq!(
+            after_agent
+                .spaces
+                .iter()
+                .find(|s| s.id == "havana")
+                .unwrap()
+                .cash
+                .iter()
+                .map(|c| (c.faction, c.kind, c.cash))
+                .collect::<Vec<_>>(),
+            [
+                (Directorio, crate::Kind::Guerrilla, 1),
+                (Government, crate::Kind::Troops, 1),
+            ]
+        );
     }
 }

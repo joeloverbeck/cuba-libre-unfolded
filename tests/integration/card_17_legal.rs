@@ -467,8 +467,12 @@ fn construct_opens(view: &Observation, limited: bool) -> bool {
 
 /// Whether a Base exchange waits to hear where the Cash of the Guerrillas it replaces goes.
 pub(super) fn asks_for_cash(view: &Observation) -> bool {
-    let cancel = "paid-rally:exchange:cancel";
-    view.choices.iter().any(|c| c.action() == cancel)
+    view.choices.iter().any(|c| {
+        matches!(
+            c.action(),
+            "paid-rally:exchange:cancel" | "rally:exchange:cancel"
+        )
+    })
 }
 
 /// What the decision `action` does at once by the rules, `before` and `after` it: the
@@ -735,6 +739,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         }
         if let Some((by, _)) = turn.free_rally
             && turn.side.is_none()
+            && !asks_for_cash(view)
         {
             add(
                 "the free Rally",

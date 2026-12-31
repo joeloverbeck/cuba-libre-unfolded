@@ -111,7 +111,6 @@ impl Game {
             aid: _,
             manifesto,
             transfer,
-            cash_ask,
             removal,
             action,
             effect,
@@ -123,7 +122,6 @@ impl Game {
         } = self;
         *manifesto = None;
         *transfer = None;
-        *cash_ask = None;
         *removal = None;
         *action = ActionChoice::Open;
         *effect = false;

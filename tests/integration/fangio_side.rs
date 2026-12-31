@@ -28,7 +28,6 @@ fn card_21_with_carried_cash(path: &Path, holder_slug: &str) -> Session {
         &format!("profit:place:havana:{holder_slug}"),
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
     ] {
         act(&mut session, action);

@@ -51,17 +51,9 @@ fn finish_rally_placing_nothing(session: &mut Session) {
     }
 }
 
-/// Finishes without laundering, and then each other Cash owner keeps its Cash (R 4.5.2).
+/// Finishes without laundering (#801: Finish settles directly with no Cash question).
 fn decline_launder(session: &mut Session) {
     act(session, "paid-rally:decline-launder");
-    keep_cash(session);
-}
-
-/// Each Cash owner that is asked before an Operation ends keeps its Cash (R 4.5.2).
-pub(super) fn keep_cash(session: &mut Session) {
-    while session.observe().cash_ask.is_some() {
-        act(session, "keep-cash");
-    }
 }
 
 fn open_cash_rally(path: &Path) -> Session {
@@ -80,7 +72,6 @@ fn open_cash_rally(path: &Path) -> Session {
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
         "paid-rally:decline-launder",
-        "keep-cash",
         "advance-card",
         "rally",
     ] {
@@ -657,7 +648,6 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
                 "paid-rally:camaguey-province:place:2",
                 "paid-rally:finish",
                 "paid-rally:decline-launder",
-                "keep-cash",
             ] {
                 act(&mut session, action);
             }
@@ -1025,7 +1015,6 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
             "profit:place:havana:government:troops",
             "profit:commit",
             "end-construct",
-            "keep-cash",
             "advance-card",
         ] {
             submit(&mut game, action);
@@ -1085,7 +1074,6 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
         "paid-rally:decline-launder",
-        "keep-cash",
         "advance-card",
     ];
     let rally_actions = [
@@ -1093,19 +1081,16 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         "paid-rally:sierra-maestra:place:4",
         "paid-rally:finish",
         "paid-rally:decline-launder",
-        // Each other Cash owner is asked before the Rally ends (R 4.5.2).
-        "keep-cash",
-        "keep-cash",
     ];
     let (obs_agent_rally, agent_rally_editions) = run_editions(&rally_setup, &rally_actions, false);
-    // One while the human's Government is asked about its Cash, and one of the Rally's end.
-    let [asked, ended] = agent_rally_editions.as_slice() else {
+    // One Edition for the completed Rally (#801: no separate Cash question at Finish).
+    let [ended] = agent_rally_editions.as_slice() else {
         panic!("{agent_rally_editions:?}");
     };
-    assert_eq!((asked.faction, ended.faction), (Faction::M26, Faction::M26));
-    assert!(!asked.complete && ended.complete);
+    assert_eq!(ended.faction, Faction::M26);
+    assert!(ended.complete);
     assert_eq!(ended.recorded, Some("Operation Only"));
-    assert_eq!(asked.spaces, ["Sierra Maestra"]);
+    assert_eq!(ended.spaces, ["Sierra Maestra"]);
     assert_eq!(obs_agent_rally.owner, Faction::Syndicate);
     assert_eq!(obs_agent_rally.next.as_ref().unwrap().role, "2nd Eligible");
     let (_, human_rally_editions) = run_editions(&rally_setup, &rally_actions, true);
@@ -1374,19 +1359,10 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
         .preview
         .as_ref()
         .unwrap();
-    // The other Cash owners are asked first, and the last answer ends the Rally (R 4.5.2).
-    assert_eq!(decline_preview.records, None);
+    // Declining Launder ends the Rally directly (#801: no separate Cash question at Finish).
+    assert_eq!(decline_preview.records, Some(SequenceBox::OperationOnly));
+    assert_eq!(decline_preview.next.as_ref(), Some(expected_next));
     act(&mut cash, "paid-rally:decline-launder");
-    act(&mut cash, "keep-cash");
-    let last = cash.observe();
-    let mut choices = last.choices.iter();
-    let keep = choices
-        .find(|choice| choice.action() == "keep-cash")
-        .unwrap();
-    let kept = keep.preview.as_ref().unwrap();
-    assert_eq!(kept.records, Some(SequenceBox::OperationOnly));
-    assert_eq!(kept.next.as_ref(), Some(expected_next));
-    act(&mut cash, "keep-cash");
     let cash_handoff = cash.observe();
     assert_eq!(cash_handoff.current_card, 22);
     assert_eq!(cash_handoff.owner, Faction::Syndicate);
@@ -1535,7 +1511,6 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
                 ] {
                     act(&mut s, action);
                 }
-                keep_cash(&mut s);
                 s
             }
             _ => unreachable!(),
@@ -2326,7 +2301,6 @@ fn played_syndicate_cash_raul_handoff(
         ] {
             act(&mut session, action);
         }
-        keep_cash(&mut session);
     } else {
         finish_rally_placing_nothing(&mut session);
     }
@@ -3216,8 +3190,7 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
         false,
     );
 
-    // 3. Open Limited Construct (unpaid & paid), the question of Directorio's Cash, and settled
-    //    Cash-bearing Construct.
+    // 3. Open Limited Construct (unpaid & paid) and settled Cash-bearing Construct.
     let path_cash = dir.path().join("raul-construct-boundaries.json");
     let mut session_cash = played_syndicate_cash_raul_handoff(&path_cash, true, true);
     act(&mut session_cash, "syndicate:limited-operation");
@@ -3245,21 +3218,9 @@ fn raul_wake_rejoin_takeover_and_proclamations() {
         true,
     );
 
-    // Directorio may still transfer its Cash (R 4.5.2): rejoin & take_back, proclamations open.
+    // Settled Construct: end-construct records directly (#801), proclamations closed & publish
+    // refused without mutation; rejoin & take_back work.
     act(&mut session_cash, "end-construct");
-    assert_eq!(session_cash.observe().cash_ask, Some(Faction::Directorio));
-    check_rejoin_and_take_back(
-        &mut session_cash,
-        &path_cash,
-        Faction::Directorio,
-        SeatState::Thinking,
-        "open",
-        Some("Directorio"),
-        true,
-    );
-
-    // Settled Construct: proclamations closed & publish refused without mutation; rejoin & take_back work.
-    act(&mut session_cash, "keep-cash");
     let settled_cash = session_cash.observe();
     assert!(settled_cash.eligibility.next_card.is_some());
     assert_eq!(Stands::of(session_cash.game()), Stands::Card);

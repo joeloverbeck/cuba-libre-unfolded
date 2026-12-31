@@ -424,7 +424,7 @@ impl Game {
         let next = self.for_preview_card();
         let record = self.construct_box().record_words();
         let activity = self.syndicate_activity_committed();
-        let mut explanation = match (limited, paid.last()) {
+        let explanation = match (limited, paid.last()) {
             (false, None) if let Some(activity) = activity => format!(
                 "{} needs Construct in at least one space: pay for a space on the map first (R 4.1). {}",
                 activity.name(),
@@ -472,9 +472,6 @@ impl Game {
         // Every Construct owes a paid space: a Limited one its one space (R 2.3.5), an
         // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), with a Special Activity too.
         let owes = paid.is_empty();
-        if !owes {
-            explanation.push_str(&self.cash_ask_note());
-        }
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
         });
@@ -592,7 +589,7 @@ impl Game {
                         syndicate_activity::owed_policy(activity, Operation::Construct)
                     ));
                 }
-                self.record_or_ask_cash_owner();
+                self.finish_operation();
                 self.transfer = None;
             }
             _ if self.transfer.is_some() || action == "transfer" => {

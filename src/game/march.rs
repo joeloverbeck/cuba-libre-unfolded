@@ -571,7 +571,7 @@ impl Game {
                 }
                 let funded = self.resources[march.faction.index()] >= cost;
                 let finish_supported = (!march.groups.is_empty() || march.has_moved()) && funded;
-                let mut caption = if march.groups.is_empty() && march.has_moved() {
+                let caption = if march.groups.is_empty() && march.has_moved() {
                     "Settle March with the moves and Activity already resolved.".to_owned()
                 } else if march.groups.is_empty() {
                     "Choose a moving group on the map before finishing.".to_owned()
@@ -583,17 +583,6 @@ impl Game {
                         resources(cost)
                     )
                 };
-                if finish_supported && march.faction == Faction::Syndicate {
-                    let note = if march.groups.is_empty() {
-                        self.cash_ask_note()
-                    } else {
-                        let mut after = self.clone();
-                        let mut resolved = march.clone();
-                        let _ = after.resolve_march_plan(&mut resolved);
-                        after.cash_ask_note()
-                    };
-                    caption.push_str(&note);
-                }
                 let mut finish = self
                     .offer(
                         FINISH,
@@ -908,14 +897,9 @@ impl Game {
     }
 
     fn finish_march(&mut self, mut march: March) -> Result<(), String> {
-        let syndicate = march.faction == Faction::Syndicate;
         self.resolve_march_plan(&mut march)?;
         self.operations.set_steps(Steps::March(march));
-        if syndicate {
-            self.record_or_ask_cash_owner();
-        } else {
-            self.finish_operation();
-        }
+        self.finish_operation();
         Ok(())
     }
 }

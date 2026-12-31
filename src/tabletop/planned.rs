@@ -1107,10 +1107,10 @@ pub(super) mod tests {
         choice::activate(&mut ui, &Action::Pin("garrison:undo:2".into()));
 
         let selecting = stepped(&game, &["garrison:origin:"]).unwrap();
-        ui.choice.agent_decided(&selecting.observe());
+        ui.choice.agent_decided(&selecting.observe(), false);
         assert!(ui.choice.pinned.is_some(), "the plan is the same");
         let removed = submitted(game, &["garrison:undo:0"]);
-        ui.choice.agent_decided(&removed.observe());
+        ui.choice.agent_decided(&removed.observe(), false);
         assert_eq!(ui.choice.pinned, None);
     }
 

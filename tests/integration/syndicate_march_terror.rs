@@ -872,7 +872,7 @@ fn format_60_save_is_refused_and_files_stay_byte_for_byte_intact() {
         .expect("format 60 save must be refused")
         .to_string();
     assert!(
-        err.contains("in format 60; this build reads format 62"),
+        err.contains("in format 60; this build reads format 63"),
         "unexpected error: {err}"
     );
     assert_eq!(fs::read(&path).unwrap(), main_bytes);
@@ -936,11 +936,11 @@ fn simultaneous_opposite_bribe_flips_preserve_moved_guerrilla_identity() {
 }
 
 #[test]
-fn syndicate_march_and_terror_finish_ask_other_cash_owners_before_recording() {
+fn syndicate_march_and_terror_finish_record_directly_without_cash_ask() {
     use cuba_libre_unfolded::CashHolder;
 
     // 1. March + Profit placing Cash under Government's Police cube in Havana:
-    //    Finish March must ask Government once (`cash_ask`) before recording March.
+    //    Government can transfer before Finish, and Finish March records directly (#801).
     let mut march_game = syndicate_start(40, &[("la-habana", State::Underground, 1)])
         .game()
         .unwrap();
@@ -957,31 +957,20 @@ fn syndicate_march_and_terror_finish_ask_other_cash_owners_before_recording() {
         choose(&mut march_game, action);
     }
     let before_finish = march_game.observe();
-    let finish_row = before_finish
-        .choices
-        .iter()
-        .find(|c| c.action() == "march:finish")
-        .unwrap();
-    assert!(
-        finish_row.explanation.contains("Cash"),
-        "march:finish should note that other Cash owners will be asked: {}",
-        finish_row.explanation
-    );
+    assert!(before_finish.choices.iter().any(|c| {
+        c.supported
+            && c.owner == Faction::Government
+            && c.action() == "cash-transfer:havana:government:police:1:to:government:troops"
+    }));
     choose(&mut march_game, "march:finish");
-    let asked = march_game.observe();
-    assert_eq!(asked.cash_ask, Some(Faction::Government));
-    assert_eq!(asked.owner, Faction::Government);
-    assert_eq!(asked.eligibility.syndicate_box, None);
-    choose(&mut march_game, "keep-cash");
     let recorded = march_game.observe();
-    assert_eq!(recorded.cash_ask, None);
     assert_eq!(
         recorded.eligibility.syndicate_box,
         Some(SequenceBox::OperationWithSpecialActivity)
     );
 
     // 2. Terror with Government already holding Cash in Havana:
-    //    Finish Terror must ask Government once (`cash_ask`) before recording Terror.
+    //    Finish Terror records directly with no separate Cash question (#801).
     let mut terror_start = syndicate_start(40, &[("havana", State::Underground, 1)]);
     terror_start
         .spaces
@@ -998,25 +987,8 @@ fn syndicate_march_and_terror_finish_ask_other_cash_owners_before_recording() {
     let mut terror_game = terror_start.game().unwrap();
     choose(&mut terror_game, "syndicate:terror");
     choose(&mut terror_game, "terror:havana");
-    let before_terror_finish = terror_game.observe();
-    let terror_finish = before_terror_finish
-        .choices
-        .iter()
-        .find(|c| c.action() == "terror:finish")
-        .unwrap();
-    assert!(
-        terror_finish.explanation.contains("Cash"),
-        "terror:finish should note that other Cash owners will be asked: {}",
-        terror_finish.explanation
-    );
     choose(&mut terror_game, "terror:finish");
-    let asked = terror_game.observe();
-    assert_eq!(asked.cash_ask, Some(Faction::Government));
-    assert_eq!(asked.owner, Faction::Government);
-    assert_eq!(asked.eligibility.syndicate_box, None);
-    choose(&mut terror_game, "keep-cash");
     let recorded = terror_game.observe();
-    assert_eq!(recorded.cash_ask, None);
     assert_eq!(
         recorded.eligibility.syndicate_box,
         Some(SequenceBox::OperationOnly)

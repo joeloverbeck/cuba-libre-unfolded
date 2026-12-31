@@ -132,7 +132,6 @@ impl Start {
             manifesto: None,
             operations: Operations::default(),
             transfer: None,
-            cash_ask: None,
             removal: None,
             action: ActionChoice::Open,
             effect: false,

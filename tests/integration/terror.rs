@@ -245,7 +245,7 @@ fn an_open_terror_reopens_as_it_was_and_earlier_formats_are_refused() {
         let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
         let before = files();
         let error = Session::open(&path, None).err().unwrap().to_string();
-        let why = format!("in format {format}; this build reads format 62");
+        let why = format!("in format {format}; this build reads format 63");
         assert!(error.contains(&why), "{error}");
         assert_eq!(files(), before);
     }

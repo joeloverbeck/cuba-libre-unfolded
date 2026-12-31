@@ -255,60 +255,27 @@ fn cash_without_another_guerrilla_or_cube_beside_it_stays() {
         refused_action(&mut session, &path, Syndicate, revision, stuck),
         refusal
     );
-    // Syndicate alone owns Cash, so Finish asks nobody.
+    // Finish settles card 17 directly without asking separately (#801).
     act(&mut session, "paid-rally:finish");
     let settled = session.game().observe();
-    assert_eq!(settled.cash_ask, None);
     assert_eq!(
         settled.eligibility.syndicate_box,
         Some(SequenceBox::OperationWithSpecialActivity)
     );
 }
 
-/// The third worked position: with Government's Cash on the map, Syndicate's Finish asks
-/// Government before anything is recorded. Only Government acts then: its two transfers
-/// and keeping the Cash. Keeping it settles the card with nothing moved.
+/// #801: Syndicate's Finish settles card 17 directly with no separate Cash question, even
+/// when Government owns Cash in Havana; Government can transfer at any decision before
+/// Finish, and once the card settles no transfer is offered.
 #[test]
-fn finish_asks_government_to_transfer_or_keep_before_the_card_settles() {
+fn finish_settles_without_a_separate_question_and_keeps_the_cash() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("match.json");
     let mut session = construct_with_cash(&path, &THREE_PASSES, POLICE);
+    let before = session.game().observe();
+    assert!(transfers(&before).contains_key(&give(POLICE, TROOPS)));
     act(&mut session, "end-construct");
-    let asked = session.game().observe();
-    assert_eq!(asked.owner, Government);
-    assert_eq!(asked.cash_ask, Some(Government));
-    assert_eq!(asked.executing, Some(Syndicate));
-    assert_eq!(asked.eligibility.syndicate_box, None);
-    let offers: Vec<(Faction, &str, bool)> = asked
-        .choices
-        .iter()
-        .map(|c| (c.owner, c.action(), c.supported))
-        .collect();
-    assert_eq!(
-        offers,
-        [
-            (Government, give(POLICE, TROOPS).as_str(), true),
-            (Government, give(POLICE, DIRECTORIO).as_str(), true),
-            (Government, "keep-cash", true),
-        ]
-    );
-    reopens(&session, &path);
-    for (faction, action) in [
-        (Syndicate, "end-construct"),
-        (Syndicate, "construct:santiago:place"),
-        (Syndicate, "transfer"),
-        (Syndicate, "remove"),
-        (Syndicate, "back-to-choice"),
-        (Syndicate, "keep-cash"),
-        (Directorio, "keep-cash"),
-        (Government, "advance-card"),
-    ] {
-        refused_action(&mut session, &path, faction, asked.revision, action);
-    }
-
-    act(&mut session, "keep-cash");
     let settled = session.game().observe();
-    assert_eq!(settled.cash_ask, None);
     assert_eq!(cash(&settled), havana(Government, Kind::Police));
     assert_eq!(
         settled.eligibility.syndicate_box,
@@ -316,28 +283,34 @@ fn finish_asks_government_to_transfer_or_keep_before_the_card_settles() {
     );
     let left: Vec<&str> = settled.choices.iter().map(Choice::action).collect();
     assert_eq!(left, ["advance-card"]);
+    assert_eq!(
+        refused_action(
+            &mut session,
+            &path,
+            Government,
+            settled.revision,
+            "keep-cash"
+        ),
+        "Stale or unknown choice identity."
+    );
     reopens(&session, &path);
 }
 
-/// Each faction is asked at most once. Government transfers its Cash to Directorio, so
-/// Directorio is asked; Directorio transfers it back, and the card settles.
+/// Cash transfers before Finish can pass between owners as often as they like, leaving the
+/// open Operation unchanged, and Finish settles the card directly without asking anyone.
 #[test]
-fn a_new_owner_is_asked_in_turn_and_nobody_twice() {
+fn repeated_transfers_between_owners_before_finish_settle_cleanly() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("match.json");
     let mut session = rally_with_cash(&path, &THREE_PASSES, POLICE);
-    act(&mut session, "paid-rally:finish");
-    assert_eq!(session.game().observe().cash_ask, Some(Government));
     act(&mut session, &give(POLICE, DIRECTORIO));
-    let next = session.game().observe();
-    assert_eq!((next.owner, next.cash_ask), (Directorio, Some(Directorio)));
-    assert_eq!(next.eligibility.syndicate_box, None);
-    assert_eq!(cash(&next), havana(Directorio, Kind::Guerrilla));
-    assert!(next.choices.iter().all(|c| c.owner == Directorio));
+    let mid = session.game().observe();
+    assert_eq!(mid.owner, Syndicate);
+    assert_eq!(cash(&mid), havana(Directorio, Kind::Guerrilla));
     reopens(&session, &path);
     act(&mut session, &give(DIRECTORIO, POLICE));
+    act(&mut session, "paid-rally:finish");
     let settled = session.game().observe();
-    assert_eq!(settled.cash_ask, None);
     assert_eq!(cash(&settled), havana(Government, Kind::Police));
     assert_eq!(
         settled.eligibility.syndicate_box,
@@ -487,75 +460,58 @@ fn a_transfer_before_the_first_payment_leaves_the_payment_owed() {
 /// submission of Government's transfer, Syndicate's included, and Government's own at a
 /// stale revision are refused with the match, its save and its previous record unchanged.
 /// So is a piece that is not there, one that cannot hold Cash, one in another space, and
-/// one that would change nothing. The same holds once Finish asks Government, for keeping
-/// the Cash too, and once the card has settled a transfer that Finish would have taken is
-/// refused.
+/// one that would change nothing. Once the card has settled a transfer is refused too.
 #[test]
 fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("match.json");
     let mut session = construct_with_cash(&path, &THREE_PASSES, POLICE);
-    for step in [None, Some("end-construct")] {
-        if let Some(step) = step {
-            act(&mut session, step);
-        }
-        let revision = session.game().observe().revision;
-        let transfer = give(POLICE, TROOPS);
-        for other in [M26, Directorio, Syndicate] {
-            assert_eq!(
-                refused_action(&mut session, &path, other, revision, &transfer),
-                "Only the current decision owner may submit."
-            );
-        }
-        refused(
-            &mut session,
-            &path,
-            Government,
-            revision - 1,
-            &format!("{}:{transfer}", revision - 1),
-        );
+    let revision = session.game().observe().revision;
+    let transfer = give(POLICE, TROOPS);
+    for other in [M26, Directorio, Syndicate] {
         assert_eq!(
-            refused_action(
-                &mut session,
-                &path,
-                Government,
-                revision,
-                &give(POLICE, POLICE)
-            ),
-            "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2)."
+            refused_action(&mut session, &path, other, revision, &transfer),
+            "Only the current decision owner may submit."
         );
-        for absent in [
-            give(POLICE, SYNDICATE),
-            give(POLICE, "syndicate:open-casino"),
-            give(POLICE, "directorio:active"),
-            give(TROOPS, POLICE),
-            "cash-transfer:havana:government:police:2:to:government:troops".into(),
-            "cash-transfer:camaguey-city:government:police:1:to:government:troops".into(),
-        ] {
-            assert_eq!(
-                refused_action(&mut session, &path, Government, revision, &absent),
-                "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).",
-                "{absent}"
-            );
-        }
+    }
+    refused(
+        &mut session,
+        &path,
+        Government,
+        revision - 1,
+        &format!("{}:{transfer}", revision - 1),
+    );
+    assert_eq!(
         refused_action(
             &mut session,
             &path,
             Government,
             revision,
-            "cash-transfer:havana:government:police:1:to:la-habana:government:troops",
-        );
-    }
-    // Keeping the Cash is the asked owner's too, at the present revision.
-    let revision = session.game().observe().revision;
-    for other in [M26, Directorio, Syndicate] {
+            &give(POLICE, POLICE)
+        ),
+        "The receiving piece is like the one that holds the Cash, so the transfer would change nothing (R 4.5.2)."
+    );
+    for absent in [
+        give(POLICE, SYNDICATE),
+        give(POLICE, "syndicate:open-casino"),
+        give(POLICE, "directorio:active"),
+        give(TROOPS, POLICE),
+        "cash-transfer:havana:government:police:2:to:government:troops".into(),
+        "cash-transfer:camaguey-city:government:police:1:to:government:troops".into(),
+    ] {
         assert_eq!(
-            refused_action(&mut session, &path, other, revision, "keep-cash"),
-            "Only the current decision owner may submit."
+            refused_action(&mut session, &path, Government, revision, &absent),
+            "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2).",
+            "{absent}"
         );
     }
-    let stale = format!("{}:keep-cash", revision - 1);
-    refused(&mut session, &path, Government, revision - 1, &stale);
+    refused_action(
+        &mut session,
+        &path,
+        Government,
+        revision,
+        "cash-transfer:havana:government:police:1:to:la-habana:government:troops",
+    );
     // Syndicate's Guerrilla is the only one of its group in Havana: no other is there.
     let lone = dir.path().join("lone.json");
     let mut alone = rally_with_cash(&lone, &THREE_PASSES, SYNDICATE);
@@ -566,7 +522,7 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
         "That Cash, or another Guerrilla or cube as named to receive it, is not there (R 4.5.2)."
     );
     // Once the card has settled, the Cash and the Troops are still there.
-    act(&mut session, "keep-cash");
+    act(&mut session, "end-construct");
     let revision = session.game().observe().revision;
     assert_eq!(
         refused_action(
@@ -586,40 +542,18 @@ fn only_the_owner_transfers_its_cash_and_only_to_a_piece_that_may_receive_it() {
 /// Passes the Passers are Eligible, and after an Event so are Directorio and Government.
 #[test]
 fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
-    type Route<'a> = (&'a [&'a str], &'a [&'a str], Faction, Kind);
+    type Route<'a> = (&'a [&'a str], Faction, Kind);
     let to = |from: &str, to: &str| -> &'static str { give(from, to).leak() };
-    let routes: [Route; 6] = [
-        // Government transfers its Cash to Directorio before Finish, which then asks
-        // Directorio.
-        (
-            &[to(POLICE, DIRECTORIO)],
-            &["keep-cash"],
-            Directorio,
-            Kind::Guerrilla,
-        ),
-        (&[], &["keep-cash"], Government, Kind::Police),
-        (&[], &[to(POLICE, TROOPS)], Government, Kind::Troops),
-        (
-            &[],
-            &[to(POLICE, DIRECTORIO), "keep-cash"],
-            Directorio,
-            Kind::Guerrilla,
-        ),
-        // Directorio transfers it back, and Government is not asked again.
-        (
-            &[],
-            &[to(POLICE, DIRECTORIO), to(DIRECTORIO, POLICE)],
-            Government,
-            Kind::Police,
-        ),
-        // Several transfers before Finish.
+    let routes: [Route; 4] = [
+        (&[], Government, Kind::Police),
+        (&[to(POLICE, TROOPS)], Government, Kind::Troops),
+        (&[to(POLICE, DIRECTORIO)], Directorio, Kind::Guerrilla),
         (
             &[
                 to(POLICE, TROOPS),
                 to(TROOPS, DIRECTORIO),
                 to(DIRECTORIO, TROOPS),
             ],
-            &["keep-cash"],
             Government,
             Kind::Troops,
         ),
@@ -649,30 +583,25 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
         .collect();
     let settled_so = super::explore::parallel(&cases, |_, case| {
         let ((role, opening, eligible), (operation, open, finish), route) = case;
-        let (before, asked, owner, kind) = route;
-        let at = format!("{operation} after {role}: {before:?}, {asked:?}");
+        let (before, owner, kind) = route;
+        let at = format!("{operation} after {role}: {before:?}");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("match.json");
         let mut session = open(&path, opening, POLICE);
-        // The answer that settles the card says what Finish says when nobody is asked: that
-        // the card ends.
-        let steps: Vec<_> = before.iter().chain([finish]).chain(*asked).collect();
-        let (last, earlier) = steps.split_last().unwrap();
         let said = |session: &Session, action: &str| {
             let view = session.observe();
             let choice = offered(&view, action);
             let notes = &choice.preview.as_ref().unwrap().notes;
             notes.iter().any(|note| note.text == CARD_ENDS)
         };
-        for action in earlier {
+        for action in *before {
             assert!(!said(&session, action), "{at}: {action}");
             act(&mut session, action);
         }
-        assert!(said(&session, last), "{at}: {last}");
-        act(&mut session, last);
+        assert!(said(&session, finish), "{at}: {finish}");
+        act(&mut session, finish);
         let settled = session.game().observe();
         assert_eq!(cash(&settled), havana(*owner, *kind), "{at}");
-        assert_eq!(settled.cash_ask, None, "{at}");
         assert_eq!(
             settled.eligibility.syndicate_box,
             Some(if *role == "three Passes" {
@@ -684,11 +613,10 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
         );
         let card_18 = advance_to_pact(&mut session, &path, eligible);
         assert_eq!(cash(&card_18), havana(*owner, *kind), "{at}");
-        assert_eq!(card_18.cash_ask, None, "{at}");
         (at, settled.eligibility, settled.resources)
     });
-    assert_eq!(settled_so.len(), 36);
-    // The six routes of one role and Operation settle alike.
+    assert_eq!(settled_so.len(), 24);
+    // The four routes of one role and Operation settle alike.
     for same in settled_so.chunks(routes.len()) {
         for (at, eligibility, resources) in same {
             assert_eq!((eligibility, resources), (&same[0].1, &same[0].2), "{at}");
@@ -696,12 +624,12 @@ fn the_last_owner_keeps_the_cash_and_the_settlement_is_the_same() {
     }
 }
 
-/// The two worked positions that change Syndicate's part. Profit before Rally gives
-/// Government the Cash, Rally then places Syndicate's Guerrilla (15 → 14), and Government
-/// gives it the Cash at Finish: Syndicate owns it and is not asked. The other way round,
-/// Syndicate gives its own Cash to Troops before Finish, which then asks Government.
+/// Profit before Rally gives Government the Cash, Rally then places Syndicate's Guerrilla
+/// (15 → 14), and Government gives it the Cash before Finish. Syndicate owns it and Finish
+/// settles card 17 directly. The other way round, Syndicate gives its own Cash to Troops
+/// before Finish, which also settles card 17 directly with Government owning it (#801).
 #[test]
-fn cash_that_reaches_syndicate_asks_nobody_and_cash_that_leaves_it_asks_the_new_owner() {
+fn cash_transferred_to_or_from_syndicate_before_finish_keeps_its_new_owner() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("match.json");
     let mut session = played(
@@ -718,9 +646,8 @@ fn cash_that_reaches_syndicate_asks_nobody_and_cash_that_leaves_it_asks_the_new_
     assert!(!transfers(&session.game().observe()).contains_key(&give(POLICE, SYNDICATE)));
     act(&mut session, "paid-rally:havana:place:1");
     assert_eq!(session.game().observe().resources[Syndicate.index()], 14);
-    act(&mut session, "paid-rally:finish");
-    assert_eq!(session.game().observe().cash_ask, Some(Government));
     act(&mut session, &give(POLICE, SYNDICATE));
+    act(&mut session, "paid-rally:finish");
     let settled = session.game().observe();
     assert_eq!(cash(&settled), havana(Syndicate, Kind::Guerrilla));
     assert_eq!(settled.choices[0].action(), "advance-card");
@@ -732,7 +659,9 @@ fn cash_that_reaches_syndicate_asks_nobody_and_cash_that_leaves_it_asks_the_new_
     assert_eq!(cash(&given), havana(Government, Kind::Troops));
     assert!(transfers(&given).values().all(|owner| *owner == Government));
     act(&mut session, "paid-rally:finish");
-    assert_eq!(session.game().observe().cash_ask, Some(Government));
+    let settled = session.game().observe();
+    assert_eq!(cash(&settled), havana(Government, Kind::Troops));
+    assert_eq!(settled.choices[0].action(), "advance-card");
 }
 
 /// Syndicate removes its Guerrilla that holds the Cash: the holder-removal choice of
@@ -767,11 +696,11 @@ fn removing_the_holder_still_chooses_where_its_cash_goes() {
     );
 }
 
-/// What each commit says it does before it is made, and what Finish says it opens. A
-/// transfer names the space, both pieces and the owner afterwards. Answering the last
-/// question also records Syndicate's Operation and settles the card.
+/// What each commit says it does before it is made. A transfer names the space, both
+/// pieces and the owner afterwards, and Finish records Syndicate's Operation and settles
+/// the card directly (#801).
 #[test]
-fn each_commit_states_the_pieces_the_owner_and_the_question() {
+fn each_commit_states_the_pieces_and_the_owner() {
     let mut table = Table::after(&THREE_PASSES);
     table.play(&[
         "syndicate:construct",
@@ -796,43 +725,17 @@ fn each_commit_states_the_pieces_the_owner_and_the_question() {
             "{to_directorio} (R 1.5.1, 4.5.2). It costs nothing, moves no piece and leaves the open decision as it is."
         )
     );
-    let asks = "Government transfers its Cash or keeps it before Syndicate's action ends";
-    assert_eq!(on_commit(&view, "end-construct"), [asks]);
-    assert!(
-        offered(&view, "end-construct").explanation.ends_with(
-            " Before the action ends, Government transfers its Cash or keeps it (local policy; R 4.5.2)."
-        )
-    );
-
-    table.play(&["end-construct"]);
-    let asked = table.view();
-    assert_eq!(asked.operation, asks);
-    // A new owner is asked next, so this transfer settles nothing yet.
-    assert_eq!(
-        on_commit(&asked, &give(POLICE, DIRECTORIO)),
-        [
-            to_directorio,
-            "Directorio transfers its Cash or keeps it before Syndicate's action ends",
-        ]
-    );
-    // It answers the question, whether or not another one follows.
-    assert_eq!(
-        offered(&asked, &give(POLICE, DIRECTORIO)).explanation,
-        format!(
-            "{to_directorio} (R 1.5.1, 4.5.2). It costs nothing, moves no piece and answers the question that Syndicate's Finish asks (local policy)."
-        )
-    );
     let settles = [
         "Records Operation + Special Activity (R 2.3.4)",
         "Government · Eligible for card 18 · Passed",
     ];
-    for (action, first) in [
-        (give(POLICE, TROOPS), to_troops),
-        ("keep-cash".into(), "Government keeps its Cash"),
-    ] {
-        let items = on_commit(&asked, &action);
-        assert_eq!(items[..3], [first, settles[0], settles[1]], "{action}");
-    }
+    let items = on_commit(&view, "end-construct");
+    assert_eq!(items[..2], settles);
+    assert!(
+        !offered(&view, "end-construct")
+            .explanation
+            .contains("Before the action ends")
+    );
     table.reopens();
 }
 
@@ -865,13 +768,12 @@ fn syndicate_editions(human: Faction, actions: &[&str]) -> Vec<Report> {
     reports
 }
 
-/// Syndicate's Construct and Profit, Government's transfer during it and, once Finish asks
-/// Government, its gift to Directorio, which then keeps the Cash. The human playing 26July
-/// reads one edition with Profit's own entry and each transfer in order. The human playing
-/// Government is not interrupted by their own transfer, gets the edition so far with the
-/// question, as a giver asked for Resources does, and the rest once the card settles.
+/// Syndicate's Construct and Profit, and Government's two transfers during it before
+/// Finish. The human playing 26July reads one edition with Profit's own entry and each
+/// transfer in order. The human playing Government is not interrupted by their own
+/// transfers and gets one edition when Syndicate finishes.
 #[test]
-fn editions_report_each_transfer_and_tell_the_asked_human_first() {
+fn editions_report_each_transfer_during_syndicate_s_action() {
     let (first, second) = (give(POLICE, TROOPS), give(TROOPS, DIRECTORIO));
     let actions = [
         "syndicate:construct",
@@ -880,9 +782,8 @@ fn editions_report_each_transfer_and_tell_the_asked_human_first() {
         "profit:place:havana:government:police",
         "profit:commit",
         &first,
-        "end-construct",
         &second,
-        "keep-cash",
+        "end-construct",
     ];
     let transfers = [
         "Havana: 1 Cash goes from Government's Police to Government's Troops, Government still owns it.",
@@ -893,44 +794,84 @@ fn editions_report_each_transfer_and_tell_the_asked_human_first() {
     };
     let profit = "Havana: 1 Cash under Government's Police, Government owns it.";
 
-    let [whole] = &syndicate_editions(M26, &actions)[..] else {
-        panic!("one edition of Syndicate's whole action");
-    };
-    assert!(whole.complete);
-    assert_eq!(
-        titles(whole),
-        [
-            "Construct in Havana",
-            "Profit",
-            "Cash transfer",
-            "Cash transfer"
-        ]
-    );
-    assert_eq!(whole.articles[1].lines[0], profit);
-    assert_eq!(whole.articles[2].lines, [transfers[0]]);
-    assert_eq!(whole.articles[3].lines, [transfers[1]]);
-
-    let [so_far, rest] = &syndicate_editions(Government, &actions)[..] else {
-        panic!("an edition at the question and one at the settlement");
-    };
-    assert!(!so_far.complete && rest.complete && rest.continues);
-    assert_eq!(
-        so_far.summary.as_deref(),
-        Some("Syndicate has finished. Government transfers its Cash or keeps it.")
-    );
-    assert_eq!(
-        titles(so_far),
-        ["Construct in Havana", "Profit", "Cash transfer"]
-    );
-    assert_eq!(so_far.articles[2].lines, [transfers[0]]);
-    assert_eq!(titles(rest), ["Cash transfer"]);
-    assert_eq!(rest.articles[0].lines, [transfers[1]]);
+    for human in [M26, Government] {
+        let [whole] = &syndicate_editions(human, &actions)[..] else {
+            panic!("one edition of Syndicate's whole action for {human:?}");
+        };
+        assert!(whole.complete);
+        assert_eq!(
+            titles(whole),
+            [
+                "Construct in Havana",
+                "Profit",
+                "Cash transfer",
+                "Cash transfer"
+            ]
+        );
+        assert_eq!(whole.articles[1].lines[0], profit);
+        assert_eq!(whole.articles[2].lines, [transfers[0]]);
+        assert_eq!(whole.articles[3].lines, [transfers[1]]);
+    }
 }
 
 /// A format-48 save, from before Cash transfers, is refused by name.
 #[test]
 fn a_format_48_save_is_refused_and_both_files_stay() {
     Table::after(&THREE_PASSES).refuses_as_format("48");
+}
+
+/// #801 (AC 7): A format-62 save, from before removing `cash_ask`, is refused by name leaving
+/// both files intact, and a save written after partial Cash transfers during another faction's
+/// open decision reopens with the exact same decision open and Cash split across holders.
+#[test]
+fn a_format_62_save_is_refused_and_partial_cash_transfer_reopens_with_same_decision() {
+    Table::after(&THREE_PASSES).refuses_as_format("62");
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("partial-cash.json");
+    let mut start = cuba_libre_unfolded::Start {
+        current_card: 7,
+        draw_deck: vec![45],
+        eligible: [false, false, false, true],
+        resources: [20; 4],
+        ..cuba_libre_unfolded::Start::standard(1)
+    };
+    let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    havana.cash.push(cuba_libre_unfolded::CashHolder {
+        faction: Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 3,
+    });
+    let mut session = Session::create_from(&path, start).unwrap();
+    for action in [
+        "syndicate:construct",
+        "construct:havana:place",
+        "cash-transfer:havana:government:police:1:to:directorio:underground:amount:1",
+        "cash-transfer:havana:government:police:1:to:government:troops:amount:1",
+    ] {
+        act(&mut session, action);
+    }
+    let before = session.game().observe();
+    assert_eq!(before.owner, Syndicate);
+    assert_eq!(before.executing, Some(Syndicate));
+    assert_eq!(
+        cash(&before),
+        [
+            ("havana".into(), Government, Kind::Police, 1),
+            ("havana".into(), Directorio, Kind::Guerrilla, 1),
+            ("havana".into(), Government, Kind::Troops, 1),
+        ]
+    );
+    drop(session);
+
+    let mut reopened = Session::open(&path, None).unwrap();
+    assert_eq!(reopened.game().observe(), before);
+    act(&mut reopened, "end-construct");
+    assert_eq!(
+        reopened.game().observe().eligibility.syndicate_box,
+        Some(SequenceBox::OperationOnly)
+    );
 }
 
 /// Profit's record, which the panel lists under DONE and the seats read, says who owns the
@@ -960,9 +901,7 @@ fn profit_s_record_follows_the_cash_once_it_is_transferred() {
 
 /// Every explored card-17 position with Cash, checked against the groups in its space: the
 /// supported transfers are exactly the holder's to each other group of cubes or
-/// Guerrillas there, whichever faction decides; the faction asked at Finish has only its
-/// own and may keep the Cash; and the settled card has none. The transfers are Havana's,
-/// 26July owns no Cash and no space holds two, on which the ticket's scope rests (#560).
+/// Guerrillas there, whichever faction decides; and the settled card has none (#560, #801).
 #[test]
 fn every_explored_position_offers_exactly_the_owner_s_transfers() {
     let group = |faction: Faction, kind: Kind, state: State| -> Option<String> {
@@ -975,11 +914,7 @@ fn every_explored_position_offers_exactly_the_owner_s_transfers() {
         };
         Some(format!("{}:{group}", faction.slug()))
     };
-    let checked = [
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-    ];
+    let checked = [AtomicUsize::new(0), AtomicUsize::new(0)];
     for explored in super::explore::all_explored() {
         let on_card = |node: &&super::explore::Node| node.current_card == 17;
         let nodes: Vec<&super::explore::Node> = explored.nodes.iter().filter(on_card).collect();
@@ -1015,18 +950,17 @@ fn every_explored_position_offers_exactly_the_owner_s_transfers() {
             checked[0].fetch_add(usize::from(!offered.is_empty()), Ordering::Relaxed);
             if settled {
                 let cash = view.spaces.iter().any(|s| !s.cash.is_empty());
-                checked[2].fetch_add(usize::from(cash), Ordering::Relaxed);
+                checked[1].fetch_add(usize::from(cash), Ordering::Relaxed);
             }
-            if let Some(asked) = view.cash_ask {
-                checked[1].fetch_add(1, Ordering::Relaxed);
-                assert_ne!(asked, Syndicate, "{start}");
-                assert!(node.supported.iter().all(|(owner, _)| *owner == asked));
-                assert_eq!(node.supported.len(), expected.len() + 1, "{start}");
-                assert!(node.supported.contains(&(asked, "keep-cash".to_owned())));
-            }
+            assert!(
+                node.supported
+                    .iter()
+                    .all(|(_, action)| action != "keep-cash"),
+                "{start}: keep-cash is gone (#801)"
+            );
         });
     }
-    let [transfers, asks, settled] = checked.map(AtomicUsize::into_inner);
-    eprintln!("{transfers} positions offer a transfer, {asks} ask, {settled} settled with Cash");
-    assert!(transfers > 0 && asks > 0 && settled > 0);
+    let [transfers, settled] = checked.map(AtomicUsize::into_inner);
+    eprintln!("{transfers} positions offer a transfer, {settled} settled with Cash");
+    assert!(transfers > 0 && settled > 0);
 }

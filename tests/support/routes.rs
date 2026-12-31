@@ -136,7 +136,7 @@ const CARDS_17_TO_22_DECISIONS: [&str; 37] = chain(&HAVANA_TIE_DECISIONS, &LATER
 /// Resources away.
 // The dump does not play it.
 #[allow(dead_code)]
-pub const BROKE_WITH_AN_EXCHANGE_PENDING: [&str; 36] = chain(
+pub const BROKE_WITH_AN_EXCHANGE_PENDING: [&str; 35] = chain(
     &HAVANA_TIE_DECISIONS,
     &[
         "event:shaded",
@@ -147,7 +147,6 @@ pub const BROKE_WITH_AN_EXCHANGE_PENDING: [&str; 36] = chain(
         "profit:place:havana:directorio:underground",
         "profit:commit",
         "end-construct",
-        "keep-cash",
         "advance-card",
         "event:unshaded",
         "fangio:shift:havana",

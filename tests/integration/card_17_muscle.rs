@@ -104,7 +104,7 @@ impl Table {
         };
         let error = error.to_string();
         assert!(
-            error.contains(&format!("in format {format}; this build reads format 62")),
+            error.contains(&format!("in format {format}; this build reads format 63")),
             "{error}"
         );
         assert_eq!(files(&path), before);
@@ -544,8 +544,7 @@ fn an_operation_takes_muscle_or_profit_and_leaving_either_closes_neither() {
         table.play(&[&format!("profit:place:havana:{row}"), "profit:commit"]);
         table.refuse("muscle");
         assert_eq!(table.view().muscle, None);
-        // The Cash's owner keeps it when Finish asks (#560).
-        table.play(&[finish, "keep-cash"]);
+        table.play(&[finish]);
         assert_eq!(
             table
                 .view()

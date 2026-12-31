@@ -521,10 +521,10 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
-    if !crate::game::cash_transfer::commits(option) && view.syndicate_activity_mode() {
+    if !crate::game::cash_transfer::is_transfer(option) && view.syndicate_activity_mode() {
         return construct_content(view, option);
     }
-    if (crate::game::cash_transfer::commits(option)
+    if (crate::game::cash_transfer::is_transfer(option)
         || view.attack.is_some()
         || view.march.is_some()
         || view.terror.is_some())

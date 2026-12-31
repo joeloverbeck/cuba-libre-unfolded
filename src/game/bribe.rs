@@ -239,8 +239,9 @@ impl Bribe {
             }
             (to.piece(), had)
         });
-        let stays = (!moved.left).then_some(0);
-        self.recount(&between, (moved.from.piece(), moved.cash), stays);
+        let had_from = moved.remained + moved.cash;
+        let stays = (!moved.left).then_some(moved.remained);
+        self.recount(&between, (moved.from.piece(), had_from), stays);
         if let Some((piece, had)) = taker {
             self.recount(space, (piece, had), Some(had + moved.cash));
         }

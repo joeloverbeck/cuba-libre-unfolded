@@ -260,8 +260,6 @@ struct Moment {
     returned_cash: Option<crate::ReturnedCash>,
     /// The Cash transfer this decision made (R 4.5.2).
     cash_transfer: Option<crate::CashTransfer>,
-    /// The Cash owner a Finish asks now.
-    cash_ask: Option<Faction>,
     removal: Option<Removal>,
     kidnap: Option<Kidnap>,
     infiltrated: bool,
@@ -330,7 +328,6 @@ impl Moment {
             went_back: false,
             returned_cash: None,
             cash_transfer: None,
-            cash_ask: seen.cash_ask,
             removal: seen.removal.clone(),
             kidnap: seen.kidnap.clone(),
             infiltrated: seen.special_activity.as_deref() == Some("Infiltrate"),
@@ -741,10 +738,7 @@ fn span(moments: &[Moment], faction: Faction, continues: bool) -> Option<Report>
     let told = !items.is_empty() || complete || (!continues && action != Action::Undecided);
     let again = continues && first.action_of(faction) == action;
     let first_eligible = first.eligibility.first == faction;
-    let summary = match last.cash_ask {
-        Some(owner) => Some(words::cash_ask(faction, owner)),
-        None => words::summary(faction, &items),
-    };
+    let summary = words::summary(faction, &items);
     told.then(|| Report {
         faction,
         action,

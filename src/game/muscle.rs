@@ -284,9 +284,21 @@ impl Game {
                 .into(),
             );
         }
+        let kind = cube_kind(self.space_named(&relocation.destination));
         match self.after_muscle(relocation) {
             Ok(after) => self.early_activity_refusal(&after, SpecialActivity::Muscle),
-            Err(refusal) => Some(refusal.into()),
+            Err(refusal) => {
+                let cash = relocation
+                    .from
+                    .iter()
+                    .any(|from| cubes_hold_cash(self.space_named(&from.space), kind));
+                let said = Said::words(refusal);
+                Some(if cash {
+                    said.gist(Gist::CashBlocks)
+                } else {
+                    said
+                })
+            }
         }
     }
 
@@ -646,7 +658,7 @@ impl Game {
         };
         if relocation.from.is_empty() {
             choice = choice.after_step(TAKE_REMEDY);
-        } else if !choice.supported {
+        } else if !choice.supported && self.relocations_refusal(destination).is_none() {
             choice = choice.after_step(OTHER_CUBES_REMEDY);
         }
         choice

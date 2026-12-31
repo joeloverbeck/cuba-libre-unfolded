@@ -121,9 +121,8 @@ fn three_passes(path: &Path) -> Session {
 /// Worked case: 26July, Directorio and Government Pass, and Syndicate takes Construct
 /// with Profit as 1st Eligible. It pays 5 in Havana (15 → 10); Profit's Place Cash is
 /// offered in Havana alone; Government, which then owns the Cash, may transfer it (#560);
-/// Finish asks Government, which keeps it, and that records Operation + Special Activity
-/// and settles the card once, with Cash on the map, no Launder and Syndicate Ineligible.
-/// Each pending step reopens exactly.
+/// Finish records Operation + Special Activity and settles the card once, with Cash on the map,
+/// no Launder and Syndicate Ineligible. Each pending step reopens exactly.
 #[test]
 fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -247,12 +246,8 @@ fn a_1st_eligible_construct_with_profit_places_cash_in_havana_and_settles_once()
 
     let finish = offered(&placed, "end-construct");
     assert!(finish.supported);
-    act_without_launder(&mut session, "end-construct");
-    let asked = session.game().observe();
-    assert_eq!(asked.owner, Government);
-    assert_eq!(asked.eligibility.syndicate_box, None);
     let pre_settlement = std::fs::read(&path).unwrap();
-    act_without_launder(&mut session, "keep-cash");
+    act_without_launder(&mut session, "end-construct");
     let settled = session.game().observe();
     assert_eq!(
         settled.eligibility.syndicate_box,
@@ -1070,8 +1065,6 @@ fn after_the_event_construct_with_profit_places_cash_and_records_the_after_event
     let mut session = reopen(&path);
     assert_eq!(session.game().observe(), committed);
     act_without_launder(&mut session, "end-construct");
-    // Another faction's piece holds the Cash, so Finish asks that faction (#560).
-    act_without_launder(&mut session, "keep-cash");
     let settled = session.game().observe();
     assert_eq!(settled.resources[Syndicate.index()], before - 5);
     assert_eq!(
