@@ -17,7 +17,7 @@ The owner selected **AC-B, Briefing tag** in #68 ([selection on #58](https://git
 
 ## Refused rows
 
-Every row that the rules refuse carries a pill, and pinning it disables the commit, whose words say what stands in the way. The rules authority states why it refuses the choice (`Refusal`, `src/game/refusal.rs`; #755), and the panel takes the pill and the words from that reason. It never works a reason out from a remedy, a choice's id or the card. Knowing the reason, it may pick a more exact word by choice or card.
+Every row that the rules refuse carries a pill (an [enemy piece](#enemy-pieces-to-remove) stands beside its reason instead), and pinning it disables the commit, whose words say what stands in the way. The rules authority states why it refuses the choice (`Refusal`, `src/game/refusal.rs`; #755), and the panel takes the pill and the words from that reason. It never works a reason out from a remedy, a choice's id or the card. Knowing the reason, it may pick a more exact word by choice or card.
 
 | Reason | Pill | Commit |
 |---|---|---|
@@ -93,6 +93,21 @@ The owner selected **B+ · Profit mode** ([design](../proposals/construct-profit
 
 The frame's mode band, its two-segment switch (drawn here as two rows), the "SELECTED · 1 OR 2 SPACES" caption, its "No second space qualifies…" note and the close-mode inset's separate box are not drawn. The frame's "Leave Profit mode · nothing placed" reads "Leave Profit mode · nothing done", since the Close side places nothing.
 
+## Enemy pieces to remove
+
+After an Attack that succeeds, an Ambush, and once Assassinate has its space, the panel lists the enemy pieces there as pieces, not as option rows, on every card and for each faction.
+
+The owner chose **E · What can be removed, and what cannot** for them (#846, 2026-12-31, "[Proceed with E as drawn](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/846#issuecomment-8265660526)"; [proposal](../proposals/enemy-pieces/README.md)). `src/tabletop/enemy_pieces.rs` draws it at the sizes of the frame "E · What can be removed, and what cannot".
+
+- **What can be removed** stands first, under "CAN BE REMOVED · CLICK ONE", a line for each owner with its emblem and name. Each piece is a button that pins its choice, as an option row does, and a pinned button is inked. The Cash that a piece holds shows behind it. Pieces alike in owner, kind, face and Cash share one button, as they shared one row, since removing any of them leaves the same position.
+- **What cannot** stands below on a band, under "CANNOT BE REMOVED NOW", a line for each reason with the lock of the [protected mark](HIGHLIGHTS.md): "Holding Cash", which Attack does not take yet (#805), "26July first", with the faction that the Attack has targeted, and "Other pieces first", for a Base or a Casino that other pieces protect. These pieces have no plate, but each can be pointed at, focused and pinned. A pinned one has an ink ring, its briefing gives the reason, and the disabled commit reads as in [Refused rows](#refused-rows).
+- **Either half is left out** where it has no piece. Without a piece that can be removed, the band stands at the top.
+- **The words:** under the pointer or the keyboard focus a plate below the line names the piece, and says why it stays where it does: "Syndicate Guerrilla · Underground", "Government Base · after all its cubes". A piece with Cash is named as in the Cash transfers, "Government Police · holding 1 Cash". Attack refuses all the holders of a group with one choice, so they share one place, "holding 1 or 2 Cash" where they differ.
+- **The option rows** follow the list: "Remove nothing here" or "Remove no more here", Assassinate's "Leave Assassinate", then the others.
+- **While an agent decides** the first heading reads "CAN BE REMOVED" and no piece has a plate. Pointing at one still opens its briefing.
+- **Departures from the drawing:** its plate names Cash without the middle dot, and it shows no pinned piece that cannot be removed.
+- **Checks** (`src/tabletop/enemy_pieces.rs`): `the_panel_ends_where_the_accepted_drawings_do`, `each_piece_stands_with_what_can_or_cannot_be_removed`, `a_piece_says_what_it_is_and_why_it_stays` and `the_panel_ends_above_the_seat_cards_however_the_cash_is_spread`.
+
 ## Cash transfers
 
 While Cash is on the map, until the card settles, the accepted panel also lists each Cash transfer the human may make, whichever faction decides (#560, #790, #792, #793, [local policy](../../docs/local-rule-policies.md#voluntary-cash-transfers)).
@@ -105,7 +120,7 @@ The owner chose **D · Pieces to click, by owner** for them (#821, 2026-12-27; [
 - **The buttons:** each receiver is a button that pins its transfer, as an option row does. Receivers stand by faction, Troops before Police and Underground before Active, with a wider gap between factions, and the Cash that one has already shows behind it. A pinned button is inked. Under the pointer or the keyboard focus a plate below it, or above it on the last line, names the piece, "to Directorio Guerrilla · Underground", and the briefing opens as for any option.
 - **Names above the lines:** a space's name stands beside its lines where they have the room, and above them where they do not.
 - **Cash that nobody can receive** keeps its line, with "no other Guerrilla or cube is there", "only pieces like it are there", or "Assassinate's question comes first" in place of the receivers. The line opens its briefing and is outlined as a planned group is. While `observation.cash_question` is open (Assault, Garrison's free Assault or Air Strike asking where a removed piece's Cash goes, #804), voluntary transfer lines for that space are omitted until the question finishes while lines for other spaces stay shown.
-- **Room:** the tallest lines there can be take 227 reference px with a person deciding and 179 with an agent. With them the panel still ends above the seat cards at each faction's action menu, at each Operation as it opens and beside a long plan. A long DONE list beside them [turns pages](#long-lists). Attack's list of every kind of target fits too, with Cash in two of its groups while a person decides and in one while an agent does (#795, #850). A longer list reaches the seat cards ([#846](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/846)).
+- **Room:** the tallest lines there can be take 227 reference px with a person deciding and 179 with an agent. With them the panel still ends above the seat cards at each faction's action menu, at each Operation as it opens and beside a long plan. A long DONE list beside them [turns pages](#long-lists). The [enemy pieces](#enemy-pieces-to-remove) of Attack, Ambush and Assassinate fit too, with every kind of target in the space, however the Cash is spread between it and other spaces, whoever decides, and after an earlier space of the same Operation (#846). The tallest such panel ends 20 reference px above the seat cards.
 - **The commit** of a pinned transfer names the amount and the piece that receives it, "Transfer 2 Cash to Directorio Guerrilla". While an agent decides, it stands in the strip's place, as [SEATS.md](SEATS.md#the-decision-panel-while-an-agent-decides) says.
 - **While the human's own Resource transfer window is open** it covers the panel, which then lists none of them, until the human cancels it or sets it aside. While an agent composes or decides the Resource transfer, they stay listed.
 - **The subtitle while a Resource transfer is open,** where the previous action's note has line 2, is the transfer's line alone: "Government decides the Resource transfer" or "Syndicate composes the Resource transfer". Where no note stands, it is line 2, except in Attack and the Rally Operation:
@@ -218,6 +233,7 @@ The owner selected **D · Moves as pieces** on 2026-12-27 ([proposal](../proposa
   - **Example text:** the Terror and Kidnap briefings follow the owner's refinement. The Terror tag has no RESULT entry, and the example text names no province.
 - **Graphics source:** `atlas-briefing.vectorcraft`, with the `pin` artboard, and the retired ribbon's `reminder-ribbon`, from the proposal's `briefing-eligibility-graphics.vectorcraft`. They are drawn at the reference size and exported at 3×.
 - **Result marks:** `atlas-results.vectorcraft`, whose `result-done` artboard (40×40 layout units) holds D's tick, copied from the proposal's `result-markers.vectorcraft` (`result-headed-done`) in ink `#203238`, and exported at 2×. #358 added the `result-on-commit` artboard (40×40), D's clock face copied from `result-headed-will` in the same ink and exported at 2×, and four `result-on-commit-dash-<faction>` artboards (5.4×18.9), each one period of D's dash (`rule-on-commit-dash`) filled with its faction's `Atlas` colour (`faction/government` #316F9C, `faction/26july` #A72E2B, `faction/directorio` #9F770F, `faction/syndicate` #417557), exported at 10×; the Syndicate export is byte-identical to the proposal's `rule-on-commit-dash.png`. VectorCraft CLI 0.24.1, the build installed on 2026-11-27 from a clean checkout of `storytold/vectorcraft@97da102592` (reflog and timestamp evidence, not a recorded build).
+- **Lock of the enemy pieces (#846):** `atlas-results.vectorcraft`'s `choice-lock` artboard (17×15) holds the tab, shackle and body of `A-piece-protected` in the [#66 proposal](../proposals/issue-66/README.md)'s `map-highlights.vectorcraft`, at its sizes and colours and without the tab's paper outline, as E's drawing cuts it. Exported at 5× by VectorCraft CLI 0.25.3, installed on 2026-12-28 from `storytold/vectorcraft@5cad95760` (reflog and timestamp evidence, not a recorded build). The file's other six exports came out byte-identical.
 - **Layout record:** `atlas-action-choice.layout.json` records each part's FigCraft `absoluteBounds` in the 16:9 frame.
   - Its `assault` section records the Assault DONE frame's two panels (#360), translated to the 16:9 panel's place, and an item's line height. Its `rally`, `manifesto` and `twelve` sections record the other #360 frames' panels the same way. A unit test holds the runtime's constants to it.
   - Its `construct` section records the Construct DONE frame's panel, translated the same way, and an item's line height; a unit test holds the list constants to it.
@@ -236,6 +252,7 @@ The owner selected **D · Moves as pieces** on 2026-12-27 ([proposal](../proposa
 | `atlas-result-done.png` | VectorCraft `result-done` | 80×80 | 14.8×14.8 |
 | `atlas-result-on-commit.png` | VectorCraft `result-on-commit` | 80×80 | 14.8×14.8 |
 | `atlas-result-on-commit-dash-{government,26july,directorio,syndicate}.png` | VectorCraft `result-on-commit-dash-<faction>` | 54×189 | 2×7, repeated |
+| `atlas-choice-lock.png` | VectorCraft `choice-lock` | 85×75 | 16×14.1 |
 
 Accepted components are reused: the 26July tag plate (`atlas-victory-tag-26july.png`, stretched to content), the emblems, the panel frame and Lato.
 
