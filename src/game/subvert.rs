@@ -17,10 +17,10 @@ pub(super) enum Subvert {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Subverted {
-    pub(super) space: String,
+    pub(crate) space: String,
     /// The Resources Directorio gained, which the cap can hold below the Province's
     /// Population (R 1.8).
-    pub(super) gained: u8,
+    pub(crate) gained: u8,
 }
 
 /// Whether `action` resolves Subvert in a space (not opening or leaving it).

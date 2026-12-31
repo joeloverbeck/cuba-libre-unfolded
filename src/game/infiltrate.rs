@@ -34,11 +34,11 @@ pub(super) enum Infiltrate {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Infiltrated {
-    pub(super) space: String,
+    pub(crate) space: String,
     /// The Government cube that returned to Available Forces.
-    pub(super) cube: Kind,
+    pub(crate) cube: Kind,
     /// Whether an Available 26July Guerrilla took its place, Underground.
-    pub(super) replaced: bool,
+    pub(crate) replaced: bool,
 }
 
 #[cfg(feature = "tabletop")]

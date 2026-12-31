@@ -377,12 +377,17 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 };
                 Some(article(format!("Infiltrate in {space}"), vec![effect]))
             }
-            Item::Subvert { space, level, resources } => Some(article(
+            Item::Subvert {
+                space,
+                level,
+                gained,
+                resources,
+            } => Some(article(
                 format!("Subvert in {space}"),
                 vec![
                     format!(
                         "Directorio gained {} ({} → {}).",
-                        crate::resources((resources.to - resources.from) as u8),
+                        crate::resources(*gained),
                         resources.from,
                         resources.to
                     ),

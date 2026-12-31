@@ -20,6 +20,7 @@ mod counts;
 pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
+pub(crate) use infiltrate::Infiltrated;
 mod launder;
 mod operation;
 use operation::{Activity, OperationInProgress, Operations, Steps};
@@ -29,6 +30,7 @@ pub(crate) mod muscle;
 pub use muscle::{CubesFrom, MuscleMove, MuscleView};
 pub(crate) mod march;
 mod subvert;
+pub(crate) use subvert::Subverted;
 mod syndicate_activity;
 pub use march::March;
 use syndicate_activity::{NO_LIMITED_ACTIVITY, SyndicateActivity};
@@ -1559,6 +1561,37 @@ impl Observation {
             .iter()
             .find(|s| s.id == id)
             .map_or(id, |s| s.name.as_str())
+    }
+
+    /// The executing Operation's committed Infiltrate (R 4.3.1), if Infiltrate is the
+    /// Special Activity committed in the currently executing Operation.
+    pub(crate) fn committed_infiltrate(&self) -> Option<&Infiltrated> {
+        self.committed_activity(SpecialActivity::Infiltrate, |step| match step {
+            CommittedStep::Infiltrate(done) => Some(done),
+            _ => None,
+        })
+    }
+
+    /// The executing Operation's committed Subvert (R 4.4.1), if Subvert is the Special
+    /// Activity committed in the currently executing Operation.
+    pub(crate) fn committed_subvert(&self) -> Option<&Subverted> {
+        self.committed_activity(SpecialActivity::Subvert, |step| match step {
+            CommittedStep::Subvert(done) => Some(done),
+            _ => None,
+        })
+    }
+
+    /// The executing Operation's committed Special Activity step, gated on
+    /// [`Self::special_activity`] so finished Operations' retained [`Self::committed_steps`]
+    /// stay out of later moments.
+    fn committed_activity<T>(
+        &self,
+        activity: SpecialActivity,
+        read: impl Fn(&CommittedStep) -> Option<&T>,
+    ) -> Option<&T> {
+        (self.special_activity.as_deref() == Some(activity.name()))
+            .then(|| self.committed_steps.iter().find_map(read))
+            .flatten()
     }
 
     /// The other executing faction, while the authority offers it a removal or a transfer of
