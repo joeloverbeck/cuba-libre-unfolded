@@ -695,9 +695,9 @@ fn guerrillas_that_attack_keep_their_cash() {
 
 /// What this build cannot yet do with Cash is refused where it is offered, with that reason,
 /// and leaves the faction another way on (#785, story 54). Where handing the marker to another
-/// piece opens it (R 4.5.2), that is the remedy. Assault would seize the Cash (#805) and
-/// Kidnap would take Government's marker instead of rolling (R 4.3.3, Cash Ransom), while
-/// March now carries Cash with its Guerrilla (#802).
+/// piece opens it (R 4.5.2), that is the remedy. Infiltrate (#805) and Kidnap (R 4.3.3, Cash
+/// Ransom) still wait for Cash transfers, while Assault (#804) asks the owner and March (#802)
+/// carries Cash with its Guerrilla.
 #[test]
 fn an_action_that_cash_blocks_is_refused_with_that_reason() {
     let refused = |played: &Match, action: &str| {
@@ -710,24 +710,55 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason() {
         );
     };
 
+    // Assault handles Cash holders (#804); with only 1 Police cube in Santiago, AC 6
+    // auto-seizes the single marker onto Police without asking a one-outcome question.
     let mut start = santiago_holding(&[(State::Active, 1, 1)]);
     start.eligible = [true, false, false, true];
     let mut assault = played(&start, &["government:assault"]);
-    refused(&assault, "assault:santiago:26july");
+    assert!(offered(&assault, "assault:santiago:26july").supported);
+    assault.play(&["assault:santiago:26july", "end-assault"]);
+    assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
+
+    // Infiltrate is still blocked when Santiago's Police holds Cash (#805), naming the Cash
+    // transfer remedy and tagging the space "Cash blocks it".
+    let mut infiltrate_start = santiago_holding(&[(State::Underground, 1, 0)]);
+    infiltrate_start.spaces[SANTIAGO].support = 0;
+    infiltrate_start.spaces[SANTIAGO].cash.push(CashHolder {
+        faction: Faction::Government,
+        kind: Kind::Police,
+        state: State::Ordinary,
+        cash: 1,
+    });
+    let infiltrate_blocked = played(&infiltrate_start, &["march"]);
     let remedies = |played: &Match, action: &str| offered(played, action).remedies.clone();
-    assert_eq!(
-        remedies(&assault, "assault:santiago:26july"),
-        ["26July transfers its Cash there"]
+    assert!(!offered(&infiltrate_blocked, "infiltrate").supported);
+    assert!(
+        offered(&infiltrate_blocked, "infiltrate")
+            .explanation
+            .contains("Cash")
     );
+    assert_eq!(
+        remedies(&infiltrate_blocked, "infiltrate"),
+        ["Government transfers its Cash there"]
+    );
+    // Keep a bare Police in Sierra Maestra so Infiltrate opens and tags Santiago "Cash blocks it".
+    infiltrate_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap()
+        .pieces
+        .push(group(Faction::Government, Kind::Police, State::Ordinary, 1));
+    let mut infiltrate = played(&infiltrate_start, &["march", "infiltrate"]);
     let tag = |played: &Match| {
         let reasons = &played.now().space_reasons;
         let santiago = reasons.iter().find(|r| r.space == "santiago");
         santiago.unwrap().reason.clone()
     };
-    assert_eq!(tag(&assault), "Cash blocks it");
-    let handed_over = "cash-transfer:santiago:26july:active:1:to:government:police";
-    assault.play(&[handed_over, "assault:santiago:26july", "end-assault"]);
-    assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
+    assert_eq!(tag(&infiltrate), "Cash blocks it");
+    let handed_over = "cash-transfer:santiago:government:police:1:to:26july:underground";
+    infiltrate.play(&[handed_over, "infiltrate:santiago:remove"]);
+    assert_eq!(infiltrate.now().spaces[SANTIAGO].cash.len(), 1);
 
     let start = santiago_holding(&[(State::Underground, 1, 1)]);
     let to_the_sierra = [
@@ -1093,10 +1124,10 @@ fn a_space_of_infiltrate_is_supported_when_the_free_march_carries_cash() {
     assert!(offered(&held, "infiltrate:matanzas:remove").supported);
 }
 
-/// Transport moves Cash-holding Troops (#803), while Air Strike still refuses an Active Guerrilla
-/// holding Cash until #804 and names the transfer that opens it (R 4.2.1, 4.2.2, 4.5.2).
+/// Transport moves Cash-holding Troops (#803) and Air Strike removes a Cash-holding Active
+/// Guerrilla after asking its owner where the Cash goes (R 4.2.1, 4.2.2, 4.5.2; #804).
 #[test]
-fn transport_allows_troop_cash_while_air_strike_says_when_cash_blocks_it() {
+fn transport_and_air_strike_both_work_with_cash_holders() {
     let assault = ["pass", "directorio:pass", "government:assault"];
     let mut start = Start::prepared(5);
     for space in &mut start.spaces {
@@ -1131,17 +1162,19 @@ fn transport_allows_troop_cash_while_air_strike_says_when_cash_blocks_it() {
             cash: 1,
         });
     }
-    let held = played(&start, &assault);
+    let mut held = played(&start, &assault);
     // Transport stays supported even when Havana's Troops hold Cash (#803).
     assert!(offered(&held, "transport").supported);
-    // Air Strike is still blocked by Cash on the sole Active Guerrilla (#804).
-    let strike = offered(&held, "air-strike");
-    assert!(
-        !strike.supported && strike.explanation.contains("holds Cash"),
-        "{strike:?}"
-    );
-    assert_eq!(strike.refusal, Some(Refusal::EarlierStep));
-    assert_eq!(strike.remedies, ["Directorio transfers its Cash there"]);
+    // Air Strike no longer refuses a holder (#804); striking asks Directorio before removal.
+    assert!(offered(&held, "air-strike").supported);
+    held.play(&[
+        "air-strike",
+        "air-strike:strike:matanzas:directorio:guerrilla",
+    ]);
+    assert_eq!(held.now().owner, Faction::Directorio);
+    held.play(&["air-strike:cash:remove"]);
+    assert_eq!(held.now().owner, Faction::Government);
+    assert_eq!(held.now().cash_available, 3);
 }
 
 /// Where 26July's only Guerrilla holds Cash, Infiltrate remove is still supported because

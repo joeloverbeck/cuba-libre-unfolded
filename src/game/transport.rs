@@ -1334,6 +1334,9 @@ mod tests {
                 }
                 garrison::GarrisonPhase::Activating { .. } => "GarrisonPhase::Activating",
                 garrison::GarrisonPhase::OptionalAssault => "GarrisonPhase::OptionalAssault",
+                garrison::GarrisonPhase::ResolvingAssault { .. } => {
+                    "GarrisonPhase::ResolvingAssault"
+                }
                 garrison::GarrisonPhase::AssaultDone => "GarrisonPhase::AssaultDone",
             };
             for (limited, mut game) in [

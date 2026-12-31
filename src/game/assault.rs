@@ -1,17 +1,34 @@
 //! Government's Assault (R 3.1, 3.2.4): its spaces, payments, removals and Finish. The
 //! current card's Sequence of Play gives the box Finish records and the decision it
 //! hands over (R 2.3.4–5), and every card offers it.
+use super::activation::pick_allocation_ways;
+use super::cash::{CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick};
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";
 pub(crate) const FINISH: &str = "end-assault";
+pub(crate) const CASH_PREFIX: &str = "assault:";
 const BACK: &str = super::actions::BACK_TO_CHOICE;
 /// The plan id of the one plan that removes nothing: `assault:<space>:none`.
 const NOTHING: &str = "none";
 /// The citation of the Limited Construct Back and partial-funding policies that spec
 /// #521 extends to Limited Assault.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
+
+/// Whether `action` answers a pending Assault Cash disposal or Seizure question.
+pub(super) fn is_cash_action(action: &str) -> bool {
+    cash::is_disposal_action(CASH_PREFIX, action)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PendingAssault {
+    pub(super) space: String,
+    pub(super) paid: u8,
+    detail: AssaultDetail,
+    pub(super) removal: CashRemoval,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,11 +37,15 @@ pub(super) struct Assault {
     /// there, in the order paid. A space may be selected once (R 3.1), so a paid
     /// space offers no plan. Where the player looks on the map is not recorded (#169).
     pub(super) paid: Vec<AssaultResolution>,
+    /// An Assault space whose payment has committed while removed Cash holders' owners
+    /// (and then Government for Seizure) answer where the Cash goes (R 3.2.4, 4.5.2).
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(super) pending: Option<PendingAssault>,
 }
 
 impl Assault {
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty()
+        !self.paid.is_empty() || self.pending.is_some()
     }
 }
 
@@ -36,6 +57,8 @@ pub struct AssaultResolution {
     pub paid: u8,
     pub returned: u8,
     detail: AssaultDetail,
+    /// Dispositions of any Cash held by removed Active Guerrillas in this space (R 3.2.4, 4.5.2).
+    pub cash: Vec<CashDisposition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +104,11 @@ impl AssaultResolution {
             None => return item,
         }
         item.drawn_as(lines)
+    }
+
+    /// Any Cash transferred or Seized by this Assault space, as drawn result items.
+    pub fn cash_items(&self) -> Vec<ResultItem> {
+        self.cash.iter().map(CashDisposition::done).collect()
     }
 
     /// The space as Finish Assault's explanation states it, with what was removed or
@@ -221,6 +249,8 @@ impl Target {
 struct Plan {
     action: String,
     label: String,
+    pick: Option<String>,
+    picks: Vec<Pick>,
     protection: String,
     detail: AssaultDetail,
 }
@@ -229,6 +259,10 @@ impl Plan {
     /// Whether the plan removes or closes at least one piece.
     fn effect(&self) -> bool {
         !self.detail.removed.is_empty() || self.detail.closed > 0
+    }
+
+    fn cash_held(&self, space: &Space) -> u8 {
+        self.picks.iter().map(|pick| pick.cash(space)).sum()
     }
 }
 
@@ -267,7 +301,7 @@ fn plans(space: &Space) -> Vec<Plan> {
     };
     let mut plans: Vec<Plan> = allocations
         .iter()
-        .map(|allocation| {
+        .flat_map(|allocation| {
             let subset = factions_of(allocation);
             let competing = allocations
                 .iter()
@@ -284,9 +318,7 @@ fn plans(space: &Space) -> Vec<Plan> {
                 })
                 .collect();
             let counts: Vec<u8> = allocation.iter().map(|&(_, count)| count).collect();
-            let mut plan = plan(space, &selected, &counts, competing);
-            plan.protection.push_str(&sheltered);
-            plan
+            plan_variants(space, &selected, &counts, competing, &sheltered)
         })
         .filter(Plan::effect)
         .collect();
@@ -306,6 +338,8 @@ fn plans(space: &Space) -> Vec<Plan> {
     plans.push(Plan {
         action: format!("assault:{}:{NOTHING}", space.id),
         label: "Removes nothing".into(),
+        pick: None,
+        picks: vec![],
         protection: why,
         detail: AssaultDetail {
             space: space.name.clone(),
@@ -316,12 +350,20 @@ fn plans(space: &Space) -> Vec<Plan> {
     plans
 }
 
-fn plan(space: &Space, targets: &[&Target], allocation: &[u8], competing: bool) -> Plan {
+fn plan_variants(
+    space: &Space,
+    targets: &[&Target],
+    allocation: &[u8],
+    competing: bool,
+    sheltered: &str,
+) -> Vec<Plan> {
     let mut removed = vec![];
+    let mut guerrilla_alloc = vec![];
     let mut closed = 0;
     for (target, &affected) in targets.iter().zip(allocation) {
         let active = target.active.min(affected);
         if active > 0 {
+            guerrilla_alloc.push((target.faction, active));
             removed.push(Group {
                 faction: target.faction,
                 kind: Kind::Guerrilla,
@@ -349,20 +391,36 @@ fn plan(space: &Space, targets: &[&Target], allocation: &[u8], competing: bool) 
         id = format!("{id}:{}", counts.join("-"));
         label = format!("{label} · {}", counts.join(" / "));
     }
-    Plan {
-        action: format!("assault:{}:{id}", space.id),
-        label,
-        protection: targets
-            .iter()
-            .map(|t| t.protection())
-            .collect::<Vec<_>>()
-            .join(" "),
-        detail: AssaultDetail {
-            space: space.name.clone(),
-            removed,
-            closed,
-        },
-    }
+    let mut protection = targets
+        .iter()
+        .map(|t| t.protection())
+        .collect::<Vec<_>>()
+        .join(" ");
+    protection.push_str(sheltered);
+    let detail = AssaultDetail {
+        space: space.name.clone(),
+        removed,
+        closed,
+    };
+    let ways = if guerrilla_alloc.is_empty() {
+        vec![super::activation::PickedAllocation {
+            suffix: String::new(),
+            pick: None,
+            picks: vec![],
+        }]
+    } else {
+        pick_allocation_ways(space, State::Active, &guerrilla_alloc)
+    };
+    ways.into_iter()
+        .map(|way| Plan {
+            action: format!("assault:{}:{id}{}", space.id, way.suffix),
+            label: label.clone(),
+            pick: way.pick,
+            picks: way.picks,
+            protection: protection.clone(),
+            detail: detail.clone(),
+        })
+        .collect()
 }
 
 fn capacity(space: &Space) -> (u8, String) {
@@ -476,7 +534,26 @@ fn best_outcome(space: &Space) -> String {
         (of(Kind::Guerrilla), of(Kind::Base), plan.detail.closed)
     };
     let total = |(guerrillas, bases, casinos): (u8, u8, u8)| guerrillas + bases + casinos;
-    let all: Vec<_> = plans(space).iter().map(outcome).collect();
+    // Deduplicate sibling Cash-holder picks (`:holders:...`) so picking bare vs holder of the
+    // same targeting plan does not add "up to " to the space tag's best outcome.
+    let mut seen_base: Vec<String> = vec![];
+    let all: Vec<_> = plans(space)
+        .iter()
+        .filter(|plan| {
+            let base = plan
+                .action
+                .split(":holders:")
+                .next()
+                .unwrap_or(&plan.action);
+            if seen_base.iter().any(|seen| seen == base) {
+                false
+            } else {
+                seen_base.push(base.to_owned());
+                true
+            }
+        })
+        .map(outcome)
+        .collect();
     let most = all.iter().map(|one| total(*one)).max().unwrap_or_default();
     let best: Vec<_> = all.into_iter().filter(|one| total(*one) == most).collect();
     let up_to = if best.len() > 1 { "up to " } else { "" };
@@ -506,6 +583,9 @@ fn best_outcome(space: &Space) -> String {
 
 fn payment_action(action: &str) -> Option<&str> {
     let (space, _) = action.strip_prefix("assault:")?.split_once(':')?;
+    if matches!(space, "cash" | "seize") {
+        return None;
+    }
     Some(space)
 }
 
@@ -562,11 +642,11 @@ impl Game {
         let plan = plans(space)
             .into_iter()
             .find(|plan| plan.action == action)?;
-        let paid = after.operations.assault()?.paid.last()?;
+        let _ = after.operations.assault()?;
         Some(AssaultPreview {
             arithmetic: capacity(space).1,
             affects: plan.protection,
-            effect: format!("R 3.2.4: {}.", paid.detail.effect(false)),
+            effect: format!("R 3.2.4: {}.", plan.detail.effect(false)),
         })
     }
 
@@ -580,7 +660,8 @@ impl Game {
         };
         let balance = after.resources[Faction::Government.index()];
         let cost = after.coin_cost();
-        if balance < cost && assault.paid.len() < after.spaces.len() {
+        let paid_count = assault.paid.len() + usize::from(assault.pending.is_some());
+        if balance < cost && paid_count < after.spaces.len() {
             let rest = if after.balance_after_transfers(Faction::Government) >= cost {
                 "another space would need a Resource transfer first"
             } else {
@@ -599,11 +680,25 @@ impl Game {
         self.operations.assault().is_some()
     }
 
+    pub(super) fn assault_cash_removal(&self) -> Option<&CashRemoval> {
+        self.operations
+            .assault()?
+            .pending
+            .as_ref()
+            .map(|pending| &pending.removal)
+    }
+
+    pub(crate) fn resolving_assault_cash(&self) -> bool {
+        self.assault_cash_removal().is_some()
+    }
+
     /// Whether the open Assault still owes a paid space: a Limited Assault its one
     /// space (R 2.3.5), an ordinary Assault at least one, since executing nothing in any
     /// space is no Operation (R 2.3.4, 3.1, 4.1; #563).
     pub(super) fn assault_payment_owed(&self) -> bool {
-        self.assault_open() && self.assault_paid().is_empty()
+        self.operations
+            .assault()
+            .is_some_and(|assault| assault.paid.is_empty() && assault.pending.is_none())
     }
 
     /// The local policy an open Assault's Back and removal wait cite.
@@ -649,6 +744,14 @@ impl Game {
     /// The open Assault's decisions. Once it is finished, the current card's Sequence of
     /// Play offers the next faction's responses.
     pub(super) fn assault_choices(&self) -> Vec<Choice> {
+        if let Some(removal) = self.assault_cash_removal() {
+            return removal.choices(
+                self,
+                CASH_PREFIX,
+                "R 3.2.4, 4.5.2",
+                CashQuestionAction::Assault,
+            );
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -682,29 +785,31 @@ impl Game {
                 let arithmetic = capacity(space).1;
                 plans(space).into_iter().map(move |plan| {
                     let effect = plan.detail.effect(false);
+                    let has_cash = plan.cash_held(space) > 0;
+                    let cash_note = if has_cash { cash::SEIZE_CASH_NOTE } else { "" };
                     let explanation = if funded {
                         format!(
-                            "{arithmetic} {} Government pays {} ({balance} → {}). {effect}.",
+                            "{arithmetic} {} Government pays {} ({balance} → {}). {effect}.{cash_note}",
                             plan.protection,
                             resources(cost),
                             balance - cost
                         )
                     } else {
                         format!(
-                            "Government has {} and cannot pay {} (R 6.3.1). {arithmetic} {} {effect}.",
+                            "Government has {} and cannot pay {} (R 6.3.1). {arithmetic} {} {effect}.{cash_note}",
                             resources(balance),
                             resources(cost),
                             plan.protection
                         )
                     };
+                    let rule = if has_cash {
+                        "R 3.1, 3.2.4, 4.5.2, 6.3.1"
+                    } else {
+                        "R 3.1, 3.2.4, 6.3.1"
+                    };
                     let mut choice = self
-                        .offer(
-                            &plan.action,
-                            plan.label.as_str(),
-                            funded,
-                            "R 3.1, 3.2.4, 6.3.1",
-                            explanation,
-                        )
+                        .offer(&plan.action, plan.label.as_str(), funded, rule, explanation)
+                        .picking(plan.pick.as_deref())
                         .at(&space.id, plan.effect())
                         .stopped_by_cost(!funded && !transfer_helps);
                     if transfer_helps {
@@ -846,6 +951,9 @@ impl Game {
     }
 
     pub(super) fn apply_assault(&mut self, action: &str) -> Result<(), String> {
+        if self.resolving_assault_cash() {
+            return self.apply_assault_cash(action);
+        }
         match action {
             OPEN => {
                 self.begin_operation(Steps::Assault(Assault::default()));
@@ -870,49 +978,144 @@ impl Game {
 
     fn resolve_assault(&mut self, action: &str) -> Result<(), String> {
         let id = payment_action(action).ok_or("Unsupported Assault decision.")?;
-        let space = self
+        let index = self
             .spaces
-            .iter_mut()
-            .find(|space| space.id == id)
+            .iter()
+            .position(|space| space.id == id)
             .ok_or("Unknown Assault space.")?;
-        let plan = plans(space)
+        let plan = plans(&self.spaces[index])
             .into_iter()
             .find(|plan| plan.action == action)
             .ok_or("Unknown Assault targets.")?;
         let paid = self.alliance.coin_cost();
         self.operations.pay(paid, &mut self.resources);
-        for returned in &plan.detail.removed {
-            let piece = space
-                .pieces
-                .iter_mut()
-                .find(|p| {
-                    p.faction == returned.faction
-                        && p.kind == returned.kind
-                        && p.state == returned.state
-                })
-                .unwrap();
-            piece.count -= returned.count;
-            self.available
-                .iter_mut()
-                .find(|p| p.faction == returned.faction && p.kind == returned.kind)
-                .unwrap()
-                .count += returned.count;
+        let removed_picks: Vec<RemovedPick> =
+            plan.picks.iter().map(RemovedPick::from_pick).collect();
+        match CashRemoval::start(&self.spaces[index], LetGoPolicy::Seize, removed_picks) {
+            CashRemovalStart::NoCash => {
+                self.finish_assault_space(index, paid, plan.detail, &plan.picks, None)?;
+            }
+            CashRemovalStart::Immediate(removal) => {
+                self.finish_assault_space(index, paid, plan.detail, &plan.picks, Some(&removal))?;
+            }
+            CashRemovalStart::Pending(removal) => {
+                let assault = self.operations.assault_mut().expect("Assault is open");
+                assault.pending = Some(PendingAssault {
+                    space: id.to_owned(),
+                    paid,
+                    detail: plan.detail,
+                    removal,
+                });
+            }
         }
-        let closed = plan.detail.closed;
-        if closed > 0 {
-            space
-                .close_casinos(closed)
+        Ok(())
+    }
+
+    fn apply_assault_cash(&mut self, action: &str) -> Result<(), String> {
+        let mut pending = self
+            .operations
+            .assault()
+            .and_then(|assault| assault.pending.clone())
+            .ok_or("No Assault Cash question is open.")?;
+        let index = self
+            .spaces
+            .iter()
+            .position(|space| space.id == pending.space)
+            .ok_or("Unknown Assault space.")?;
+        pending
+            .removal
+            .apply(&self.spaces[index], CASH_PREFIX, action)?;
+        if pending.removal.is_ready() {
+            let picks: Vec<Pick> = pending
+                .removal
+                .picks
+                .iter()
+                .map(RemovedPick::as_pick)
+                .collect();
+            self.finish_assault_space(
+                index,
+                pending.paid,
+                pending.detail,
+                &picks,
+                Some(&pending.removal),
+            )?;
+        } else {
+            self.operations.assault_mut().unwrap().pending = Some(pending);
+        }
+        Ok(())
+    }
+
+    fn finish_assault_space(
+        &mut self,
+        index: usize,
+        paid: u8,
+        detail: AssaultDetail,
+        picks: &[Pick],
+        removal: Option<&CashRemoval>,
+    ) -> Result<(), String> {
+        let space_id = self.spaces[index].id.clone();
+        let cash = match removal {
+            Some(removal) => removal.commit(&mut self.spaces[index]),
+            None => {
+                for pick in picks {
+                    self.spaces[index]
+                        .take(pick)
+                        .ok_or("Expected Assault Guerrilla is missing.")?;
+                }
+                vec![]
+            }
+        };
+        for returned in &detail.removed {
+            if returned.kind != Kind::Guerrilla {
+                rally::adjust(
+                    &mut self.spaces[index].pieces,
+                    returned.faction,
+                    returned.kind,
+                    returned.state,
+                    -i16::from(returned.count),
+                )?;
+            }
+            let avail_state = match returned.kind {
+                Kind::Guerrilla => State::Underground,
+                _ => State::Ordinary,
+            };
+            rally::adjust(
+                &mut self.available,
+                returned.faction,
+                returned.kind,
+                avail_state,
+                i16::from(returned.count),
+            )?;
+        }
+        if detail.closed > 0 {
+            self.spaces[index]
+                .close_casinos(detail.closed)
                 .expect("A checked Assault Casino target");
         }
-        space.pieces.retain(|p| p.count > 0);
+        self.spaces[index].pieces.retain(|p| p.count > 0);
         let assault = self.operations.assault_mut().expect("Assault is open");
+        assault.pending = None;
         assault.paid.push(AssaultResolution {
-            space: id.to_owned(),
+            space: space_id,
             paid,
-            returned: plan.detail.removed.iter().map(|group| group.count).sum(),
-            detail: plan.detail,
+            returned: detail.removed.iter().map(|group| group.count).sum(),
+            detail,
+            cash,
         });
         Ok(())
+    }
+
+    /// `ON COMMIT` Cash items when an Assault space finishes (used by `results.rs`).
+    pub(super) fn assault_cash_commit_items(&self, after: &Game) -> Vec<ResultItem> {
+        let before_len = self.assault_paid().len();
+        let after_paid = after.assault_paid();
+        if after_paid.len() <= before_len {
+            return vec![];
+        }
+        after_paid[before_len..]
+            .iter()
+            .flat_map(AssaultResolution::cash_items)
+            .collect()
     }
 }
 
@@ -1666,6 +1869,7 @@ mod record_tests {
                 removed,
                 closed,
             },
+            cash: vec![],
         }
     }
 

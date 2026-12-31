@@ -955,7 +955,7 @@ fn a_format_45_save_is_refused_and_both_files_stay() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 45; this build reads format 65"),
+        error.contains("in format 45; this build reads format 66"),
         "{error}"
     );
     let after = (

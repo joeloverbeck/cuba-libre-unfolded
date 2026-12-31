@@ -1047,7 +1047,7 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
     assert_eq!(
         saved["operations"].as_array().unwrap().last().unwrap(),
         &serde_json::json!({
-            "steps": { "Assault": { "paid": [] } },
+            "steps": { "Assault": { "paid": [], "pending": null } },
             "limited": false,
             "free": false,
             "paid": 0,

@@ -465,14 +465,15 @@ fn construct_opens(view: &Observation, limited: bool) -> bool {
                 || (muscle_spaces(view).iter()).any(|to| muscle_leaves_construct(view, to)))
 }
 
-/// Whether a Base exchange waits to hear where the Cash of the Guerrillas it replaces goes.
+/// Whether a Base exchange or a removal-time Cash/Seizure question waits to hear where Cash goes.
 pub(super) fn asks_for_cash(view: &Observation) -> bool {
-    view.choices.iter().any(|c| {
-        matches!(
-            c.action(),
-            "paid-rally:exchange:cancel" | "rally:exchange:cancel"
-        )
-    })
+    view.cash_question.is_some()
+        || view.choices.iter().any(|c| {
+            matches!(
+                c.action(),
+                "paid-rally:exchange:cancel" | "rally:exchange:cancel"
+            )
+        })
 }
 
 /// What the decision `action` does at once by the rules, `before` and `after` it: the
@@ -537,7 +538,9 @@ pub(super) fn follows(
                 .map_or(0, |sweep| sweep.destinations.len());
             ("Sweep's spaces", -cost * destinations as i32)
         }
-        (Some(_), ["assault", _, _, ..]) => ("an Assault space", -cost),
+        (Some(_), ["assault", space, _, ..]) if !matches!(*space, "cash" | "seize") => {
+            ("an Assault space", -cost)
+        }
         // R 6.3.2.
         (Some(_), ["train", "civic", "step"] | ["train", "civic", "space", _]) => {
             ("Civic Action", -4)

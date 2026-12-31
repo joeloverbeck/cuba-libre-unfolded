@@ -190,6 +190,8 @@ impl Game {
         {
             items.push(cash);
         }
+        items.extend(self.assault_cash_commit_items(after));
+        items.extend(self.garrison_assault_cash_commit_items(after));
         if action == fangio_shaded::COMMIT {
             items.extend(self.fangio_shaded_cash_items(after));
         }
@@ -622,7 +624,7 @@ impl Game {
                 item
             }
         }));
-        if air_strike::resolves(action) {
+        if self.air_strike_outcome().is_none() && after.air_strike_outcome().is_some() {
             // Its own item, before these, draws the piece that it removes or closes.
             for item in &mut items[board..] {
                 item.lines = item.lines.as_ref().map(|_| vec![]);

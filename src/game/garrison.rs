@@ -14,7 +14,8 @@
 //!    Limited Garrison, any Assault must be in the single destination EC; moving to a City
 //!    or moving `0` cubes leaves no destination EC and offers no Assault (local policy,
 //!    #551).
-use super::activation::Activation;
+use super::activation::{Activation, pick_allocation_ways};
+use super::cash::{CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick};
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
@@ -205,6 +206,8 @@ pub struct GarrisonAssaultOutcome {
     pub space: String,
     /// Removed Active Guerrillas per faction, in canonical enemy order.
     pub removed: Vec<(Faction, u8)>,
+    /// Dispositions of any Cash held by removed Active Guerrillas (R 3.2.2, 3.2.4, 4.5.2).
+    pub cash: Vec<CashDisposition>,
 }
 
 impl GarrisonAssaultOutcome {
@@ -220,6 +223,38 @@ impl GarrisonAssaultOutcome {
         let line = PieceLine::new(space_name, active(&self.removed));
         ResultItem::new(self.summary(space_name)).drawn(line.say("removed").say("free Assault"))
     }
+
+    /// Any Cash transferred or Seized by this free Assault, as drawn result items.
+    pub fn cash_items(&self) -> Vec<ResultItem> {
+        self.cash.iter().map(CashDisposition::done).collect()
+    }
+}
+
+struct GarrisonAssaultPlan {
+    allocation: Vec<(Faction, u8)>,
+    spec: String,
+    label: String,
+    pick: Option<String>,
+    picks: Vec<Pick>,
+}
+
+fn garrison_assault_plans(space: &Space, cubes: u8) -> Vec<GarrisonAssaultPlan> {
+    let active = guerrillas_by_faction(space, State::Active);
+    ordered_target_plans(&active, cubes)
+        .into_iter()
+        .flat_map(|allocation| {
+            let base_spec = format_target_spec(&allocation);
+            pick_allocation_ways(space, State::Active, &allocation)
+                .into_iter()
+                .map(move |way| GarrisonAssaultPlan {
+                    spec: format!("{base_spec}{}", way.suffix),
+                    label: target_plan_label("Free Assault ·", &allocation),
+                    pick: way.pick,
+                    picks: way.picks,
+                    allocation: allocation.clone(),
+                })
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +277,11 @@ pub(crate) enum GarrisonPhase {
         pending_ecs: Vec<String>,
     },
     OptionalAssault,
+    ResolvingAssault {
+        space: String,
+        removed: Vec<(Faction, u8)>,
+        removal: CashRemoval,
+    },
     AssaultDone,
 }
 
@@ -296,6 +336,9 @@ impl Garrison {
             ),
             GarrisonPhase::Activating { .. } => (GarrisonPhaseView::Activating, None, None),
             GarrisonPhase::OptionalAssault => (GarrisonPhaseView::OptionalAssault, None, None),
+            GarrisonPhase::ResolvingAssault { .. } => {
+                (GarrisonPhaseView::ResolvingAssault, None, None)
+            }
             GarrisonPhase::AssaultDone => (GarrisonPhaseView::AssaultDone, None, None),
         };
         let pending_ecs = match &self.phase {
@@ -418,6 +461,7 @@ pub enum GarrisonPhaseView {
     PlanningQuantity,
     Activating,
     OptionalAssault,
+    ResolvingAssault,
     AssaultDone,
 }
 
@@ -526,19 +570,23 @@ impl Game {
         self.operations.set_steps(Steps::Garrison(garrison));
     }
 
-    /// Keeps an open unpaid Garrison plan consistent when Cash moves onto or off a Government
-    /// cube: drops uncommitted planned moves or a quantity selection leaving that space so
-    /// Government re-plans with the new Cash holders.
-    pub(in crate::game) fn garrison_follows(&mut self, moved: &cash::CashMoved) {
+    pub(super) fn garrison_clear_unpaid_plan_in(&mut self, space_id: &str) {
         let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
         if garrison.paid.is_some() {
             return;
         }
+        garrison.clear_plan_in(space_id);
+        self.operations.set_steps(Steps::Garrison(garrison));
+    }
+
+    /// Keeps an open unpaid Garrison plan consistent when Cash moves onto or off a Government
+    /// cube: drops uncommitted planned moves or a quantity selection leaving that space so
+    /// Government re-plans with the new Cash holders.
+    pub(in crate::game) fn garrison_follows(&mut self, moved: &cash::CashMoved) {
         if moved.touches(|f, k| f == FACTION && matches!(k, Kind::Troops | Kind::Police)) {
-            garrison.clear_plan_in(&moved.from.space);
-            self.operations.set_steps(Steps::Garrison(garrison));
+            self.garrison_clear_unpaid_plan_in(&moved.from.space);
         }
     }
 
@@ -576,7 +624,10 @@ impl Game {
                 garrison.moves.clear();
                 garrison.phase = GarrisonPhase::PlanningOrigin;
             }
-        } else if garrison.phase != GarrisonPhase::AssaultDone {
+        } else if !matches!(
+            garrison.phase,
+            GarrisonPhase::AssaultDone | GarrisonPhase::ResolvingAssault { .. }
+        ) {
             garrison.phase = self.garrison_after_activations(&garrison.activations);
         }
         self.operations.set_steps(Steps::Garrison(garrison));
@@ -666,7 +717,26 @@ impl Game {
         }
     }
 
+    pub(super) fn garrison_assault_cash_removal(&self) -> Option<&CashRemoval> {
+        match &self.operations.garrison()?.phase {
+            GarrisonPhase::ResolvingAssault { removal, .. } => Some(removal),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn resolving_garrison_assault_cash(&self) -> bool {
+        self.garrison_assault_cash_removal().is_some()
+    }
+
     pub(super) fn garrison_choices(&self) -> Vec<Choice> {
+        if let Some(removal) = self.garrison_assault_cash_removal() {
+            return removal.choices(
+                self,
+                ASSAULT_PREFIX,
+                "R 3.2.2, 3.2.4, 4.5.2",
+                CashQuestionAction::GarrisonAssault,
+            );
+        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -996,9 +1066,9 @@ impl Game {
                 for ec_id in &eligible_ecs {
                     let space = self.space_named(ec_id);
                     let cubes = govt_cubes(space);
-                    let active = guerrillas_by_faction(space, State::Active);
-                    let plans = ordered_target_plans(&active, cubes);
+                    let plans = garrison_assault_plans(space, cubes);
                     if plans.is_empty() {
+                        let active = guerrillas_by_faction(space, State::Active);
                         let underground = guerrillas_by_faction(space, State::Underground);
                         let why = if active.is_empty() && underground.is_empty() {
                             "No enemy pieces are in this Economic Center (R 3.2.4)."
@@ -1018,26 +1088,32 @@ impl Game {
                             .at(ec_id, false),
                         );
                     } else {
-                        for allocation in plans {
-                            let spec = format_target_spec(&allocation);
-                            let label = target_plan_label("Free Assault ·", &allocation);
+                        for plan in plans {
                             let desc = faction_guerrilla_list(
-                                &allocation,
+                                &plan.allocation,
                                 "Active Guerrilla",
                                 "Active Guerrillas",
                             );
+                            let has_cash = plan.picks.iter().any(|p| p.cash(space) > 0);
+                            let cash_note = if has_cash { cash::SEIZE_CASH_NOTE } else { "" };
+                            let rule = if has_cash {
+                                "R 3.2.2, 3.2.4, 4.5.2, 3.1, 1.4.1"
+                            } else {
+                                "R 3.2.2, 3.2.4, 3.1, 1.4.1"
+                            };
                             choices.push(
                                 self.offer(
-                                    &format!("{ASSAULT_PREFIX}{ec_id}:{spec}"),
-                                    label,
+                                    &format!("{ASSAULT_PREFIX}{ec_id}:{}", plan.spec),
+                                    plan.label,
                                     true,
-                                    "R 3.2.2, 3.2.4, 3.1, 1.4.1",
+                                    rule,
                                     format!(
-                                        "Free Assault in {} ({cubes} {} = {cubes} removals, 0 Resources): remove {desc} to Available Forces.",
+                                        "Free Assault in {} ({cubes} {} = {cubes} removals, 0 Resources): remove {desc} to Available Forces.{cash_note}",
                                         space.name,
                                         if cubes == 1 { "cube" } else { "cubes" }
                                     ),
                                 )
+                                .picking(plan.pick.as_deref())
                                 .at(ec_id, true),
                             );
                         }
@@ -1045,6 +1121,7 @@ impl Game {
                 }
                 choices.push(self.garrison_finish_choice(garrison, false));
             }
+            GarrisonPhase::ResolvingAssault { .. } => unreachable!("returned early above"),
             GarrisonPhase::AssaultDone => {
                 choices.push(self.garrison_finish_choice(garrison, true));
             }
@@ -1233,6 +1310,7 @@ impl Game {
                 }
                 Some("Economic Centers only (R 3.2.2)".into())
             }
+            GarrisonPhase::ResolvingAssault { .. } => None,
             GarrisonPhase::AssaultDone => Some("Assault resolved · Finish Garrison".into()),
         }
     }
@@ -1277,7 +1355,7 @@ impl Game {
                     .into(),
             ]);
         }
-        if action.starts_with(ASSAULT_PREFIX) {
+        if action.starts_with(ASSAULT_PREFIX) && !cash::is_disposal_action(ASSAULT_PREFIX, action) {
             return Some(vec![
                 "R 3.2.2, 3.2.4: optional free Assault in 1 EC (Troops + Police count 1-for-1, 0 Resources)."
                     .into(),
@@ -1316,6 +1394,9 @@ impl Game {
     }
 
     pub(super) fn apply_garrison(&mut self, action: &str) -> Result<(), String> {
+        if self.resolving_garrison_assault_cash() {
+            return self.apply_garrison_assault_cash(action);
+        }
         if action == OPEN {
             self.begin_operation(Steps::Garrison(Garrison::default()));
             return Ok(());
@@ -1652,41 +1733,86 @@ impl Game {
         if !eligible.iter().any(|id| id == ec_id) {
             return Err("Assault is not permitted in that space.".into());
         }
-        let space = self.space_named(ec_id);
-        let cubes = govt_cubes(space);
-        let active = guerrillas_by_faction(space, State::Active);
-        let chosen = ordered_target_plans(&active, cubes)
+        let index = self
+            .spaces
+            .iter()
+            .position(|s| s.id == ec_id)
+            .ok_or("Unknown Economic Center.")?;
+        let cubes = govt_cubes(&self.spaces[index]);
+        let plan = garrison_assault_plans(&self.spaces[index], cubes)
             .into_iter()
-            .find(|alloc| format_target_spec(alloc) == spec)
+            .find(|p| p.spec == spec)
             .ok_or("That Assault target allocation is not legal under R 3.1 / 1.4.1 / 3.2.4.")?;
-        // Guard (#551): refuse rather than silently losing Cash Seizure.
-        for &(faction, _) in &chosen {
-            let struck = (faction, Kind::Guerrilla, State::Active);
-            if !space.holders_of(struck).is_empty() {
-                return Err(
-                    "Assaulting a Guerrilla that holds Cash (Seizure) is not supported in this build (R 3.2.4, 4.5.2; #551)."
-                        .into(),
-                );
+        let removed_picks: Vec<RemovedPick> =
+            plan.picks.iter().map(RemovedPick::from_pick).collect();
+        match CashRemoval::start(&self.spaces[index], LetGoPolicy::Seize, removed_picks) {
+            CashRemovalStart::NoCash => {
+                self.finish_garrison_assault(index, plan.allocation, &plan.picks, None)?;
+            }
+            CashRemovalStart::Immediate(removal) => {
+                self.finish_garrison_assault(index, plan.allocation, &plan.picks, Some(&removal))?;
+            }
+            CashRemovalStart::Pending(removal) => {
+                let garrison = self.operations.garrison_mut().unwrap();
+                garrison.phase = GarrisonPhase::ResolvingAssault {
+                    space: ec_id.to_owned(),
+                    removed: plan.allocation,
+                    removal,
+                };
             }
         }
-        {
-            let space = self
-                .spaces
-                .iter_mut()
-                .find(|s| s.id == ec_id)
-                .expect("eligible EC exists");
-            for &(faction, amount) in &chosen {
-                rally::adjust(
-                    &mut space.pieces,
-                    faction,
-                    Kind::Guerrilla,
-                    State::Active,
-                    -i16::from(amount),
-                )?;
-            }
-            space.pieces.retain(|g| g.count > 0);
+        Ok(())
+    }
+
+    fn apply_garrison_assault_cash(&mut self, action: &str) -> Result<(), String> {
+        let Some(GarrisonPhase::ResolvingAssault {
+            space,
+            removed,
+            mut removal,
+        }) = self.operations.garrison().map(|g| g.phase.clone())
+        else {
+            return Err("No Garrison Assault Cash question is open.".into());
+        };
+        let index = self
+            .spaces
+            .iter()
+            .position(|s| s.id == space)
+            .ok_or("Unknown Economic Center.")?;
+        removal.apply(&self.spaces[index], ASSAULT_PREFIX, action)?;
+        if removal.is_ready() {
+            let picks: Vec<Pick> = removal.picks.iter().map(RemovedPick::as_pick).collect();
+            self.finish_garrison_assault(index, removed, &picks, Some(&removal))?;
+        } else {
+            self.operations.garrison_mut().unwrap().phase = GarrisonPhase::ResolvingAssault {
+                space,
+                removed,
+                removal,
+            };
         }
-        for &(faction, amount) in &chosen {
+        Ok(())
+    }
+
+    fn finish_garrison_assault(
+        &mut self,
+        index: usize,
+        removed: Vec<(Faction, u8)>,
+        picks: &[Pick],
+        removal: Option<&CashRemoval>,
+    ) -> Result<(), String> {
+        let ec_id = self.spaces[index].id.clone();
+        let cash = match removal {
+            Some(removal) => removal.commit(&mut self.spaces[index]),
+            None => {
+                for pick in picks {
+                    self.spaces[index]
+                        .take(pick)
+                        .ok_or("Expected Garrison Assault Guerrilla is missing.")?;
+                }
+                vec![]
+            }
+        };
+        self.spaces[index].pieces.retain(|g| g.count > 0);
+        for &(faction, amount) in &removed {
             rally::adjust(
                 &mut self.available,
                 faction,
@@ -1697,11 +1823,30 @@ impl Game {
         }
         let garrison = self.operations.garrison_mut().unwrap();
         garrison.assault_outcome = Some(GarrisonAssaultOutcome {
-            space: ec_id.to_owned(),
-            removed: chosen,
+            space: ec_id,
+            removed,
+            cash,
         });
         garrison.phase = GarrisonPhase::AssaultDone;
         Ok(())
+    }
+
+    /// `ON COMMIT` Cash items when Garrison's free Assault finishes (used by `results.rs`).
+    pub(super) fn garrison_assault_cash_commit_items(&self, after: &Game) -> Vec<ResultItem> {
+        let before_done = self
+            .operations
+            .garrison()
+            .and_then(|g| g.assault_outcome.as_ref())
+            .is_some();
+        if before_done {
+            return vec![];
+        }
+        after
+            .operations
+            .garrison()
+            .and_then(|g| g.assault_outcome.as_ref())
+            .map(GarrisonAssaultOutcome::cash_items)
+            .unwrap_or_default()
     }
 }
 
@@ -2236,13 +2381,22 @@ mod tests {
         assert_eq!(game.space_named("havana").cash_of(FACTION), 0);
         assert_eq!(game.space_named("ec-pinar-la-habana").cash_of(FACTION), 1);
 
-        // Assaulting an Active Guerrilla holding Cash is still refused until #804.
+        // Assaulting an Active Guerrilla holding Cash asks its owner when a real choice exists
+        // and supports Seizure (#804); with only 1 Troop alone, AC 6 auto-seizes without asking.
         let mut assault_game = reach_first_eligible_govt();
         put_piece(
             &mut assault_game,
             "ec-pinar-la-habana",
             FACTION,
             Kind::Troops,
+            State::Ordinary,
+            1,
+        );
+        put_piece(
+            &mut assault_game,
+            "ec-pinar-la-habana",
+            FACTION,
+            Kind::Police,
             State::Ordinary,
             1,
         );
@@ -2262,18 +2416,31 @@ mod tests {
         );
         submit(&mut assault_game, OPEN);
         submit(&mut assault_game, COMMIT_MOVES);
-        let before_assault = assault_game.clone();
-        let rev = assault_game.observe().revision;
-        assert!(
-            assault_game
-                .submit(
-                    FACTION,
-                    rev,
-                    &format!("{rev}:garrison:assault:ec-pinar-la-habana:m26=1")
-                )
-                .is_err()
+        submit(
+            &mut assault_game,
+            "garrison:assault:ec-pinar-la-habana:m26=1",
         );
-        assert_eq!(assault_game, before_assault);
+        assert_eq!(assault_game.owner(), Faction::M26);
+        let rev = assault_game.observe().revision;
+        assault_game
+            .submit(
+                Faction::M26,
+                rev,
+                &format!("{rev}:garrison:assault:cash:remove"),
+            )
+            .unwrap();
+        assert_eq!(assault_game.owner(), FACTION);
+        submit(
+            &mut assault_game,
+            "garrison:assault:seize:government:police",
+        );
+        assert_eq!(
+            assault_game
+                .space_named("ec-pinar-la-habana")
+                .cash_of(FACTION),
+            1
+        );
+        assert_eq!(assault_game.cash_violation(), None);
     }
 
     #[test]

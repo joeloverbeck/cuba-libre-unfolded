@@ -572,6 +572,7 @@ enum Item {
         removed: Vec<Group>,
         /// The Casinos that closed.
         closed: u8,
+        cash: Vec<crate::CashDisposition>,
     },
     Construct {
         space: String,
@@ -685,6 +686,7 @@ enum Item {
     GarrisonAssault {
         space: String,
         removed: Vec<(Faction, u8)>,
+        cash: Vec<crate::CashDisposition>,
     },
     SweepMoves {
         paid: u8,
@@ -1070,6 +1072,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             items.push(Item::GarrisonAssault {
                 space: name(&outcome.space),
                 removed: outcome.removed.clone(),
+                cash: outcome.cash.clone(),
             });
         }
     }
@@ -1105,12 +1108,20 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         let (closed, removed): (Vec<_>, Vec<_>) = lost(was, is)
             .into_iter()
             .partition(|group| group.state == State::Open);
+        // Payment commits when the space is chosen, before any Cash question (R 3.2.4, 4.5.2);
+        // no Resource transfer is possible while Cash disposal waits, so pre-payment balance is
+        // always `after_gov + paid.paid`.
+        let after_gov = after.resources[Faction::Government.index()];
         items.push(Item::Assault {
             space: is.name.clone(),
             paid: paid.paid,
-            balance: balance(before, after, Faction::Government),
+            balance: Balance {
+                from: after_gov + paid.paid,
+                to: after_gov,
+            },
             removed,
             closed: closed.iter().map(|group| group.count).sum(),
+            cash: paid.cash.clone(),
         });
     }
     for paid in after

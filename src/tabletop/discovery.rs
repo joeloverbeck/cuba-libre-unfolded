@@ -1503,34 +1503,41 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     read_refused_rows(&mut rows, &blocked.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
 
-    // Air Strike's only target holds Cash with no receiver in the Province (R 4.2.2, 4.5.2; #804).
+    // Infiltrate's only target holds Cash with no receiver in the Province (R 4.3.1, 4.5.2; #805).
     let mut start = crate::Start::prepared(5);
     for space in &mut start.spaces {
-        if space.id == "matanzas" {
-            space.pieces = vec![crate::Group {
-                faction: Faction::Directorio,
-                kind: Kind::Guerrilla,
-                state: State::Active,
-                count: 1,
-            }];
-            space.cash.push(crate::CashHolder {
-                faction: Faction::Directorio,
-                kind: Kind::Guerrilla,
-                state: State::Active,
-                cash: 1,
-            });
-        } else {
-            space.pieces.clear();
+        match space.id.as_str() {
+            "matanzas" => {
+                space.pieces = vec![crate::Group {
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: State::Ordinary,
+                    count: 1,
+                }];
+                space.cash.push(crate::CashHolder {
+                    faction: Faction::Government,
+                    kind: Kind::Police,
+                    state: State::Ordinary,
+                    cash: 1,
+                });
+            }
+            "la-habana" => {
+                space.pieces = vec![crate::Group {
+                    faction: Faction::M26,
+                    kind: Kind::Guerrilla,
+                    state: State::Underground,
+                    count: 1,
+                }];
+            }
+            _ => space.pieces.clear(),
         }
     }
     let mut held = start.game().unwrap();
-    for action in ["pass", "directorio:pass", "government:assault"] {
-        held.apply(action).unwrap();
-    }
+    held.apply("march").unwrap();
     reads(
         &held,
         "no Cash receiver",
-        &[("air-strike", ("UNAVAILABLE", "Cash blocks it"))],
+        &[("infiltrate", ("UNAVAILABLE", "Cash blocks it"))],
     );
     read_refused_rows(&mut rows, &held.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
@@ -3191,7 +3198,7 @@ fn drawn_results_are_what_changed_on_the_board() {
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
     // Game 425 has a paid Rally whose Base exchange returns Cash; 337 has Garrison carrying Cash;
     // 2729 has Sweep carrying Cash — multi-step sequences that few random games reach.
-    let seeds: Vec<u64> = (0..160).chain([337, 425, 2729]).collect();
+    let seeds: Vec<u64> = (0..220).chain([337, 425, 2729]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3318,6 +3325,8 @@ fn drawn_results_are_what_changed_on_the_board() {
         "sweep",
         "transport",
         "muscle",
+        "assault",
+        "air-strike",
         "26July's March",
         "Directorio's March",
     ] {
@@ -3386,8 +3395,9 @@ const DRAWN: [&str; 26] = [
 /// The same for commits that shuffled games reach too seldom: the free Rally of card 17's
 /// unshaded Event, an Assassinate whose target holds Cash, a paid Rally Base exchange whose
 /// returned Guerrilla holds Cash, Syndicate's March with Cash, a mixed-face March that
-/// Activates Cash-holding Guerrillas, and worked Garrison, Sweep, Transport and Muscle moves
-/// carrying Cash (#803).
+/// Activates Cash-holding Guerrillas, worked Garrison, Sweep, Transport and Muscle moves
+/// carrying Cash (#803), and Assault, Garrison's free Assault and Air Strike resolving Cash
+/// disposal and Seizure (#804).
 #[test]
 fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     let mut rally = crate::terror_chosen(Game::opening_with_seed(5));
@@ -3626,6 +3636,162 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
     ] {
         explore::choose(&mut muscle_cash, action);
     }
+    let mut assault_cash = Game::opening();
+    for action in ["pass", "directorio:pass", "government:assault"] {
+        explore::choose(&mut assault_cash, action);
+    }
+    {
+        let oriente = assault_cash
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "oriente")
+            .unwrap();
+        oriente.pieces.push(crate::Group {
+            faction: Faction::Government,
+            kind: crate::Kind::Troops,
+            state: crate::State::Ordinary,
+            count: 1,
+        });
+        oriente.pieces.push(crate::Group {
+            faction: Faction::Government,
+            kind: crate::Kind::Police,
+            state: crate::State::Ordinary,
+            count: 1,
+        });
+        oriente.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Active,
+            count: 1,
+        });
+        oriente.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Active,
+            cash: 1,
+        });
+        for (faction, kind, state) in [
+            (
+                Faction::Government,
+                crate::Kind::Troops,
+                crate::State::Ordinary,
+            ),
+            (
+                Faction::Government,
+                crate::Kind::Police,
+                crate::State::Ordinary,
+            ),
+            (
+                Faction::M26,
+                crate::Kind::Guerrilla,
+                crate::State::Underground,
+            ),
+        ] {
+            assault_cash
+                .available
+                .iter_mut()
+                .find(|g| g.faction == faction && g.kind == kind && g.state == state)
+                .unwrap()
+                .count -= 1;
+        }
+    }
+    explore::choose(&mut assault_cash, "assault:oriente:26july");
+    explore::choose(&mut assault_cash, "assault:cash:remove");
+
+    let mut garrison_assault_cash = Game::opening();
+    {
+        let ec = garrison_assault_cash
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "ec-oriente-sierra")
+            .unwrap();
+        ec.pieces.push(crate::Group {
+            faction: Faction::Government,
+            kind: crate::Kind::Troops,
+            state: crate::State::Ordinary,
+            count: 1,
+        });
+        ec.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Active,
+            count: 1,
+        });
+        ec.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Active,
+            cash: 1,
+        });
+        for (faction, kind, state) in [
+            (
+                Faction::Government,
+                crate::Kind::Troops,
+                crate::State::Ordinary,
+            ),
+            (
+                Faction::M26,
+                crate::Kind::Guerrilla,
+                crate::State::Underground,
+            ),
+        ] {
+            garrison_assault_cash
+                .available
+                .iter_mut()
+                .find(|g| g.faction == faction && g.kind == kind && g.state == state)
+                .unwrap()
+                .count -= 1;
+        }
+    }
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:garrison",
+        "garrison:commit-moves",
+    ] {
+        explore::choose(&mut garrison_assault_cash, action);
+    }
+
+    let mut air_strike_cash = Game::opening();
+    {
+        let oriente = air_strike_cash
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "oriente")
+            .unwrap();
+        oriente.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Active,
+            count: 1,
+        });
+        oriente.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Active,
+            cash: 1,
+        });
+        air_strike_cash
+            .available
+            .iter_mut()
+            .find(|g| {
+                g.faction == Faction::M26
+                    && g.kind == crate::Kind::Guerrilla
+                    && g.state == crate::State::Underground
+            })
+            .unwrap()
+            .count -= 1;
+    }
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:assault",
+        "air-strike",
+        "air-strike:strike:oriente:26july:guerrilla",
+    ] {
+        explore::choose(&mut air_strike_cash, action);
+    }
+
     for (mut game, action) in [
         (rally, "rally:sierra-maestra:place:4"),
         (
@@ -3639,6 +3805,12 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         (sweep_cash, "sweep:commit"),
         (transport_cash, "transport:move:sierra-maestra:2:cash:2"),
         (muscle_cash, "muscle:commit"),
+        (assault_cash, "assault:seize:government:police"),
+        (
+            garrison_assault_cash,
+            "garrison:assault:ec-oriente-sierra:m26=1",
+        ),
+        (air_strike_cash, "air-strike:cash:remove"),
     ] {
         let before = game.observe();
         let id = format!("{}:{action}", before.revision);

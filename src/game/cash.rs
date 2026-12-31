@@ -3,11 +3,17 @@
 //! are recorded in each space's `cash`, so a save records them with the position.
 use super::{results::pieces, *};
 
+mod disposal;
 mod exchange;
 mod holder;
 mod leaving;
 mod pick;
 
+pub use disposal::{CashDisposition, CashQuestionAction, CashQuestionPhase, CashQuestionView};
+pub(super) use disposal::{
+    CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick, SEIZE_CASH_NOTE,
+    is_action as is_disposal_action,
+};
 pub use exchange::PendingHolderCash;
 pub(super) use exchange::{
     DestinationStage, Exchange, ExchangeWalk, Gone, Replaced, exchange_follows,

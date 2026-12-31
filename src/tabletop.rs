@@ -1894,8 +1894,19 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         "government:assault" => "Assault chosen. Choose a space on the map. Saved.".into(),
         "end-assault" | "end-construct" => format!("{}. Saved.", after.operation),
         _ if crate::Game::assault_payment_space(action).is_some() => {
-            let result = after.assault_paid.last().expect("Assault payment has a record");
-            format!("Assault resolved in {}. Saved.", result.space_name())
+            if let Some(q) = &after.cash_question {
+                let space = after.space_name(&q.space);
+                format!(
+                    "Assault paid in {space}; {} decides Cash. Saved.",
+                    after.owner.name()
+                )
+            } else {
+                let result = after
+                    .assault_paid
+                    .last()
+                    .expect("Assault payment has a record");
+                format!("Assault resolved in {}. Saved.", result.space_name())
+            }
         }
         _ if crate::game::ExchangeStep::parse(action)
             .is_some_and(|step| step != crate::game::ExchangeStep::Commit) => {

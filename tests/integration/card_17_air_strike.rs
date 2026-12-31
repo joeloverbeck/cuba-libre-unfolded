@@ -491,10 +491,9 @@ fn first_eligible_assault_with_air_strike_hands_the_event_to_syndicate() {
     assert_eq!(reopen(&path).observe(), handed);
 }
 
-/// The defensive Cash guard (local policy; Air Strike has no Seizure, which R 3.2.4 gives
-/// Assault) guards a case not found in play: wherever the explored card-17 graph offers
-/// Government a playable Air Strike, no piece on the map holds Cash. The graph prunes
-/// branches other modules cover, so positions only they reach are not examined.
+/// Wherever the explored card-17 graph offers Government a playable Air Strike, no piece on
+/// the map holds Cash (Profit places Cash later). The graph prunes branches other modules
+/// cover, so positions only they reach are not examined.
 #[test]
 fn no_cash_is_on_the_map_wherever_air_strike_is_playable() {
     let mut offered_somewhere = false;
@@ -570,7 +569,7 @@ fn format_42_save_is_refused_preserving_save_and_previous_and_wrong_seat_or_stal
         Ok(_) => panic!("Format 42 save must be refused"),
     };
     assert!(
-        err.contains("in format 42; this build reads format 65"),
+        err.contains("in format 42; this build reads format 66"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);
@@ -628,7 +627,7 @@ fn the_finished_operation_survives_reopen_and_a_format_43_save_is_refused() {
         Ok(_) => panic!("Format 43 save must be refused"),
     };
     assert!(
-        err.contains("in format 43; this build reads format 65"),
+        err.contains("in format 43; this build reads format 66"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

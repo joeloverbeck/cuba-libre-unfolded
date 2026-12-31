@@ -1211,9 +1211,12 @@ pub(super) fn over_the_seat_cards(view: &Observation, ui: &Interface) -> Option<
 }
 
 /// Whether the panel shows Assault's own steps: Government executes it, and neither
-/// a Resource transfer nor removal mode holds the panel.
+/// a Resource transfer, removal mode nor a Cash-removal question holds the panel.
 fn assault_open(view: &Observation) -> bool {
-    view.government_assaults() && view.transfer.is_none() && view.removal.is_none()
+    view.government_assaults()
+        && view.transfer.is_none()
+        && view.removal.is_none()
+        && view.cash_question.is_none()
 }
 
 /// Lines of a panel, each with its part's name.
@@ -1758,6 +1761,19 @@ const TWELVE_NONE: &str =
 /// record, shown while the next faction decides, is of 26July's ended Event, not this
 /// decision's action, so it is a rule note (#359's Exception 1).
 pub(super) fn panel_lines(view: &Observation) -> PanelText {
+    if let Some(q) = &view.cash_question {
+        let space = view.space_name(&q.space);
+        let line = match q.phase {
+            crate::CashQuestionPhase::Owner => format!(
+                "Before {} removes a piece in {space}, transfer its Cash or let it go.",
+                q.action.name()
+            ),
+            crate::CashQuestionPhase::Seize => {
+                format!("Choose a Government cube in {space} to receive the seized Cash.")
+            }
+        };
+        return PanelText::instructed("cash-question-line", line);
+    }
     if view.infiltrate_open {
         return PanelText::instructed(
             "infiltrate-map-line",
@@ -1915,6 +1931,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     }
                 }
             }
+            GarrisonPhaseView::ResolvingAssault => String::new(),
             GarrisonPhaseView::AssaultDone => match open_special_activities(view) {
                 Some(activity) => format!(
                     "Free Assault complete. Use {activity}, or Finish Garrison to record Government's action."
@@ -2822,6 +2839,9 @@ fn giver_decides(giver: Faction) -> String {
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
 pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
+    if view.cash_question.is_some() {
+        return None;
+    }
     // Removal in a paid Rally and Launder after it have two lines of their own.
     let rally_s_own =
         shown_rally(view).is_some_and(|rally| rally.launder_pending || view.removal.is_some());
@@ -2873,6 +2893,19 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool) -> String {
+    if let Some(q) = &view.cash_question {
+        let space = view.space_name(&q.space);
+        let action = match q.action {
+            crate::CashQuestionAction::Assault => "Assault",
+            crate::CashQuestionAction::GarrisonAssault => "Free Assault",
+            crate::CashQuestionAction::AirStrike => "Air Strike",
+        };
+        return if q.total > 1 {
+            format!("{action} · {space} · {}/{}", q.marker, q.total)
+        } else {
+            format!("{action} · {space}")
+        };
+    }
     if view.infiltrate_open {
         return "Special Activity · 0 Resources".into();
     }
@@ -3141,15 +3174,39 @@ pub(super) fn committed_done(view: &Observation) -> Results {
             CommittedStep::GarrisonActivation(act) => {
                 (format!("garrison-activate:{}", act.space), vec![])
             }
-            CommittedStep::GarrisonAssault(_) => ("garrison-assault-done".to_owned(), vec![]),
+            CommittedStep::GarrisonAssault(done) => {
+                let moved = done.cash_items().into_iter().enumerate();
+                (
+                    "garrison-assault-done".to_owned(),
+                    moved
+                        .map(|(n, item)| (format!("garrison-assault-cash:{}", n + 1), item))
+                        .collect(),
+                )
+            }
             CommittedStep::SweepPaid { .. } => ("sweep-paid".to_owned(), vec![]),
             CommittedStep::SweepMove(_) => (move_id("sweep"), vec![]),
             CommittedStep::SweepActivation(act) => {
                 (format!("sweep-activate:{}", act.space), vec![])
             }
-            CommittedStep::Assault(paid) => (format!("assault-record:{}", paid.space), vec![]),
+            CommittedStep::Assault(paid) => {
+                let moved = paid.cash_items().into_iter().enumerate();
+                (
+                    format!("assault-record:{}", paid.space),
+                    moved
+                        .map(|(n, item)| (format!("assault-cash:{}:{}", paid.space, n + 1), item))
+                        .collect(),
+                )
+            }
             CommittedStep::Transport(_) => ("transport-done".to_owned(), vec![]),
-            CommittedStep::AirStrike(_) => ("air-strike-done".to_owned(), vec![]),
+            CommittedStep::AirStrike(done) => {
+                let moved = done.cash_items().into_iter().enumerate();
+                (
+                    "air-strike-done".to_owned(),
+                    moved
+                        .map(|(n, item)| (format!("air-strike-cash:{}", n + 1), item))
+                        .collect(),
+                )
+            }
             CommittedStep::Reprisal(_) => ("reprisal-done".to_owned(), vec![]),
             CommittedStep::MarchPaid(_) => ("march-paid".to_owned(), vec![]),
             CommittedStep::MarchMove(..) => (move_id("march"), vec![]),
@@ -3210,6 +3267,12 @@ pub(super) fn operation_heading(view: &Observation, faction: Faction, operation:
 
 /// The decision panel's heading: the faction and what it is doing.
 pub(super) fn panel_title(view: &Observation) -> String {
+    if let Some(q) = &view.cash_question {
+        return match q.phase {
+            crate::CashQuestionPhase::Owner => format!("{} · Cash", view.owner.name()),
+            crate::CashQuestionPhase::Seize => "Government · Seizure".into(),
+        };
+    }
     if view.infiltrate_open {
         return "26July · Infiltrate".into();
     }
@@ -3737,11 +3800,12 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     let executor = view.executing.unwrap_or(view.owner);
-    let emblem_faction = if view.manifesto.is_some() && view.event_pending {
-        view.owner
-    } else {
-        executor
-    };
+    let emblem_faction =
+        if view.cash_question.is_some() || (view.manifesto.is_some() && view.event_pending) {
+            view.owner
+        } else {
+            executor
+        };
     // While an agent's faction decides, the panel is inert (#206): no plates, and the
     // strip in the commit's place.
     let agent = super::seat_cards::deciding(view, ui).is_some();
