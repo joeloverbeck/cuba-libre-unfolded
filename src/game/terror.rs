@@ -449,7 +449,6 @@ impl Game {
         let pay = if populated { "1 Resource" } else { "nothing" };
         let mut does = format!("Pay {pay}. Activate 1 Underground Guerrilla");
         if let Some(words) = &pick.words {
-            label += &format!(" · {words}");
             does += &format!(" ({words})");
         }
         if self.marker_supply().available > 0 && !space.sabotage {
@@ -465,7 +464,9 @@ impl Game {
             does += &format!(" {stays}");
         }
         let id = format!("{PREFIX}{}{way}{}", space.id, pick.id);
-        self.offer(&id, label, true, RULE, does).at(&space.id, true)
+        self.offer(&id, label, true, RULE, does)
+            .picking(pick.words.as_deref())
+            .at(&space.id, true)
     }
 
     /// What Terror in `space` does not do there: a marker that it cannot place, and a level that

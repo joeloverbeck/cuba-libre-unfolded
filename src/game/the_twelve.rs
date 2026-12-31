@@ -10,8 +10,8 @@
 //! such as `directorio-underground-1,syndicate-underground-1`. With no Guerrilla on
 //! the map the Event removes none and needs no space: `the-twelve:remove-none`
 //! resolves it (local policy, #301; R 5.1.3).
-use super::counts::divisions;
 use super::*;
+use super::{counts::divisions, said::and_list};
 
 const REMOVE: &str = "the-twelve:remove:";
 /// Resolves the open Event when no Guerrilla is on the map (R 5.1.3).
@@ -227,18 +227,6 @@ pub(crate) fn describe(mix: &[Group]) -> String {
         return "no Guerrillas".into();
     }
     and_list(&parts)
-}
-
-/// "Havana", "Havana and Oriente", "Havana, Santiago de Cuba and Oriente".
-pub(super) fn and_list(parts: &[impl AsRef<str>]) -> String {
-    match parts {
-        [] => String::new(),
-        [one] => one.as_ref().to_owned(),
-        [init @ .., last] => {
-            let init: Vec<&str> = init.iter().map(AsRef::as_ref).collect();
-            format!("{} and {}", init.join(", "), last.as_ref())
-        }
-    }
 }
 
 fn state_word(state: State) -> &'static str {

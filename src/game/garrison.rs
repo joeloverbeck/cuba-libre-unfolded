@@ -735,6 +735,7 @@ impl Game {
                             allocation,
                             spec,
                             label,
+                            pick,
                             ..
                         } = &activation;
                         let desc = faction_guerrilla_list(
@@ -754,6 +755,7 @@ impl Game {
                                     if cubes == 1 { "cube" } else { "cubes" }
                                 ),
                             )
+                            .picking(pick.as_deref())
                             .at(ec_id, true),
                         );
                     }
@@ -1378,21 +1380,8 @@ impl Game {
         if !pending_ecs.iter().any(|id| id == ec_id) {
             return Err("That Economic Center is not awaiting Activation.".into());
         }
-        let space = self.space_named(ec_id);
-        let chosen = match spec {
-            "none" => None,
-            _ => Some(
-                Activation::named(space, govt_cubes(space), spec)
-                    .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?,
-            ),
-        };
-        let mut activated = vec![];
-        if let Some(activation) = chosen {
-            let mut spaces = self.spaces.iter_mut();
-            let space = spaces.find(|space| space.id == ec_id);
-            activation.apply(space.expect("it awaits its Activation"))?;
-            activated = activation.allocation;
-        }
+        let capacity = govt_cubes(self.space_named(ec_id));
+        let activated = self.activate(ec_id, capacity, spec)?;
         let garrison = self.operations.garrison_mut().unwrap();
         garrison.activations.push(GarrisonActivation {
             space: ec_id.to_owned(),

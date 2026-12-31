@@ -298,7 +298,8 @@ fn a_piece_that_holds_cash_is_not_removed_and_its_guerrilla_counts_as_another() 
     let mut cubes = game.clone();
     let mut spaces = cubes.spaces.iter_mut();
     let oriente = spaces.find(|space| space.id == "oriente").unwrap();
-    (oriente.pieces.clear(), oriente.cash.clear());
+    oriente.pieces.clear();
+    oriente.cash.clear();
     deploy(&mut cubes, "oriente", TROOPS, 1);
     hold(&mut cubes, "oriente", TROOPS);
     assert_eq!(reason(&cubes, "oriente"), "Cash on every piece");

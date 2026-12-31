@@ -125,16 +125,8 @@ fn guerrilla_kinds(space: &Space) -> Vec<(Faction, State)> {
     INSURGENTS
         .into_iter()
         .flat_map(|faction| FACES.map(|state| (faction, state)))
-        .filter(|&(faction, state)| total_of(&space.pieces, (faction, Kind::Guerrilla, state)) > 0)
+        .filter(|&(faction, state)| space.count((faction, Kind::Guerrilla, state)) > 0)
         .collect()
-}
-
-fn total_of(pieces: &[Group], piece: (Faction, Kind, State)) -> u8 {
-    pieces
-        .iter()
-        .filter(|g| g.piece() == piece)
-        .map(|g| g.count)
-        .sum()
 }
 
 /// `support` after Reprisal's shift: Opposition 1 level toward Neutral, Support and
@@ -908,7 +900,7 @@ mod tests {
     }
 
     fn on_map(game: &Game, id: &str, faction: Faction, state: State) -> u8 {
-        total_of(&space(game, id).pieces, (faction, Kind::Guerrilla, state))
+        space(game, id).count((faction, Kind::Guerrilla, state))
     }
 
     fn relocate(destination: &str, faction: Faction, state: State) -> String {
@@ -1367,10 +1359,7 @@ mod tests {
             .expect("Assault in Oriente now removes the Base");
         game.apply(plan.action()).unwrap();
         assert_eq!(
-            total_of(
-                &space(&game, "oriente").pieces,
-                (Faction::M26, Kind::Base, State::Ordinary)
-            ),
+            space(&game, "oriente").count((Faction::M26, Kind::Base, State::Ordinary)),
             0
         );
         game.apply(assault::FINISH).unwrap();

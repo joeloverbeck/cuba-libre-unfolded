@@ -27,7 +27,7 @@ use super::pieces::{self, Body, Drawn, Setting};
 use super::results::{self, LineKind, OnCommit, said};
 use super::*;
 use crate::{
-    Choice, Gist, Lead, NoteKind, Observation, ResultItem,
+    Choice, EventProgress, Gist, Lead, NoteKind, Observation, PendingExchange, ResultItem,
     targets::{PieceState, PieceTarget, SpaceState},
 };
 use bevy::text::LetterSpacing;
@@ -683,17 +683,26 @@ pub(super) fn twelve_selected(view: &Observation, choice: &Choice) -> Option<Str
     the_twelve::selected_for(view, choice)
 }
 
-/// A choice's label without the words that tell its piece from others by their Cash, "no Cash" or
-/// "holding 2 Cash", and those words.
-fn picked(label: &str) -> Option<(&str, &str)> {
-    let split = label.rsplit_once(" · ");
-    split.filter(|(_, pick)| pick.ends_with(" Cash"))
+/// A row's head and what stands beside it: the pieces that it picks by their Cash, or else `kind`.
+fn head_and_pick(choice: &Choice, kind: &str) -> (String, String) {
+    let Some(pick) = &choice.pick else {
+        return (choice.label.clone(), kind.to_owned());
+    };
+    // Its label ends with the pick, which stands beside the head here.
+    let head = choice.label.strip_suffix(&format!(" · {pick}"));
+    (head.unwrap_or(&choice.label).to_owned(), pick.clone())
 }
 
-/// A row's head and what stands beside it: the piece that it picks by its Cash, or else `kind`.
-fn head_and_pick(choice: &Choice, kind: &str) -> (String, String) {
-    let (head, kind) = picked(&choice.label).unwrap_or((&choice.label, kind));
-    (head.to_owned(), kind.to_owned())
+/// The Base exchange that an open Rally, paid or free, waits on, with the faction that makes it.
+fn pending_exchange(view: &Observation) -> Option<(Faction, &PendingExchange)> {
+    let paid = view.paid_rally.as_ref();
+    let paid = paid.and_then(|rally| Some((rally.faction, rally.pending_exchange.as_ref()?)));
+    paid.or_else(|| match &view.event {
+        Some(EventProgress::Rally(rally)) => {
+            Some((rally.beneficiary, rally.pending_exchange.as_ref()?))
+        }
+        _ => None,
+    })
 }
 
 /// What a space's popover shows, or `None` when no action is offered there.
@@ -742,6 +751,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         Some(crate::EventProgress::Rally(rally)) => Some(rally),
         _ => None,
     };
+    if let Some(pending) = free_rally.and_then(|rally| rally.pending_exchange.as_ref())
+        && let Some(card) =
+            paid_rally::pending_destination_card(view, place, pending, &here, selected)
+    {
+        return Some(card);
+    }
     let chosen = selected
         .and_then(|a| here.iter().find(|c| c.supported && c.action() == a))
         .or_else(|| {
@@ -827,7 +842,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         } else if manifesto.is_some() {
             (choice.label.clone(), String::new())
         } else if free_rally.is_some() {
-            (choice.label.clone(), "Free Rally".into())
+            head_and_pick(choice, "Free Rally")
         } else if view.march.is_some() {
             (choice.label.clone(), "March".into())
         } else if view.attack.is_some() {
@@ -840,7 +855,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 Some(way) => format!("Terror · {way}"),
                 None => "Terror".into(),
             };
-            let kind = picked(&choice.label).map_or("Operation", |(_, pick)| pick);
+            let kind = choice.pick.as_deref().unwrap_or("Operation");
             (head, kind.into())
         } else {
             (choice.label.clone(), String::new())
@@ -984,7 +999,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         "Place these pieces".into()
                     }
                 } else if free_rally.is_some() {
-                    if choice.action().contains(":base:") {
+                    if let Some(holders) = choice.exchange_holders() {
+                        paid_rally::asks_where_cash_goes(holders.len()).into()
+                    } else if choice.action().contains(":base:") {
                         "Free · Place a Base".into()
                     } else {
                         format!("Free · {}", choice.label)
@@ -2938,17 +2955,13 @@ pub(super) fn draw(
         popover.piece = None;
     }
     let offered = |space: &str| targeting.state(space).is_some_and(SpaceState::choosable);
-    let pending_exchange = view.paid_rally.as_ref().and_then(|r| {
-        r.pending_exchange
-            .as_ref()
-            .map(|p| (r.faction, p.space.as_str()))
-    });
+    let pending_exchange = pending_exchange(view);
     if let Some((space, revision)) = popover.pinned.as_ref()
         && (*revision != view.revision || !offered(space))
     {
-        if let Some((faction, pending_space)) = pending_exchange
+        if let Some((faction, pending)) = pending_exchange
             && ui.plays(faction)
-            && pending_space == space.as_str()
+            && pending.space == *space
             && *revision + 1 == view.revision
             && offered(space)
         {

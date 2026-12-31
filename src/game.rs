@@ -39,6 +39,7 @@ mod piece_lines;
 mod pile_facts;
 mod played;
 mod rally;
+mod rally_exchange;
 #[cfg(test)]
 mod raul;
 mod refusal;
@@ -127,7 +128,7 @@ pub use manifesto::{AvailableForcesChange, Manifesto, ManifestoPlacement};
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use paid_rally::CAMAGUEY_RALLY_ACTIONS;
 use paid_rally::PaidRally;
-pub use paid_rally::{PaidRallyView, PendingExchange};
+pub use paid_rally::PaidRallyView;
 pub use piece_lines::{PieceLine, Shown, Token};
 pub use pile_facts::{
     DeckFacts, DeckWords, NextPropaganda, PlayedCard, PlayedPile, PlayedWords, next_propaganda,
@@ -135,6 +136,8 @@ pub use pile_facts::{
 };
 pub use played::Played;
 pub use rally::{Rally, RallyAction, RallyResolution};
+pub(crate) use rally_exchange::ExchangeStep;
+pub use rally_exchange::PendingExchange;
 pub use refusal::Refusal;
 pub use results::{ResultItem, next_card_item};
 pub use said::{Gist, Lead, Note, NoteKind, Said};
@@ -1675,13 +1678,25 @@ pub struct Choice {
     /// the match, including Pass, Terror and Assault effects, and voluntary removal.
     pub preview: Option<Preview>,
     /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
-    /// for Profit's, Muscle's and Bribe's commits, the Passes, Finish Assault, Construct and Rally, and the
-    /// card 17 shaded Event (`Game::commit_notes`). The explanation states the same
-    /// facts.
+    /// for Profit's, Muscle's and Bribe's commits, the Passes, Finish Assault, Construct and Rally, the
+    /// card 17 shaded Event, and any commit that turns pieces with their Cash
+    /// (`Game::commit_notes`). The explanation or the preview states the same facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rule_notes: Vec<String>,
+    /// What tells the pieces that it takes from others of their kind by their Cash, where it is one
+    /// of several such choices: "no Cash", "holding 2 Cash". Its label ends with it.
+    #[serde(skip)]
+    pub pick: Option<String>,
 }
 impl Choice {
+    /// This choice for the pieces that `words` tell from others of their kind.
+    fn picking(mut self, words: Option<&str>) -> Self {
+        if let Some(words) = words {
+            self.label += &format!(" · {words}");
+            self.pick = Some(words.to_owned());
+        }
+        self
+    }
     fn opens(mut self, operation: Operation) -> Self {
         self.back_operation = Some(operation);
         self
@@ -1732,27 +1747,33 @@ impl Choice {
     pub(crate) fn paid_rally_action(&self) -> Option<RallyAction> {
         paid_rally::payment(self.action())
             .map(|(_, action)| action)
-            .or_else(|| {
-                paid_rally::exchange_open(self.action()).map(|(_, underground, _)| {
-                    RallyAction::ReplaceWithBase {
-                        underground,
-                        active: 2 - underground,
-                    }
-                })
-            })
+            .or_else(|| self.exchange_step()?.opens())
     }
 
+    /// Its Guerrillas that hold Cash, where it opens a Base exchange that returns such.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn paid_rally_exchange_holders(&self) -> Option<(u8, Vec<(State, u8)>)> {
-        paid_rally::exchange_open(self.action())
-            .map(|(_, underground, holders)| (underground, holders))
+    pub(crate) fn exchange_holders(&self) -> Option<Vec<(State, u8)>> {
+        match self.exchange_step()? {
+            ExchangeStep::Open { holders, .. } => Some(holders),
+            _ => None,
+        }
     }
 
+    /// The step of a Rally's Base exchange that it takes, where the exchange returns Cash holders.
     #[cfg(feature = "tabletop")]
-    pub(crate) fn paid_rally_exchange_cash(&self) -> Option<(usize, CashDestination)> {
-        let space = self.space()?;
-        let (slot, slug) = paid_rally::exchange_cash(self.action())?;
-        Some((slot, CashDestination::parse(space, slug)?))
+    pub(crate) fn exchange_step(&self) -> Option<ExchangeStep<'_>> {
+        ExchangeStep::parse(self.action())
+    }
+
+    /// Where it sends the Cash of a Guerrilla that a Base exchange returns.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn exchange_cash(&self) -> Option<CashDestination> {
+        match self.exchange_step()? {
+            ExchangeStep::Cash { destination, .. } => {
+                CashDestination::parse(self.space()?, destination)
+            }
+            _ => None,
+        }
     }
 
     /// The action without its match revision: `terror:santiago:opposition` for the id
@@ -2484,8 +2505,9 @@ impl Game {
             _ if action.starts_with(terror::PREFIX)
                 || action.starts_with(attack::PREFIX)
                 || action.starts_with(terror::ASSASSINATE_PREFIX)
-                || (action.starts_with("rally:")
-                    && self.operations.event_rally().is_some())
+                || (action.starts_with(rally::PREFIX)
+                    && self.operations.event_rally().is_some()
+                    && ExchangeStep::parse(action).is_none())
                 // Choosing a beneficiary with no qualifying space, or the last
                 // decline, completes the Event: its card-end results are listed.
                 || action.starts_with("rally:beneficiary:")
@@ -2508,7 +2530,7 @@ impl Game {
                 || action.starts_with(train::CIVIC_SPACE_PREFIX)
                 || Self::is_construct_action(action)
                 || paid_rally::payment(action).is_some()
-                || action == paid_rally::EXCHANGE_COMMIT
+                || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
                 || action == paid_rally::FINISH
                 || action == paid_rally::DECLINE_LAUNDER
                 || cash_transfer::commits(action)
@@ -2724,12 +2746,8 @@ impl Game {
             preview.placement_available_forces = self.manifesto_available_forces_preview(after);
         } else if let Some((_, rally_action)) = paid_rally::payment(action) {
             preview.placement_available_forces = self.paid_rally_placement(after, rally_action);
-        } else if action == paid_rally::EXCHANGE_COMMIT {
-            if let Some(pending) = self
-                .operations
-                .rally()
-                .and_then(|r| r.pending_exchange.as_ref())
-            {
+        } else if ExchangeStep::parse(action) == Some(ExchangeStep::Commit) {
+            if let Some(pending) = self.pending_exchange() {
                 preview.placement_available_forces =
                     self.paid_rally_placement(after, pending.action());
             }
@@ -2839,10 +2857,10 @@ impl Game {
                     | "event:shaded"
                     | "resolve-shaded"
                     | construct::FINISH
-                    | paid_rally::EXCHANGE_COMMIT
                     | paid_rally::FINISH
                     | paid_rally::DECLINE_LAUNDER
             )
+            || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
             || Self::base_mix_commits_immediately(action)
             || action.starts_with(train::CIVIC_SPACE_PREFIX)
             || action.starts_with(garrison::ACTIVATE_PREFIX)
@@ -2926,7 +2944,10 @@ impl Game {
             notes.extend(self.pass_notes(faction, after));
         } else if matches!(action, "event:shaded" | "resolve-shaded") {
             notes.extend(self.shaded_event_notes(after, action));
-        } else if action.starts_with("rally:") {
+        } else if action.starts_with(rally::PREFIX) {
+            if ExchangeStep::parse(action) == Some(ExchangeStep::Commit) {
+                notes.extend(self.exchange_notes());
+            }
             notes.push("The free Rally adds no eligibility penalty (R 5.5).");
             if let Some(next) = after.next() {
                 notes.push(format!(
@@ -2985,6 +3006,7 @@ impl Game {
             notes.push(note);
         } else if let Some(note) = self.return_note(action) {
             notes.push(note);
+            notes.extend(self.exchange_removal_notes(after));
         }
         notes.into_vec()
     }
@@ -3591,6 +3613,7 @@ impl Game {
             site: None,
             preview: None,
             rule_notes: vec![],
+            pick: None,
         }
     }
 }
@@ -4450,7 +4473,7 @@ impl Game {
         let rally_exhausted = self
             .operations
             .event_rally()
-            .is_some_and(|rally| self.rally_choices(rally).is_empty());
+            .is_some_and(|rally| self.rally_options(rally).is_empty());
         let event_settles = self.sequence.first_non_pass().is_some()
             || !self
                 .sequence
@@ -4525,7 +4548,7 @@ impl Game {
                             Some(reason)
                         } else if seen.parse::<u64>() == Ok(revision) {
                             self.construct_refusal(action)
-                                .or_else(|| self.paid_rally_exchange_refusal(action))
+                                .or_else(|| self.exchange_refusal(action))
                                 .or_else(|| self.paid_rally_refusal(action))
                         } else {
                             None
@@ -4703,15 +4726,7 @@ impl Game {
             _ if let Some((space, rally_action)) = paid_rally::payment(action) => {
                 self.apply_paid_rally(space, rally_action)?
             }
-            _ if paid_rally::exchange_open(action).is_some() => {
-                self.apply_paid_rally_exchange_open(action)?
-            }
-            _ if paid_rally::exchange_cash(action).is_some() => {
-                self.apply_paid_rally_exchange_cash(action)?
-            }
-            paid_rally::EXCHANGE_RECHOOSE => self.apply_paid_rally_exchange_rechoose()?,
-            paid_rally::EXCHANGE_CANCEL => self.apply_paid_rally_exchange_cancel()?,
-            paid_rally::EXCHANGE_COMMIT => self.apply_paid_rally_exchange_commit()?,
+            _ if let Some(step) = ExchangeStep::parse(action) => self.apply_exchange_step(step)?,
             construct::OPEN | construct::LIMITED => {
                 return self.apply_construct(action);
             }
@@ -4880,11 +4895,11 @@ impl Game {
         // A piece holding Cash leaves only with its Cash's destination (R 4.5.2).
         let without_cash = Pick::free(piece, n);
         space.take(&without_cash).ok_or(cash::CHOOSE_DESTINATION)?;
-        self.to_available(executor, kind, n);
+        self.add_available(executor, kind, n);
         Ok(())
     }
     /// Returns pieces that have left the map to `faction`'s Available Forces.
-    fn to_available(&mut self, faction: Faction, kind: Kind, count: u8) {
+    fn add_available(&mut self, faction: Faction, kind: Kind, count: u8) {
         let mut boxes = self.available.iter_mut();
         let available = boxes.find(|group| (group.faction, group.kind) == (faction, kind));
         available.expect("every piece has an Available box").count += count;

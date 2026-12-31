@@ -6,7 +6,11 @@
 //! once, before, between or after executed spaces, in Profit's or Muscle's place, and never a
 //! Limited Operation (R 2.3.5). [`SyndicateActivity`] holds its state in the open Operation.
 use super::*;
-use super::{cash::cash_words, reprisal::face_word, results::pieces};
+use super::{
+    cash::{CashMoved, cash_words},
+    reprisal::face_word,
+    results::pieces,
+};
 
 /// Opens Bribe mode from Rally's, March's, Terror's or Construct's menu.
 pub(crate) const USE: &str = "bribe";
@@ -214,6 +218,55 @@ impl Bribe {
         }
         more
     }
+
+    /// Puts its rows in the order in which `space` lists them.
+    fn sort(&mut self, space: &Space) {
+        let order = targets(space);
+        self.pieces
+            .sort_by_key(|row| order.iter().position(|target| target.same_row(row)));
+    }
+
+    /// Keeps the Guerrillas that it flips once Cash has moved in its `space`. Those that hold the
+    /// same Cash are alike, so the piece that Cash left or came to is one of the selected only
+    /// where too few others are there.
+    fn follow(&mut self, moved: &CashMoved, space: &Space) {
+        // The space with the Cash on its way: gone from its holder, and not yet with another.
+        let mut between = space.clone();
+        let taker = moved.taker(space).map(|to| {
+            let had = between.take_cash(&to) - moved.cash;
+            if had > 0 {
+                between.give_cash(&space.placement(to.piece(), None), had);
+            }
+            (to.piece(), had)
+        });
+        let stays = (!moved.left).then_some(0);
+        self.recount(&between, (moved.from.piece(), moved.cash), stays);
+        if let Some((piece, had)) = taker {
+            self.recount(space, (piece, had), Some(had + moved.cash));
+        }
+        self.sort(space);
+    }
+
+    /// Where fewer pieces in `space` than it selected are alike `piece` and hold the Cash `held`,
+    /// one that it flips holds `now` instead, or has left.
+    fn recount(&mut self, space: &Space, (piece, held): (cash::Piece, u8), now: Option<u8>) {
+        let same = |row: &&BribedPieces| row.group() == piece && row.cash == held;
+        let selected: u8 = self.pieces.iter().filter(same).map(|row| row.count).sum();
+        let flips = |row: &BribedPieces| same(&row) && row.effect == BribeEffect::Flip;
+        if selected <= holding(space, piece, held) {
+            return;
+        }
+        // One that Bribe was to remove stays as it was, and the commit is refused for its Cash.
+        let Some(row) = self.pieces.iter_mut().find(|row| flips(row)) else {
+            return;
+        };
+        let one = *row;
+        row.count -= 1;
+        self.pieces.retain(|row| row.count > 0);
+        if let Some(cash) = now {
+            *self = self.with(&BribedPieces { cash, ..one });
+        }
+    }
 }
 
 /// Bribe in the Operation it accompanies: choosing its first piece, which settles the
@@ -312,25 +365,25 @@ fn targets(space: &Space) -> Vec<BribedPieces> {
             ));
         }
     }
-    rows.retain(|row| here(space, row) > 0);
+    rows.retain(|row| space.count(row.group()) > 0);
     rows
 }
 
-/// How many pieces of `piece`'s group `space` has.
-fn here(space: &Space, piece: &BribedPieces) -> u8 {
-    space.count(piece.group())
+/// How many pieces in `space` are alike `piece` and each hold as much as `cash`.
+fn holding(space: &Space, piece: cash::Piece, cash: u8) -> u8 {
+    match cash {
+        0 => space.free(piece),
+        _ => {
+            let held = space.holders_of(piece).into_iter();
+            held.filter(|&held| held == cash).count() as u8
+        }
+    }
 }
 
 /// How many of them Bribe may take: the Guerrillas that hold as much Cash as `piece`, where it
 /// flips one, and otherwise the pieces holding none. That it may remove a holder is #805's.
 fn bribable(space: &Space, piece: &BribedPieces) -> u8 {
-    match piece.cash {
-        0 => space.free(piece.group()),
-        cash => {
-            let held = space.holders_of(piece.group()).into_iter();
-            held.filter(|&held| held == cash).count() as u8
-        }
-    }
+    holding(space, piece.group(), piece.cash)
 }
 
 /// Why one Bribe may not take both `first` and `second`, or `None` where it may.
@@ -361,7 +414,8 @@ fn selection_refusal(
 ) -> Option<(String, bool)> {
     let group = BribedPieces { count: 1, ..*piece };
     let free = bribable(space, piece);
-    if here(space, piece) == 0 {
+    let flips = piece.effect == BribeEffect::Flip;
+    if space.count(piece.group()) == 0 || (flips && free == 0) {
         return Some((
             format!("{} has no such piece for Bribe (R 4.5.4).", space.name),
             false,
@@ -397,10 +451,12 @@ fn selection_refusal(
             class(piece.kind)
         )
     } else if selected.taken(piece) >= free {
-        if piece.effect == BribeEffect::Remove && here(space, piece) > free {
+        if piece.effect == BribeEffect::Remove && space.count(piece.group()) > free {
             "Selected for Bribe, and any other here holds Cash (R 4.5.2; local policy, #559)."
-        } else if !space.holders_of(piece.group()).is_empty() {
-            "Selected for Bribe, and it has no other here that holds as much Cash."
+        } else if piece.cash > 0 {
+            "Selected for Bribe, and no other here holds as much Cash."
+        } else if space.count(piece.group()) > free {
+            "Selected for Bribe, and every other here holds Cash."
         } else {
             "Selected for Bribe, and it has no other here."
         }
@@ -433,6 +489,23 @@ impl Game {
             BribeState::SelectingPieces(bribe) if self.bribe_mode() => Some(bribe),
             _ => None,
         }
+    }
+
+    /// Keeps Bribe's open selection with the Guerrillas that it flips once Cash has moved in its
+    /// space.
+    pub(in crate::game) fn bribe_follows(&mut self, moved: &CashMoved) {
+        let Some(mut bribe) = self.bribe_selection().cloned() else {
+            return;
+        };
+        if bribe.space != moved.from.space {
+            return;
+        }
+        bribe.follow(moved, self.space_named(&bribe.space));
+        self.set_syndicate_activity(SyndicateActivity::Bribe(if bribe.pieces.is_empty() {
+            BribeState::SelectingSpace
+        } else {
+            BribeState::SelectingPieces(bribe)
+        }));
     }
 
     pub(super) fn bribe_view(&self) -> Option<BribeView> {
@@ -519,7 +592,7 @@ impl Game {
         };
         if let Some((reason, clearing_helps)) = selection_refusal(space, selected, piece) {
             let mut reason = Said::words(reason);
-            if here(space, piece) > 0 && bribable(space, piece) == 0 && needs_cash() {
+            if space.count(piece.group()) > 0 && bribable(space, piece) == 0 && needs_cash() {
                 reason = reason.gist(Gist::CashBlocks);
             }
             return Some((
@@ -726,16 +799,16 @@ impl Game {
     ) -> Choice {
         let refusal = self.piece_refusal(selected, space, piece);
         // What tells it from the others of its group, where some hold Cash.
-        let mut label = BribedPieces { cash: 0, ..*piece }.label();
-        if piece.cash > 0 {
-            label += &format!(" · holding {}", cash_words(piece.cash));
-        } else if space.free(piece.group()) < space.count(piece.group()) {
-            label += " · no Cash";
-        }
+        let words = if piece.cash > 0 {
+            Some(format!("holding {}", cash_words(piece.cash)))
+        } else {
+            let some_hold = space.free(piece.group()) < space.count(piece.group());
+            some_hold.then(|| "no Cash".to_owned())
+        };
         let mut choice = self
             .offer(
                 &piece.select_action(&space.id),
-                label,
+                BribedPieces { cash: 0, ..*piece }.label(),
                 refusal.is_none(),
                 RULE,
                 refusal.as_ref().map_or_else(
@@ -754,6 +827,7 @@ impl Game {
                     |(refusal, _)| refusal.clone(),
                 ),
             )
+            .picking(words.as_deref())
             .at(&space.id, true);
         if refusal.is_some_and(|(_, clearing_helps)| clearing_helps) {
             choice.remedies.push(CLEAR_REMEDY.to_owned());
@@ -848,7 +922,7 @@ impl Game {
         self.spaces[index] = changed;
         for row in &bribe.pieces {
             if row.effect == BribeEffect::Remove {
-                self.to_available(row.faction, row.kind, row.count);
+                self.add_available(row.faction, row.kind, row.count);
             }
         }
         self.resources[SYNDICATE.index()] = paid;
@@ -916,10 +990,7 @@ impl Game {
                     return Err(refusal.words_alone());
                 }
                 let mut bribe = Bribe::adding(selected.as_ref(), id, &piece);
-                let order = targets(space);
-                bribe
-                    .pieces
-                    .sort_by_key(|row| order.iter().position(|target| target.same_row(row)));
+                bribe.sort(space);
                 SyndicateActivity::Bribe(BribeState::SelectingPieces(bribe))
             }
         };
@@ -967,7 +1038,7 @@ impl Game {
     /// space's counts alone cannot tell one Guerrilla removed and one flipped from two
     /// removed.
     pub(super) fn bribe_changes(&self) -> (Vec<Returned>, Vec<Flip>) {
-        let (mut removed, mut flips) = (vec![], vec![]);
+        let (mut removed, mut flips): (Vec<Returned>, Vec<Flip>) = (vec![], vec![]);
         for (space, row) in self
             .bribe_selection()
             .into_iter()
@@ -981,14 +1052,21 @@ impl Game {
                     state: row.state,
                     count: row.count,
                 }),
-                BribeEffect::Flip => flips.push(Flip {
-                    space: space.clone(),
-                    faction: row.faction,
-                    kind: row.kind,
-                    from: row.state,
-                    to: row.after(),
-                    count: row.count,
-                }),
+                // The Guerrillas of a group that hold different Cash have a row each, and turn
+                // as one.
+                BribeEffect::Flip => match flips.last_mut() {
+                    Some(flip) if (flip.faction, flip.from) == (row.faction, row.state) => {
+                        flip.count += row.count;
+                    }
+                    _ => flips.push(Flip {
+                        space: space.clone(),
+                        faction: row.faction,
+                        kind: row.kind,
+                        from: row.state,
+                        to: row.after(),
+                        count: row.count,
+                    }),
+                },
             }
         }
         (removed, flips)

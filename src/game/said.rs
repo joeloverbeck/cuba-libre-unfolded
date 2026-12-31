@@ -5,6 +5,18 @@
 use serde::{Serialize, Serializer};
 use std::fmt;
 
+/// "Havana", "Havana and Oriente", "Havana, Santiago de Cuba and Oriente".
+pub(super) fn and_list(parts: &[impl AsRef<str>]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.as_ref().to_owned(),
+        [init @ .., last] => {
+            let init: Vec<&str> = init.iter().map(AsRef::as_ref).collect();
+            format!("{} and {}", init.join(", "), last.as_ref())
+        }
+    }
+}
+
 /// How a choice's explanation opens: with the choice's rule and a colon ("R 3.3.1: pay
 /// …"), with the rule and a full stop ("R 3.3.4. Terror already resolved here: …"), or
 /// with its own words, which cite rules where they need to.

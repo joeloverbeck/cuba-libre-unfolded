@@ -23,8 +23,10 @@ use super::pieces::{self, Body, Setting};
 use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit, said};
 use super::*;
-use crate::game::CommittedStep;
-use crate::{Choice, EventProgress, Observation, Refusal, ResultItem, Transfer, resources};
+use crate::game::{CommittedStep, ExchangeStep};
+use crate::{
+    Choice, EventProgress, Observation, PendingExchange, Refusal, ResultItem, Transfer, resources,
+};
 use bevy::text::{Justify, LetterSpacing, LineHeight};
 use std::ops::Range;
 
@@ -2184,35 +2186,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             )
         } else if view.transfer.is_none() && view.removal.is_none() {
             let line = if let Some(pending) = &rally.pending_exchange {
-                let space_name = view
-                    .spaces
-                    .iter()
-                    .find(|s| s.id == pending.space)
-                    .map_or(pending.space.as_str(), |s| s.name.as_str());
-                let has_cash_choice = view
-                    .choices
-                    .iter()
-                    .any(|c| c.paid_rally_exchange_cash().is_some() && c.supported);
-                let can_commit = view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == crate::game::paid_rally::EXCHANGE_COMMIT && c.supported);
-                let can_rechoose = view.choices.iter().any(|c| {
-                    c.action() == crate::game::paid_rally::EXCHANGE_RECHOOSE && c.supported
-                });
-                if has_cash_choice {
-                    format!("Choose Cash destination in {space_name} on the map, or cancel below.")
-                } else if can_commit {
-                    format!("Confirm {space_name}'s Base exchange on the map, or cancel below.")
-                } else if can_rechoose {
-                    format!(
-                        "Pending Base exchange in {space_name} cannot commit now. Change Cash destination or cancel below."
-                    )
-                } else {
-                    format!(
-                        "Pending Base exchange in {space_name} is obsolete. Cancel the pending Base exchange below."
-                    )
-                }
+                exchange_line(view, pending)
             } else if view
                 .choices
                 .iter()
@@ -2373,15 +2347,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     {
         let mut text = PanelText::instructed(
             "free-rally-map-line",
-            "Choose a qualifying Base space on the map.".into(),
+            match &rally.pending_exchange {
+                Some(pending) => exchange_line(view, pending),
+                None => "Choose a qualifying Base space on the map.".into(),
+            },
         );
-        text.done(rally.resolutions.iter().filter_map(|step| {
-            let space = view.spaces.iter().find(|s| s.id == step.space)?;
-            Some((
-                format!("free-rally-record:{}", step.space),
-                step.free_done(&space.name, rally.beneficiary)?,
-            ))
-        }));
+        text.done(free_rally_done(view, rally, "free-rally"));
         text.notes(rally.resolutions.iter().filter_map(|step| {
             let space = view.spaces.iter().find(|s| s.id == step.space)?;
             Some((
@@ -2588,6 +2559,46 @@ fn profit_sides(view: &Observation) -> String {
         "Profit takes one side or the other, not both (R 4.5.1). {}",
         activity_pause(view, "Profit")
     )
+}
+
+/// What card 17's free `rally` has done, in order: each space that changed, then its Cash moves,
+/// their rows named after `prefix`.
+pub(super) fn free_rally_done(view: &Observation, rally: &crate::Rally, prefix: &str) -> Results {
+    let done = rally.resolutions.iter().flat_map(|step| {
+        let id = &step.space;
+        let space = view.spaces.iter().find(|space| space.id == *id);
+        let item = space.and_then(|space| step.free_done(&space.name, rally.beneficiary));
+        let item = item.map(|item| (format!("{prefix}-record:{id}"), item));
+        let cash = step.cash_done().into_iter().enumerate();
+        let cash = cash.map(move |(n, item)| (format!("{prefix}-cash:{id}:{}", n + 1), item));
+        item.into_iter().chain(cash)
+    });
+    done.collect()
+}
+
+/// What the open Base `pending` exchange waits for.
+fn exchange_line(view: &Observation, pending: &PendingExchange) -> String {
+    let space_name = view
+        .spaces
+        .iter()
+        .find(|s| s.id == pending.space)
+        .map_or(pending.space.as_str(), |s| s.name.as_str());
+    let offers = |step: &dyn Fn(ExchangeStep) -> bool| {
+        (view.choices.iter()).any(|c| c.supported && c.exchange_step().is_some_and(step))
+    };
+    if offers(&|step| matches!(step, ExchangeStep::Cash { .. })) {
+        format!("Choose Cash destination in {space_name} on the map, or cancel below.")
+    } else if offers(&|step| step == ExchangeStep::Commit) {
+        format!("Confirm {space_name}'s Base exchange on the map, or cancel below.")
+    } else if offers(&|step| step == ExchangeStep::Rechoose) {
+        format!(
+            "Pending Base exchange in {space_name} cannot commit now. Change Cash destination or cancel below."
+        )
+    } else {
+        format!(
+            "Pending Base exchange in {space_name} is obsolete. Cancel the pending Base exchange below."
+        )
+    }
 }
 
 /// What a paid Rally, the card's newest Operation, has done, in the order paid: each space,
@@ -3037,7 +3048,7 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
     let space = space.map_or("", |space| space.name.as_str());
     let Some(result) = &open.result else {
         let mut offered = view.choices.iter().filter(|c| c.supported);
-        let or = if offered.any(|c| attack::ambush(c.action()).is_some()) {
+        let or = if offered.any(|c| attack::is_ambush(c.action())) {
             " or choose Ambush"
         } else {
             ""
@@ -3188,7 +3199,7 @@ pub(super) fn committed_done(view: &Observation) -> Results {
                 (format!("attack-done:{}", attacked.space), vec![])
             }
             CommittedStep::Rally(_, paid) => {
-                let moved = paid.paid_cash_done().into_iter().enumerate();
+                let moved = paid.cash_done().into_iter().enumerate();
                 let part = |n| format!("rally-cash:{}:{}", paid.space, n + 1);
                 (
                     format!("rally-record:{}", paid.space),

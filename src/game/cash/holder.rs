@@ -1,6 +1,7 @@
 //! Who holds Cash, and which holder is meant (R 4.5.2). Pieces of one faction, kind and face in a
 //! space are alike but for the Cash they hold, so a holder is told apart by its order among its
-//! group's holders in the space, from 1. Choice ids and players' words count it the same way.
+//! group's holders in the space, from 1. Choice ids and players' words count it the same way, but
+//! for the choices that name a holder by the Cash it holds (GLOSSARY.md, Cash holder).
 use crate::game::pile_facts::ordinal;
 use crate::game::*;
 

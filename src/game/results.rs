@@ -357,7 +357,7 @@ impl Game {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {
             notes = manifesto;
-        } else if attack::ambush(action).is_some() {
+        } else if attack::is_ambush(action) {
             // What follows the Guerrilla that it Activates.
             notes.extend(self.ambush_note());
         } else if action.starts_with(attack::REMOVE) {
@@ -665,7 +665,7 @@ impl Game {
         items.extend(told.into_iter().map(ResultItem::new));
         items.extend(preview.standings.iter().map(StandingChange::item));
         items.extend(self.holder_return_items(after, action));
-        items.extend(self.paid_rally_exchange_cash_items(after, action));
+        items.extend(self.exchange_cash_items(after, action));
         items.extend(self.train_base_cash_items(after, action));
         items
     }

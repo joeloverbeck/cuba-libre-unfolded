@@ -167,10 +167,48 @@ pub(in crate::game) fn destinations_after_return(
 pub(in crate::game) struct CashMoved {
     /// That piece, by its order until then.
     pub from: CashPlacement,
+    /// How much it held, all of which moved.
+    pub cash: u8,
     /// Whether it has left the space too. Otherwise it stays there and holds no Cash.
     pub left: bool,
     /// Where the Cash went, by the receiving piece's order once the Cash had left its holder.
     pub to: CashDestination,
+}
+
+impl CashMoved {
+    /// The piece that took the Cash, by its order in `space` now, or `None` where it is Available.
+    pub fn taker(&self, space: &Space) -> Option<CashPlacement> {
+        let CashDestination::Holder(to) = &self.to else {
+            return None;
+        };
+        // One that held none is now the last of its group's holders.
+        let last = space.holders_of(to.piece()).len() as u8;
+        Some(space.placement(to.piece(), Some(to.holder.unwrap_or(last))))
+    }
+
+    /// The piece that a choice named as `chosen`, by its order now that this Cash has moved in its
+    /// `space`, or `None` where it has left.
+    pub fn follow(&self, chosen: &CashPlacement, space: &Space) -> Option<CashPlacement> {
+        let piece = chosen.piece();
+        let emptied = self.from.holder.expect("the piece that held the Cash");
+        let holder = match chosen.holder {
+            Some(k) if piece == self.from.piece() && k == emptied => {
+                if self.left {
+                    return None;
+                }
+                None
+            }
+            Some(k) if piece == self.from.piece() && k > emptied => Some(k - 1),
+            holder => holder,
+        };
+        // With every piece of the group holding Cash now, a chosen one that held none is the one
+        // that took it.
+        let took = || {
+            let taker = self.taker(space).filter(|taker| taker.piece() == piece);
+            taker.filter(|_| space.free(piece) == 0)?.holder
+        };
+        Some(space.placement(piece, holder.or_else(took)))
+    }
 }
 
 /// Where a returned holder's Cash went, for a report to state (R 4.5.2).
@@ -363,9 +401,10 @@ impl Game {
         if let CashDestination::Holder(to) = &destination {
             space.give_cash(to, taken.cash);
         }
-        self.to_available(executor, taken.holder.kind, taken.pick.count);
+        self.add_available(executor, taken.holder.kind, taken.pick.count);
         self.follow_cash(&CashMoved {
             from: taken.holder,
+            cash: taken.cash,
             left: true,
             to: destination,
         });
@@ -378,8 +417,10 @@ impl Game {
     /// and Cash that moves changes it.
     pub(in crate::game) fn follow_cash(&mut self, moved: &CashMoved) {
         self.fangio_follows(moved);
-        self.paid_rally_follows(moved);
+        self.rally_follows(moved);
         self.train_follows(moved);
+        self.profit_follows(moved);
+        self.bribe_follows(moved);
     }
 
     /// What a holder's return does with its Cash, one effect per item (spec #353):

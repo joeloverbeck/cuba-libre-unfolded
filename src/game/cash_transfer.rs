@@ -512,6 +512,7 @@ impl Game {
         space.give_cash(&transfer.to, cash);
         self.follow_cash(&CashMoved {
             from: transfer.from,
+            cash,
             left: false,
             to: CashDestination::Holder(transfer.to),
         });

@@ -1,6 +1,6 @@
 //! Pieces that a Base replaces while some of them hold Cash. Each holder is a removed piece, so its
-//! owner says where the Cash goes (R 4.5.2) before the exchange commits. Train (R 3.2.1) and a paid
-//! Rally (R 3.3.1) both ask here.
+//! owner says where the Cash goes (R 4.5.2) before the exchange commits. Train (R 3.2.1) and Rally
+//! (R 3.3.1), paid or free, all ask here.
 use super::{
     holder::Piece,
     leaving::{CashDestination, CashMoved, destinations},
@@ -17,24 +17,32 @@ pub(in crate::game) struct Replaced {
 }
 
 impl Replaced {
-    /// Every piece alike `piece` in `space` that a choice can name.
-    fn all(space: &Space, piece: Piece) -> Vec<Self> {
-        let free = (space.free(piece) > 0).then_some(None);
-        let holders = (1..).zip(space.holders_of(piece)).map(Some);
-        let pieces = free.into_iter().chain(holders);
-        pieces.map(|holder| Self { piece, holder }).collect()
+    /// Every way to pick `count` pieces alike `piece` in `space` that leaves another position,
+    /// each with its holders first.
+    fn ways(space: &Space, piece: Piece, count: u8) -> Vec<Vec<Self>> {
+        let pieces = |way: Pick| {
+            let held = way.held(space).into_iter().map(|(_, cash)| cash);
+            let holders = way.holders.iter().copied().zip(held).map(Some);
+            let all = holders.chain(std::iter::repeat(None));
+            all.take(count.into())
+                .map(|holder| Self { piece, holder })
+                .collect()
+        };
+        let ways = Pick::ways(space, piece, count).into_iter();
+        ways.map(pieces).collect()
     }
 
-    /// Every pair in `space` of a piece alike `first` and one alike `second`, those with the
-    /// fewest holders first.
+    /// Every pair in `space` of a piece alike `first` and one alike `second` that leaves another
+    /// position, those with the fewest holders first.
     pub fn pairs(space: &Space, first: Piece, second: Piece) -> Vec<[Self; 2]> {
         let mut pairs = vec![];
-        for a in Self::all(space, first) {
-            for b in Self::all(space, second) {
-                let two = a.holder < b.holder || (b.holder.is_none() && space.free(first) >= 2);
-                if first != second || two {
-                    pairs.push([a, b]);
-                }
+        if first == second {
+            let two = Self::ways(space, first, 2).into_iter();
+            pairs.extend(two.map(|two| [two[0], two[1]]));
+        } else {
+            for a in Self::ways(space, first, 1).concat() {
+                let others = Self::ways(space, second, 1).concat().into_iter();
+                pairs.extend(others.map(|b| [a, b]));
             }
         }
         pairs.sort_by_key(|pair| {

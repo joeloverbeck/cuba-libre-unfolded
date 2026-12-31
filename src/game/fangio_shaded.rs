@@ -9,7 +9,7 @@
 //! standings and exact replay (ADR 0003) restores pending selections on restart. One
 //! commit (`fangio:shaded:commit`) applies every selected effect atomically, awards no
 //! Profit income and records the Event.
-use super::cash::{CashDestination, CashMoved, cash_holders};
+use super::cash::{CashMoved, cash_holders};
 use super::*;
 
 pub(super) const OPEN: &str = "fangio:shaded:open:";
@@ -311,7 +311,6 @@ impl Game {
             .iter()
             .find(|space| space.id == moved.from.space);
         let space = space.expect("the space of the Cash");
-        let emptied = moved.from.holder.expect("the piece that held the Cash");
         for effect in &mut event.selections {
             let ShadedEffect::PlaceCash(placement) = effect else {
                 continue;
@@ -319,22 +318,12 @@ impl Game {
             if placement.space != space.id {
                 continue;
             }
-            let piece = placement.piece();
-            if let Some(selected) = placement.holder.filter(|_| piece == moved.from.piece()) {
-                if selected > emptied {
-                    placement.holder = Some(selected - 1);
-                } else if selected == emptied && !moved.left {
-                    // The selected piece now holds none.
-                    placement.holder = None;
-                } else if selected == emptied && !event.obsolete.contains(&space.id) {
+            match moved.follow(placement, space) {
+                Some(piece) => *placement = piece,
+                None if !event.obsolete.contains(&space.id) => {
                     event.obsolete.push(space.id.clone());
                 }
-            }
-            // With every piece of the group holding Cash now, the selected one that held none is
-            // the one that took it, last in their order.
-            let took = matches!(&moved.to, CashDestination::Holder(to) if to.piece() == piece);
-            if took && placement.holder.is_none() && space.free(piece) == 0 {
-                placement.holder = Some(space.holders_of(piece).len() as u8);
+                None => {}
             }
         }
     }

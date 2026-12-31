@@ -1739,7 +1739,7 @@ impl Game {
         *target = walk.space;
         target.put((FACTION, Kind::Base, State::Ordinary), 1, &[]);
         for ((_, kind, _), count) in pending.returns() {
-            self.to_available(FACTION, kind, count);
+            self.add_available(FACTION, kind, count);
         }
         self.available
             .iter_mut()

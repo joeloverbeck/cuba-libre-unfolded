@@ -6,7 +6,9 @@ use super::{
     m26_march::{board, playing},
     random_play::Match,
 };
-use cuba_libre_unfolded::{CashHolder, Faction, Kind, Observation, Space, Start, State};
+use cuba_libre_unfolded::{
+    CashHolder, EventProgress, Faction, Kind, Observation, Space, Start, State,
+};
 
 use Faction::*;
 use Kind::*;
@@ -521,6 +523,54 @@ fn a_transfer_while_rally_replaces_a_holder_keeps_the_guerrilla_picked() {
     }
 }
 
+/// A Base replaces 2 pieces (R 3.2.1, 3.3.1), and there is one choice for each pair that leaves
+/// another position: which of two pieces with equal Cash returns is no choice, and a pair has no
+/// order. Of the 5 here 2 hold no Cash, two hold 1 and one holds 2.
+#[test]
+fn a_base_exchange_is_offered_once_for_each_pair_that_leaves_another_position() {
+    let offered = |played: &Match, start: &str| {
+        let mut ids: Vec<_> = (rows(played, start).into_iter())
+            .map(|(id, _)| id.replacen(start, "", 1))
+            .collect();
+        ids.sort();
+        ids
+    };
+    let pieces = [(Government, Troops, Ordinary, 5)];
+    let start = board(&[5, 40], &[("santiago", 0, &pieces)]);
+    let mut played = playing(holding(
+        start,
+        "santiago",
+        &[(TROOP, 1), (TROOP, 1), (TROOP, 2)],
+    ));
+    played.play(&[
+        "government:train",
+        "train:select:santiago",
+        "train:place:confirm",
+        "train:followup:base",
+        "train:base:space:santiago",
+    ]);
+    assert_eq!(
+        offered(&played, "train:base:mix:2t"),
+        ["", ":h:t1", ":h:t1-t2", ":h:t1-t3", ":h:t3"]
+    );
+
+    let pieces = [(M26, Guerrilla, Underground, 5)];
+    let start = board(&[14, 5], &[("santiago", 0, &pieces)]);
+    let held = [(hidden(M26), 1), (hidden(M26), 1), (hidden(M26), 2)];
+    let mut played = playing(holding(start, "santiago", &held));
+    played.play(&["rally"]);
+    assert_eq!(
+        offered(&played, "paid-rally:santiago:base:2"),
+        [
+            "",
+            ":holders:underground:1",
+            ":holders:underground:1,underground:2",
+            ":holders:underground:1,underground:3",
+            ":holders:underground:3",
+        ]
+    );
+}
+
 /// Every Guerrilla of a group turns with its Cash where 26July's Rally turns them all Underground
 /// (R 3.3.1) and where card 17's shaded Event turns them all Active.
 #[test]
@@ -605,11 +655,13 @@ fn returning_a_holder_in_the_middle_of_march_moves_its_cash_and_march_goes_on() 
 #[test]
 fn returning_holders_part_way_through_any_operation_keeps_every_marker() {
     const WALKS: u64 = 8;
-    let operations: [(Faction, u8, &[&str]); 4] = [
+    let operations: [(Faction, u8, &[&str]); 5] = [
         (Government, 5, &["train", "garrison", "sweep", "assault"]),
         (M26, 14, &["rally", "march", "attack", "terror"]),
         (Directorio, 26, &["rally", "march", "attack", "terror"]),
         (Syndicate, 38, &["rally", "march", "terror", "construct"]),
+        // *Alberto Bayo*'s free Rally.
+        (M26, 17, &["event:unshaded"]),
     ];
     let walks: Vec<_> = operations
         .iter()
@@ -625,16 +677,26 @@ fn returning_holders_part_way_through_any_operation_keeps_every_marker() {
                 (Government, Police, Ordinary, 2),
             ])
             .chain([(Syndicate, Casino, Open, 1)])
+            .chain((card == 17).then_some((M26, Base, Ordinary, 1)))
             .collect();
         let spaces = ["havana", "las-villas"];
         let start = board(&[card, 40], &spaces.map(|space| (space, 0, &mixed[..])));
-        let held = match faction {
-            Government => [(TROOP, 1), ((Government, Police, Ordinary), 1)],
-            _ => [(hidden(faction), 1), (turned(faction), 1)],
+        let [one, other] = match faction {
+            Government => [TROOP, (Government, Police, Ordinary)],
+            _ => [hidden(faction), turned(faction)],
+        };
+        // One holder of each group in both spaces, or two of a group that hold different Cash.
+        let held = match seed % 2 {
+            0 => [[(one, 1), (other, 1)]; 2],
+            _ => [[(one, 2), (one, 1)], [(other, 1), (other, 0)]],
         };
         let start = spaces
             .iter()
-            .fold(start, |start, space| holding(start, space, &held));
+            .zip(&held)
+            .fold(start, |start, (space, held)| {
+                let held = held.iter().copied().filter(|(_, cash)| *cash > 0);
+                holding(start, space, &held.collect::<Vec<_>>())
+            });
         let mut played = playing(start);
         let opens = match faction {
             M26 => name.to_owned(),
@@ -660,7 +722,9 @@ fn returning_holders_part_way_through_any_operation_keeps_every_marker() {
                 })
             });
             let action = action.unwrap_or_else(|| panic!("{opens} {seed}: nobody can go on"));
-            begun |= action.starts_with(name) || action.starts_with("paid-rally:");
+            begun |= [name, "paid-rally:", "rally:"]
+                .iter()
+                .any(|begins| action.starts_with(begins));
             returned += u32::from(holder(&action));
             played.play(&[&action]);
             let faults = cash_faults(played.now());
@@ -682,4 +746,283 @@ fn returning_holders_part_way_through_any_operation_keeps_every_marker() {
             "{faction:?}'s {name}: {returned} holders returned"
         );
     }
+}
+
+const CASINO: (Faction, Kind, State, u8) = (Syndicate, Casino, Open, 1);
+
+/// Syndicate has chosen Cash for Profit to remove when it hands the Cash of its first holder to a
+/// Troop (R 4.5.2). What it chose of that Cash is no longer its own. What it chose of the other
+/// holder's stays chosen, though that Guerrilla is now the first holder. Profit removes it for
+/// +3 Resources (R 4.5.1).
+#[test]
+fn a_transfer_while_profit_closes_keeps_what_was_chosen_of_other_holders() {
+    let pieces = [
+        (Syndicate, Guerrilla, Underground, 2),
+        (Government, Troops, Ordinary, 1),
+        CASINO,
+    ];
+    let first = ["1:1", "1:2"].map(|n| format!("profit:close:havana:cash:underground:{n}"));
+    let second = ["2:1"].map(|n| format!("profit:close:havana:cash:underground:{n}"));
+    for (chosen, then) in [
+        (&first[..], &first[..1]),
+        (&second[..], &[]),
+        (&[first[0].clone(), second[0].clone()][..], &[]),
+    ] {
+        let start = board(&[38, 40], &[("havana", 0, &pieces)]);
+        let held = [(hidden(Syndicate), 2), (hidden(Syndicate), 1)];
+        let mut played = playing(holding(start, "havana", &held));
+        played.play(&["syndicate:rally", "profit", "profit:side:close"]);
+        let play = |played: &mut Match, actions: &[String]| {
+            let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
+            played.play(&actions);
+        };
+        play(&mut played, chosen);
+        let had = played.now().resources[Syndicate.index()];
+        played.play(&["cash-transfer:havana:syndicate:underground:1:to:government:troops"]);
+        play(&mut played, then);
+        played.play(&["profit:commit"]);
+        assert_eq!(cash(&played, "havana"), ["Government Troops Ordinary 2"]);
+        assert_eq!(played.now().cash_available, 2, "{chosen:?}");
+        assert_eq!(played.now().resources[Syndicate.index()], had + 3);
+    }
+}
+
+/// Syndicate has chosen the Troop holding 1 Cash for Profit's marker when Government hands that
+/// Cash to its Police (R 4.5.2). The marker goes to the chosen Troop, which holds none now, and not
+/// to the one holding 2 that is the first holder since.
+#[test]
+fn a_transfer_while_profit_places_keeps_the_piece_that_was_chosen() {
+    let pieces = [
+        (Government, Troops, Ordinary, 2),
+        (Government, Police, Ordinary, 1),
+        CASINO,
+    ];
+    let start = board(&[38, 40], &[("havana", 0, &pieces)]);
+    let mut played = playing(holding(start, "havana", &[(TROOP, 1), (TROOP, 2)]));
+    played.play(&[
+        "syndicate:rally",
+        "profit",
+        "profit:place:havana:government:troops:1",
+        "cash-transfer:havana:government:troops:1:to:government:police",
+        "profit:commit",
+    ]);
+    assert_eq!(
+        cash(&played, "havana"),
+        [
+            "Government Police Ordinary 1",
+            "Government Troops Ordinary 1",
+            "Government Troops Ordinary 2",
+        ]
+    );
+}
+
+/// Bribe flips the Guerrilla that Syndicate chose, whatever Cash comes to it or goes from it before
+/// the commit (R 4.5.2, 4.5.4).
+#[test]
+fn a_transfer_while_bribe_is_open_keeps_the_guerrilla_that_was_chosen() {
+    let pieces = [
+        (Syndicate, Guerrilla, Active, 1),
+        (Directorio, Guerrilla, Underground, 1),
+    ];
+    for (holder, chosen, transfer, left) in [
+        (
+            turned(Syndicate),
+            "bribe:flip:havana:syndicate-active:cash:2",
+            "syndicate:active:1:to:directorio:underground",
+            "Directorio Guerrilla Underground 2",
+        ),
+        (
+            hidden(Directorio),
+            "bribe:flip:havana:syndicate-active",
+            "directorio:underground:1:to:syndicate:active",
+            "Syndicate Guerrilla Underground 2",
+        ),
+    ] {
+        let start = board(&[38, 40], &[("havana", 0, &pieces)]);
+        let mut played = playing(holding(start, "havana", &[(holder, 2)]));
+        played.play(&[
+            "syndicate:rally",
+            "bribe",
+            chosen,
+            &format!("cash-transfer:havana:{transfer}"),
+            "bribe:commit",
+        ]);
+        assert_eq!(cash(&played, "havana"), [left]);
+        assert_eq!(count(at(&played, "havana"), hidden(Syndicate)), 1);
+    }
+}
+
+/// Bribe's briefing says what Cash each flip carries, once for each way that Guerrillas turn.
+#[test]
+fn bribe_says_what_cash_turns_with_the_guerrillas_it_flips() {
+    let pieces = [
+        (M26, Guerrilla, Underground, 2),
+        (M26, Guerrilla, Active, 1),
+    ];
+    let hides = "1 Cash moves Underground with 26July's Guerrilla and stays 26July's (R 4.5.2).";
+    let turns = |guerrillas: &str| {
+        format!("2 Cash turns Active with 26July's {guerrillas} and stays 26July's (R 4.5.2).")
+    };
+    for (second, says) in [
+        (
+            "26july-active:cash:1",
+            vec![turns("Guerrilla"), hides.to_owned()],
+        ),
+        ("26july-underground", vec![turns("Guerrillas")]),
+    ] {
+        let start = board(&[38, 40], &[("havana", 0, &pieces)]);
+        let held = [(hidden(M26), 2), (turned(M26), 1)];
+        let mut played = playing(holding(start, "havana", &held));
+        played.play(&[
+            "syndicate:rally",
+            "bribe",
+            "bribe:flip:havana:26july-underground:cash:2",
+            &format!("bribe:flip:havana:{second}"),
+        ]);
+        let choices = &played.now().choices;
+        let commit = choices.iter().find(|c| c.action() == "bribe:commit");
+        let notes = &commit.unwrap().rule_notes;
+        let said: Vec<_> = notes
+            .iter()
+            .filter(|note| note.contains(" Cash "))
+            .collect();
+        assert_eq!(said, says.iter().collect::<Vec<_>>());
+    }
+}
+
+/// Two Guerrillas March past each other, and the one that leaves Santiago holds Cash. The board
+/// afterwards would have a Guerrilla there to hold it, but R 4.5.2 has the Cash move with its own.
+/// Until #802 carries it, March refuses the plan.
+#[test]
+fn march_does_not_leave_cash_to_a_guerrilla_that_takes_its_holder_s_place() {
+    let one = [(M26, Guerrilla, Underground, 1)];
+    let start = board(
+        &[14, 5],
+        &[("santiago", 0, &one), ("sierra-maestra", 0, &one)],
+    );
+    let mut played = playing(holding(start, "santiago", &[(hidden(M26), 2)]));
+    played.play(&[
+        "march",
+        "march:origin:santiago",
+        "march:destination:sierra-maestra",
+        "march:group:1:0",
+        "march:origin:sierra-maestra",
+        "march:destination:santiago",
+        "march:group:1:0",
+    ]);
+    let choices = &played.now().choices;
+    let finish = choices.iter().find(|c| c.action() == "march:finish");
+    let finish = finish.unwrap();
+    assert!(!finish.supported);
+    assert!(
+        finish.explanation.contains("holds Cash"),
+        "{}",
+        finish.explanation
+    );
+}
+
+/// *Alberto Bayo*'s unshaded text lets 26July Rally free where it has a Base. It replaces 2
+/// Guerrillas with a second Base (R 3.3.1), and picks among those with and without Cash. Before the
+/// Base is placed it says where the Cash of each holder that returns goes (R 4.5.2).
+#[test]
+fn the_free_rally_asks_where_the_cash_of_a_replaced_guerrilla_goes() {
+    let pieces = [
+        (M26, Base, Ordinary, 1),
+        (M26, Guerrilla, Underground, 3),
+        (Government, Troops, Ordinary, 1),
+    ];
+    let open = || {
+        let start = board(&[17, 40], &[("sierra-maestra", 0, &pieces)]);
+        let held = [(hidden(M26), 2), (hidden(M26), 1)];
+        let mut played = playing(holding(start, "sierra-maestra", &held));
+        played.play(&["event:unshaded", "rally:beneficiary:26july"]);
+        played
+    };
+    let bases = |played: &Match| count(at(played, "sierra-maestra"), (M26, Base, Ordinary));
+    let exchange = |k| format!("rally:sierra-maestra:base:2:holders:underground:{k}");
+
+    // Only one of the three holds no Cash, so no 2 return without any.
+    let played = open();
+    let offered: Vec<_> = (played.now().choices.iter())
+        .map(|choice| choice.action())
+        .filter(|action| action.contains(":base:"))
+        .collect();
+    assert_eq!(
+        offered,
+        [exchange("1"), exchange("2"), exchange("1,underground:2")]
+    );
+    // Each row says what the two hold. The Cash's place is chosen on the map, and so is the space,
+    // though it is the only one.
+    let rows = rows(&played, "rally:sierra-maestra:base:");
+    let labels: Vec<_> = rows.iter().map(|(_, label)| label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Replace 2 Underground with a Base · 2 Cash, no Cash",
+            "Replace 2 Underground with a Base · 1 Cash, no Cash",
+            "Replace 2 Underground with a Base · 2 Cash, 1 Cash",
+        ]
+    );
+    let mut choices = played.now().choices.iter();
+    assert!(choices.all(|c| !c.action().starts_with("rally:") || c.site.is_some()));
+
+    // The Guerrilla holding 1 Cash returns with the one that holds none.
+    let mut played = open();
+    played.play(&[&exchange("2")]);
+    assert_eq!(
+        bases(&played),
+        1,
+        "nothing moves before the Cash has a place"
+    );
+    played.play(&[
+        "rally:exchange:cash:1:government:troops",
+        "rally:exchange:commit",
+    ]);
+    assert_eq!(bases(&played), 2);
+    assert_eq!(
+        cash(&played, "sierra-maestra"),
+        [
+            "26July Guerrilla Underground 2",
+            "Government Troops Ordinary 1"
+        ]
+    );
+    assert_eq!(played.now().resources, open().now().resources, "it is free");
+    let event = &played.now().event;
+    assert!(
+        matches!(event, Some(EventProgress::Complete(_))),
+        "{event:?}"
+    );
+
+    // Both holders return, and the Guerrilla that is left takes the Cash of the first.
+    let mut played = open();
+    played.play(&[
+        &exchange("1,underground:2"),
+        "rally:exchange:cash:1:26july:underground",
+        "rally:exchange:rechoose",
+        "rally:exchange:cash:1:26july:underground",
+        "rally:exchange:cash:2:available",
+        "rally:exchange:commit",
+    ]);
+    assert_eq!(
+        cash(&played, "sierra-maestra"),
+        ["26July Guerrilla Underground 2"]
+    );
+    assert_eq!(played.now().cash_available, 2);
+
+    // A transfer meanwhile leaves the Guerrilla that was picked without Cash, and 26July may still
+    // think again.
+    let mut played = open();
+    played.play(&[
+        &exchange("1"),
+        "cash-transfer:sierra-maestra:26july:underground:1:to:government:troops",
+        "rally:exchange:cancel",
+        &exchange("1"),
+        "rally:exchange:cash:1:available",
+        "rally:exchange:commit",
+    ]);
+    assert_eq!(
+        cash(&played, "sierra-maestra"),
+        ["Government Troops Ordinary 2"]
+    );
+    assert_eq!((bases(&played), played.now().cash_available), (2, 2));
 }

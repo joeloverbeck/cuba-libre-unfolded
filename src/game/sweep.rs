@@ -742,6 +742,7 @@ impl Game {
                             allocation,
                             spec,
                             label,
+                            pick,
                             ..
                         } = &activation;
                         let desc = faction_guerrilla_list(
@@ -760,6 +761,7 @@ impl Game {
                                     space.name
                                 ),
                             )
+                            .picking(pick.as_deref())
                             .at(space_id, true),
                         );
                     }
@@ -1315,21 +1317,8 @@ impl Game {
         if !pending_spaces.iter().any(|id| id == space_id) {
             return Err("That space is not awaiting Sweep Activation.".into());
         }
-        let space = self.space_named(space_id);
-        let chosen = match spec {
-            "none" => None,
-            _ => Some(
-                Activation::named(space, activation_capacity(space), spec)
-                    .ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?,
-            ),
-        };
-        let mut activated = vec![];
-        if let Some(activation) = chosen {
-            let mut spaces = self.spaces.iter_mut();
-            let space = spaces.find(|space| space.id == space_id);
-            activation.apply(space.expect("it awaits its Activation"))?;
-            activated = activation.allocation;
-        }
+        let capacity = activation_capacity(self.space_named(space_id));
+        let activated = self.activate(space_id, capacity, spec)?;
         let sweep = self.operations.sweep_mut().unwrap();
         sweep.activations.push(SweepActivation {
             space: space_id.to_owned(),

@@ -1200,7 +1200,8 @@ fn families(
         }
         ["rally", _, "place", "0"] => named("changes nothing at a Base"),
         ["rally", _, "place", _] => named("recruits at a Base"),
-        ["rally", _, "base", _] => named("replaces 2 Guerrillas with a Base"),
+        ["rally", "exchange", ..] => Ok(vec![]),
+        ["rally", _, "base", ..] => named("replaces 2 Guerrillas with a Base"),
         ["rally", _, "flip"] => named("flips its Guerrillas Underground"),
         // Rally.
         ["paid-rally", "finish"] | ["paid-rally", "exchange", ..] => Ok(vec![]),
@@ -1979,6 +1980,9 @@ impl Reader {
                     turn.free_rally = Some((Directorio, 0));
                 }
             }
+            // An exchange that returns Cash holders ends with its commit.
+            ["rally", _, "base", _, "holders", ..]
+            | ["rally", "exchange", "cash" | "rechoose" | "cancel", ..] => {}
             ["rally", _, _, ..] => {
                 let (by, spaces) = turn.free_rally.as_mut().expect("a faction Rallies");
                 *spaces += 1;
@@ -1988,10 +1992,11 @@ impl Reader {
                 }
             }
             ["bribe", "remove", _, group] => turn.bribed.push((true, group.into())),
-            // The words after the group say how much Cash the Guerrilla holds.
-            ["bribe", "flip", _, ref group @ ..] => turn.bribed.push((false, group.join(":"))),
-            ["bribe", "drop", how, ref group @ ..] => {
-                let dropped = (how == "remove", group.join(":"));
+            // The words after the group say how much Cash the Guerrilla holds, which a transfer can
+            // change.
+            ["bribe", "flip", _, group, ..] => turn.bribed.push((false, group.into())),
+            ["bribe", "drop", how, group, ..] => {
+                let dropped = (how == "remove", group.into());
                 let at = turn.bribed.iter().position(|b| *b == dropped).unwrap();
                 turn.bribed.remove(at);
             }
@@ -2022,11 +2027,11 @@ impl Reader {
             _ => {}
         }
         match *action.split(':').collect::<Vec<_>>().as_slice() {
-            ["paid-rally", "exchange", "cancel"] => {
+            ["paid-rally" | "rally", "exchange", "cancel"] => {
                 turn.selected.remove(&turn.placing);
                 turn.unpaid.clear();
             }
-            ["paid-rally", "exchange", ..] => {}
+            ["paid-rally" | "rally", "exchange", ..] => {}
             ["paid-rally" | "rally" | "assault" | "construct", id, _, ..]
             | ["attack", id]
             | ["terror", id, ..]

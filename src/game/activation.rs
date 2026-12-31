@@ -4,6 +4,7 @@
 use super::{
     counts::ordered_target_plans,
     garrison::{faction_key, format_target_spec, guerrillas_by_faction, target_plan_label},
+    rally::guerrilla,
     *,
 };
 
@@ -17,8 +18,10 @@ pub(super) struct Activation {
     pub allocation: Vec<(Faction, u8)>,
     /// What follows the space in its action.
     pub spec: String,
-    /// "Activate 1 26July · holding 2 Cash".
+    /// "Activate 1 26July".
     pub label: String,
+    /// What tells the Guerrillas that it turns from others that it could: "holding 2 Cash".
+    pub pick: Option<String>,
     /// Which Guerrillas turn.
     picks: Vec<Pick>,
 }
@@ -26,71 +29,80 @@ pub(super) struct Activation {
 impl Activation {
     /// Every Activation of `capacity` Guerrillas in `space`.
     pub fn all(space: &Space, capacity: u8) -> Vec<Self> {
-        let underground = guerrillas_by_faction(space, State::Underground);
-        let allocations = ordered_target_plans(&underground, capacity).into_iter();
+        let hidden = guerrillas_by_faction(space, State::Underground);
+        let allocations = ordered_target_plans(&hidden, capacity).into_iter();
         allocations.flat_map(|n| Self::ways(space, n)).collect()
-    }
-
-    /// The Activation that `spec` names in `space`, where it turns any.
-    pub fn named(space: &Space, capacity: u8, spec: &str) -> Option<Self> {
-        let mut all = Self::all(space, capacity).into_iter();
-        all.find(|activation| activation.spec == spec)
     }
 
     /// Every pick of the Guerrillas of one `allocation` that leaves another position.
     fn ways(space: &Space, allocation: Vec<(Faction, u8)>) -> Vec<Self> {
-        let picks = |&(faction, count): &(Faction, u8)| {
-            Pick::ways(space, (faction, Kind::Guerrilla, State::Underground), count)
+        let hidden = |faction| guerrilla(faction, State::Underground);
+        // Government takes all it can of one faction before another's (R 3.1), so it leaves some
+        // of one faction at most.
+        let mut some = allocation.iter().copied();
+        let some = some.find(|&(faction, count)| count < space.count(hidden(faction)));
+        let whole = allocation.iter().map(|&(faction, _)| faction);
+        let whole = whole.filter(|&faction| some.is_none_or(|(split, _)| split != faction));
+        let whole: Vec<Pick> = whole.map(|f| Pick::all(space, hidden(f))).collect();
+        let Some((faction, count)) = some else {
+            return vec![Self {
+                spec: format_target_spec(&allocation),
+                label: target_plan_label("Activate", &allocation),
+                pick: None,
+                picks: whole,
+                allocation,
+            }];
         };
-        let picks: Vec<Vec<Pick>> = allocation.iter().map(picks).collect();
-        let mut ways = vec![vec![]];
-        for faction in &picks {
-            let with = |way: &Vec<Pick>| {
-                let more = faction
-                    .iter()
-                    .map(|pick| [&way[..], &[pick.clone()]].concat());
-                more.collect::<Vec<_>>()
-            };
-            ways = ways.iter().flat_map(with).collect();
-        }
-        let named = |way: Vec<Pick>| {
-            // Only a faction with more than one pick has something to tell.
-            let told = way.iter().zip(&picks).filter(|(_, picks)| picks.len() > 1);
-            let told: Vec<&Pick> = told.map(|(pick, _)| pick).collect();
-            let holders = told.iter().flat_map(|pick| {
-                let faction = faction_key(pick.piece.0);
-                pick.holders.iter().map(move |k| format!("{faction}:{k}"))
-            });
+        let ways = Pick::ways(space, hidden(faction), count);
+        let several = ways.len() > 1;
+        let named = |pick: Pick| {
+            let holders = pick.holders.iter();
+            let holders = holders.map(|k| format!("{}:{k}", faction_key(faction)));
             let holders = holders.collect::<Vec<_>>().join(",");
             let mut spec = format_target_spec(&allocation);
-            if !holders.is_empty() {
+            if several && !holders.is_empty() {
                 spec += &format!("{HOLDERS}{holders}");
             }
-            let words = told.iter().map(|pick| match allocation.len() {
+            let words = several.then(|| match allocation.len() {
                 1 => pick.words(space),
-                _ => format!("{} {}", pick.piece.0.name(), pick.words(space)),
+                _ => format!("{} {}", faction.name(), pick.words(space)),
             });
-            let label = [target_plan_label("Activate", &allocation)];
             Self {
                 spec,
-                label: label
-                    .into_iter()
-                    .chain(words)
-                    .collect::<Vec<_>>()
-                    .join(" · "),
+                label: target_plan_label("Activate", &allocation),
+                pick: words,
+                picks: [&whole[..], &[pick]].concat(),
                 allocation: allocation.clone(),
-                picks: way,
             }
         };
         ways.into_iter().map(named).collect()
     }
+}
 
-    /// Turns its Guerrillas in `space` Active, each with its Cash.
-    pub fn apply(&self, space: &mut Space) -> Result<(), String> {
+impl Game {
+    /// Turns the Guerrillas in the space `id` that `spec` names Active, each with its Cash, and
+    /// says how many of each faction those are. Government may Activate as many as `capacity`
+    /// there, or with "none" no one.
+    pub(super) fn activate(
+        &mut self,
+        id: &str,
+        capacity: u8,
+        spec: &str,
+    ) -> Result<Vec<(Faction, u8)>, String> {
+        if spec == "none" {
+            return Ok(vec![]);
+        }
+        let mut spaces = self.spaces.iter_mut();
+        let space = spaces.find(|space| space.id == id);
+        let space = space.ok_or("Unknown space.")?;
+        let mut all = Activation::all(space, capacity).into_iter();
+        let named = all.find(|activation| activation.spec == spec);
+        let named =
+            named.ok_or("That Activation target allocation is not legal under R 3.1 / 1.4.1.")?;
         // The picks are of different factions, so none renumbers another's holders.
-        for pick in &self.picks {
+        for pick in &named.picks {
             space.turn(pick, State::Active)?;
         }
-        Ok(())
+        Ok(named.allocation)
     }
 }

@@ -874,16 +874,11 @@ impl Game {
                 .iter_mut()
                 .find(|space| space.id == group.origin)
                 .unwrap();
-            for (face, amount) in FACES.into_iter().zip(group.count).filter(|(_, n)| *n > 0) {
-                rally::adjust(
-                    &mut origin.pieces,
-                    march.faction,
-                    Kind::Guerrilla,
-                    face,
-                    -i16::from(amount),
-                )?;
+            for (face, amount) in FACES.into_iter().zip(group.count) {
+                // That a holder may go, with its Cash, is #802's.
+                let moving = Pick::free((march.faction, Kind::Guerrilla, face), amount);
+                origin.take(&moving).ok_or(cash::LEFT_BEHIND)?;
             }
-            origin.pieces.retain(|group| group.count > 0);
         }
         for group in std::mem::take(&mut march.groups) {
             let destination = self

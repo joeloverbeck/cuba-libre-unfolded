@@ -1,11 +1,13 @@
 //! Some pieces of a group, told apart by the Cash they hold, and what an action does to them. The
 //! Cash stays with its piece whatever the piece does (R 4.5.2), so every action that turns pieces
-//! or takes them from a space does it here.
+//! does it here, and so do Base exchanges, Reprisal's move, March's departures, Bribe's removals and
+//! the removals that ask where the Cash goes (`leaving`). The other moves and removals still change
+//! counts alone, and take no piece that holds Cash (#802 to #805).
 use super::{
     holder::{CashPlacement, Piece, holder_kind},
     leaving::HOLDER,
 };
-use crate::game::the_twelve::and_list;
+use crate::game::said::and_list;
 use crate::game::*;
 
 /// `count` pieces that are alike but for their Cash.
@@ -228,12 +230,20 @@ impl Game {
         let carried = |flip: &Flip| {
             let to = (flip.faction, flip.kind, flip.to);
             let held = |game: &Game| game.space_named(&flip.space).holders_of(to);
-            let [before, now]: [u8; 2] = [self, after].map(|game| held(game).iter().sum());
-            now.saturating_sub(before)
+            // The holders that this face had are there still, unless one turned the other way.
+            let mut arrived = held(after);
+            for cash in held(self) {
+                if let Some(at) = arrived.iter().position(|&held| held == cash) {
+                    arrived.remove(at);
+                }
+            }
+            arrived.iter().sum::<u8>()
         };
         let turned = flips.iter().map(|flip| (flip, carried(flip)));
         let turned: Vec<_> = turned.filter(|(_, cash)| *cash > 0).collect();
-        let several = turned.len() > 1;
+        let several = turned
+            .iter()
+            .any(|(flip, _)| flip.space != turned[0].0.space);
         let note = |(flip, cash): (&Flip, u8)| {
             let at = match several {
                 true => format!("{}: ", self.space_named(&flip.space).name),

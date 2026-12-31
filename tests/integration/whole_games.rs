@@ -23,7 +23,7 @@ use super::{
     shuffled_deck::{events, order},
 };
 use cuba_libre_unfolded::{
-    CashHolder, Faction, Game, Group, Kind, Observation, Refusal, Space, Start, Terrain,
+    CashHolder, Faction, Game, Group, Kind, Observation, Refusal, Space, Start, State, Terrain,
     save::Session,
 };
 use serde_json::json;
@@ -499,6 +499,48 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
     assert_eq!(held(before), held(after), "the Cash after {action}");
 }
 
+/// Terror and Ambush turn the one Guerrilla that `by` picked (R 3.3.4, 4.3.2): the `k`-th of the
+/// Underground ones there that hold Cash, or one without Cash. Where every one there holds the same,
+/// there is nothing to pick.
+fn turns_the_holder_picked(before: &Observation, by: Faction, action: &str, after: &Observation) {
+    let words: Vec<_> = action.split(':').collect();
+    let picks = match words[..] {
+        ["terror", space, ..] => before.spaces.iter().any(|s| s.id == space),
+        ["attack", "ambush", ..] => true,
+        _ => false,
+    };
+    if !picks {
+        return;
+    }
+    let hidden = (by, Kind::Guerrilla, State::Underground);
+    let held = |space: &Space| -> Vec<u8> {
+        let holders = space.cash.iter().filter(|held| held.piece() == hidden);
+        holders.map(|held| held.cash).collect()
+    };
+    let turned = before.spaces.iter().zip(&after.spaces);
+    let turned = turned.filter(|(was, is)| held(was) != held(is));
+    let turned: Vec<_> = turned.collect();
+    let mut picked = words.iter().skip_while(|word| **word != "holder").skip(1);
+    match (picked.next(), &turned[..]) {
+        (Some(k), [(was, is)]) => {
+            let mut left = held(was);
+            left.remove(k.parse::<usize>().unwrap() - 1);
+            assert_eq!(held(is), left, "the holders after {action}");
+        }
+        (None, []) => {}
+        (None, [(was, _)]) => {
+            let holders = held(was);
+            let pieces = was.pieces.iter().find(|group| group.piece() == hidden);
+            let all = usize::from(pieces.unwrap().count) == holders.len();
+            assert!(
+                all && holders.iter().all(|cash| *cash == holders[0]),
+                "{action}"
+            );
+        }
+        (picked, turned) => panic!("{action}: {picked:?} turned in {} spaces", turned.len()),
+    }
+}
+
 /// The standard set-up of `seed`. Every fourth game puts the four markers under pieces at once, so
 /// that its Operations meet Cash before Profit has placed any.
 fn start(seed: u64) -> Start {
@@ -585,6 +627,8 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
                 );
             }
         }
+        let ids: BTreeSet<_> = now.choices.iter().map(|choice| &choice.id).collect();
+        assert_eq!(ids.len(), now.choices.len(), "a choice is offered twice");
         let action = plan
             .pick(&now, &reader, &mut picks)
             .expect("somebody has a choice");
@@ -594,6 +638,7 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
         keeps_cash_with_its_piece(&now, &action, &after);
+        turns_the_holder_picked(&now, by, &action, &after);
         // Only the Events of other cards than 17 are not read by the rules' names.
         let mut turns = reader.turn.iter();
         let event = turns.any(|turn| turn.name.starts_with("Event"));

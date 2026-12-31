@@ -23,7 +23,7 @@ pub use leaving::{CashDestination, ReturnedCash};
 pub(crate) use leaving::{destination, plain as plain_return, returned_cash};
 pub(super) use pick::{Pick, Way, split_holder};
 
-pub(super) const LEFT_BEHIND: &str = "A piece that this would move, turn or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
+pub(super) const LEFT_BEHIND: &str = "A piece that this would move or remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
 /// The space tag's one-line reason row where Cash blocks what would act there.
 pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
 const MARCH_STRANDED: &str = "This would leave March without a move: the last Guerrilla holds Cash that no other piece there could take, and this build does not March with Cash yet (R 3.3.2, 4.5.2).";

@@ -7,7 +7,7 @@
 //! Profit mode resumes it exactly.
 use super::*;
 use crate::game::{
-    cash::{cash_holders, nth},
+    cash::{CashMoved, cash_holders, nth},
     pile_facts::ordinal,
 };
 
@@ -221,6 +221,29 @@ impl CloseItem {
         };
         let n = number(parts.next())?;
         parts.next().is_none().then_some(Self { space, target, n })
+    }
+
+    /// The same item now that Cash has moved in its `space`, or `None` where its Cash is no longer
+    /// Syndicate's.
+    fn follow(&self, moved: &CashMoved, space: &Space) -> Option<Self> {
+        let CloseTarget::Cash { state, holder } = self.target else {
+            return Some(self.clone());
+        };
+        let holder = space.placement((SYNDICATE, Kind::Guerrilla, state), Some(holder));
+        let (holder, n) = if holder == moved.from {
+            // It went with the rest of its holder's, on top of what the piece that took it had.
+            let taker = moved.taker(space)?;
+            let had = space.held_by(&taker) - moved.cash;
+            (taker, had + self.n)
+        } else {
+            (moved.follow(&holder, space)?, self.n)
+        };
+        let target = CloseTarget::Cash {
+            state: holder.state,
+            holder: holder.holder.expect("it holds Cash"),
+        };
+        let space = self.space.clone();
+        (holder.faction == SYNDICATE).then_some(Self { space, target, n })
     }
 
     /// "Casino" or "Cash", and for its space's or its holder's 2nd or later one "2nd Casino"
@@ -1210,6 +1233,27 @@ impl Game {
                 }
                 self.resources[SYNDICATE.index()] += gain;
             }
+        }
+    }
+
+    /// Keeps Profit's open selection with the pieces and the Cash that it chose once Cash has moved
+    /// in one of its spaces. A piece that left, and Cash that another faction owns now, drop out.
+    pub(in crate::game) fn profit_follows(&mut self, moved: &CashMoved) {
+        let space = self.space_named(&moved.from.space).clone();
+        match self.profit_selection_mut() {
+            Some(Selection::Place(placements)) => placements.retain_mut(|placement| {
+                placement.space != space.id
+                    || (moved.follow(placement, &space))
+                        .map(|now| *placement = now)
+                        .is_some()
+            }),
+            Some(Selection::Close(items)) => items.retain_mut(|item| {
+                item.space != space.id
+                    || (item.follow(moved, &space))
+                        .map(|now| *item = now)
+                        .is_some()
+            }),
+            None => {}
         }
     }
 
