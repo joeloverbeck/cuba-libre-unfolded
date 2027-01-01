@@ -88,17 +88,25 @@ impl PaidRally {
         self
     }
 
-    fn used(&self, space: &Space) -> bool {
-        self.resolutions.iter().any(|step| step.space == space.id)
+    fn resolution(&self, space: &Space) -> Option<&RallyResolution> {
+        self.resolutions.iter().find(|step| step.space == space.id)
     }
 
-    /// Why it cannot pay for `space`, or `None` where the rules leave it open.
+    fn used(&self, space: &Space) -> bool {
+        self.resolution(space).is_some()
+    }
+
+    /// Why Rally cannot resolve in `space`, or `None` where the rules leave it open.
     pub(super) fn space_refusal(&self, space: &Space) -> Option<String> {
         if self.ahead.as_ref().is_some_and(|ahead| *ahead != space.id) {
             return Some("Resolve the already paid Rally space first (R 3.1).".into());
         }
-        if self.used(space) {
-            return Some(format!("Rally was already paid in {} (R 3.1).", space.name));
+        if let Some(step) = self.resolution(space) {
+            return Some(if step.paid == 0 {
+                format!("Free Rally was already resolved in {} (R 3.1).", space.name)
+            } else {
+                format!("Rally was already paid in {} (R 3.1).", space.name)
+            });
         }
         exclusion(space, self.faction).map(str::to_owned)
     }
@@ -316,10 +324,10 @@ impl Game {
             format!("R 3.3.1. Needs 1 {name} Resource.")
         };
         let mut choices = Vec::new();
-        // A Limited Rally stops offering spaces after its one paid space (R 2.3.5).
-        let limited_paid = self.limited_rally_paid(rally);
+        // A Limited Rally stops offering spaces after its one resolved space (R 2.3.5).
+        let limited_resolved = self.limited_rally_resolved(rally);
         for space in &self.spaces {
-            if limited_paid
+            if limited_resolved
                 || rally.used(space)
                 || exclusion(space, faction).is_some()
                 || rally.ahead.as_ref().is_some_and(|ahead| *ahead != space.id)
@@ -370,7 +378,17 @@ impl Game {
                         "R 3.3.1",
                         "Return the selected Guerrillas to Available and place 1 Base.".to_owned(),
                     ),
-                    Some(asks) => ("R 3.3.1, 4.5.2", format!("{asks} before paying.")),
+                    Some(asks) => (
+                        "R 3.3.1, 4.5.2",
+                        format!(
+                            "{asks} {}",
+                            if free || paid_before {
+                                "before the Base is placed."
+                            } else {
+                                "before paying."
+                            }
+                        ),
+                    ),
                 };
                 choices.push(
                     self.offer(
@@ -710,13 +728,13 @@ impl Game {
         }
     }
 
-    /// Whether the open paid Rally is a Limited Rally that has paid for its one space.
-    fn limited_rally_paid(&self, rally: &PaidRally) -> bool {
+    /// Whether the open Rally is a Limited Rally that has resolved its one space.
+    fn limited_rally_resolved(&self, rally: &PaidRally) -> bool {
         !rally.resolutions.is_empty() && self.operations.limited()
     }
 
-    /// Why a paid Rally step is refused that the menu does not list: a second space of
-    /// a Limited Rally (R 2.3.5). `None` for any other step.
+    /// Why a Rally step is refused that the menu does not list: a Syndicate Special Activity
+    /// or a second space of a Limited Rally (R 2.3.5, 2.3.6). `None` for any other step.
     pub(super) fn paid_rally_refusal(&self, action: &str) -> Option<String> {
         let rally = self.operations.rally()?;
         if rally.faction == Faction::Syndicate
@@ -727,13 +745,22 @@ impl Game {
         {
             return Some(format!("{NO_LIMITED_ACTIVITY} (R 2.3.5)"));
         }
-        (payment(action).is_some() && self.limited_rally_paid(rally) && rally.pending_exchange.is_none())
-            .then(|| {
+        (payment(action).is_some()
+            && self.limited_rally_resolved(rally)
+            && rally.pending_exchange.is_none())
+        .then(|| {
+            let resolved = &self.space_named(&rally.resolutions[0].space).name;
+            if self.operations.free() {
                 format!(
-                    "Limited Rally pays in just one space, and {} is paid. Finish Rally to record the Limited Operation (R 2.3.5).",
-                    self.space_named(&rally.resolutions[0].space).name
+                    "Free Limited Rally resolves in just one space, and {resolved} is resolved (R 2.3.5, 2.3.6). {}",
+                    self.finishing().to_record()
                 )
-            })
+            } else {
+                format!(
+                    "Limited Rally pays in just one space, and {resolved} is paid. Finish Rally to record the Limited Operation (R 2.3.5)."
+                )
+            }
+        })
     }
 
     /// Rally's Back, before its first effect; it withdraws a pending request.
@@ -798,11 +825,15 @@ impl Game {
             } else {
                 "Resolve the paid space first".into()
             }
-        } else if rally.used(space) {
-            "Rally paid here (R 3.1).".into()
+        } else if let Some(step) = rally.resolution(space) {
+            if step.paid == 0 {
+                "Free Rally resolved (R 3.1).".into()
+            } else {
+                "Rally paid here (R 3.1).".into()
+            }
         } else if let Some(reason) = exclusion(space, faction) {
             reason.into()
-        } else if self.limited_rally_paid(rally) {
+        } else if self.limited_rally_resolved(rally) {
             "Limited Rally: 1 space (R 2.3.5).".into()
         } else if here.is_empty() {
             "No Guerrillas in Available Forces.".into()
@@ -3024,5 +3055,37 @@ pub(crate) mod tests {
             .unwrap_err();
         assert!(err.contains("2-Base stacking limit (R 1.4.2)"), "{err}");
         assert_eq!(game, snap);
+    }
+
+    #[test]
+    fn space_refusal_distinguishes_free_from_paid_used_space() {
+        let game = Game::opening();
+        let space = game.space_named("sierra-maestra");
+
+        let mut free_rally = PaidRally::new(Faction::M26);
+        free_rally.resolutions.push(RallyResolution {
+            space: space.id.clone(),
+            action: RallyAction::Place(1),
+            paid: 0,
+            cash_moves: vec![],
+            carried_cash: 0,
+        });
+        assert_eq!(
+            free_rally.space_refusal(space),
+            Some("Free Rally was already resolved in Sierra Maestra (R 3.1).".into())
+        );
+
+        let mut paid_rally = PaidRally::new(Faction::M26);
+        paid_rally.resolutions.push(RallyResolution {
+            space: space.id.clone(),
+            action: RallyAction::Place(1),
+            paid: COST,
+            cash_moves: vec![],
+            carried_cash: 0,
+        });
+        assert_eq!(
+            paid_rally.space_refusal(space),
+            Some("Rally was already paid in Sierra Maestra (R 3.1).".into())
+        );
     }
 }

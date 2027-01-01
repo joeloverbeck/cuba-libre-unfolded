@@ -2177,3 +2177,393 @@ fn paused_outer_paid_rally_is_hidden_during_laundered_operations_and_preserved_e
         dir_launder_report.articles
     );
 }
+
+fn space_reason<'a>(view: &'a cuba_libre_unfolded::Observation, space: &str) -> Option<&'a str> {
+    view.space_reasons
+        .iter()
+        .find(|r| r.space == space)
+        .map(|r| r.reason.as_str())
+}
+
+/// #902: Free Limited Rally from a Launder reports `"Free Rally resolved (R 3.1)."` for its
+/// resolved space across placement, flip, and Base exchange (and across 26July, Directorio, and
+/// Syndicate), while paid Rally spaces keep `"Rally paid here (R 3.1)."`.
+#[test]
+fn free_limited_rally_resolved_space_reason_distinguishes_free_from_paid() {
+    // 1. 26July: placement, flip, and Base exchange in a Laundered Free Limited Rally.
+    let m26_start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[]),
+                (
+                    "sierra-maestra",
+                    0,
+                    &[(M26, Base, Ordinary, 1), (M26, Guerrilla, Active, 1)],
+                ),
+                ("santiago", 0, &[(M26, Guerrilla, Underground, 3)]),
+                ("camaguey-province", 0, &[]),
+            ],
+        ),
+        "santiago",
+        &[(ug(M26), 1), (ug(M26), 1)],
+    );
+
+    // 1a. Placement in a Free Limited Rally (from outer paid Rally) + paid control before Launder
+    // and on resume.
+    let mut placed = playing(m26_start.clone());
+    placed.play(&["rally", "paid-rally:oriente:place:1"]);
+    assert_eq!(
+        space_reason(placed.now(), "oriente"),
+        Some("Rally paid here (R 3.1)."),
+        "ordinary paid Rally space keeps paid reason"
+    );
+    placed.play(&["launder", "rally", "paid-rally:sierra-maestra:place:1"]);
+    assert_eq!(placed.now().operation_cost, 0);
+    assert_eq!(
+        placed.now().paid_rally.as_ref().unwrap().resolutions[0].paid,
+        0
+    );
+    assert_eq!(
+        space_reason(placed.now(), "sierra-maestra"),
+        Some("Free Rally resolved (R 3.1).")
+    );
+    assert_eq!(
+        space_reason(placed.now(), "camaguey-province"),
+        Some("Limited Rally: 1 space (R 2.3.5).")
+    );
+    placed.play(&["paid-rally:finish"]);
+    assert_eq!(
+        space_reason(placed.now(), "oriente"),
+        Some("Rally paid here (R 3.1)."),
+        "resumed outer paid Rally space keeps paid reason"
+    );
+
+    // 1b. Flip Underground in a Free Limited Rally.
+    let mut flipped = playing(m26_start.clone());
+    flipped.play(&[
+        "rally",
+        "paid-rally:oriente:place:1",
+        "launder",
+        "rally",
+        "paid-rally:sierra-maestra:flip:1",
+    ]);
+    assert_eq!(
+        space_reason(flipped.now(), "sierra-maestra"),
+        Some("Free Rally resolved (R 3.1).")
+    );
+
+    // 1c. Base exchange (with Cash-holding Guerrilla) in a Free Limited Rally.
+    let mut exchanged = playing(m26_start.clone());
+    exchanged.play(&[
+        "rally",
+        "paid-rally:oriente:place:1",
+        "launder",
+        "rally",
+        "paid-rally:santiago:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:available",
+        "paid-rally:exchange:commit",
+    ]);
+    assert_eq!(
+        space_reason(exchanged.now(), "santiago"),
+        Some("Free Rally resolved (R 3.1).")
+    );
+    assert_eq!(
+        space_reason(exchanged.now(), "camaguey-province"),
+        Some("Limited Rally: 1 space (R 2.3.5).")
+    );
+
+    // 1d. Paid-ahead Rally space resolved after Launder keeps `"Rally paid here (R 3.1)."`.
+    let mut paid_ahead = playing(m26_start);
+    paid_ahead.play(&[
+        "rally",
+        "launder:rally:oriente",
+        "rally",
+        "paid-rally:sierra-maestra:place:1",
+        "paid-rally:finish",
+        "paid-rally:oriente:place:1",
+    ]);
+    assert_eq!(
+        space_reason(paid_ahead.now(), "oriente"),
+        Some("Rally paid here (R 3.1).")
+    );
+
+    // 2. Directorio: Free Limited Rally via placement, plus Paid Limited Rally control.
+    let dir_start = holding(
+        prepared(
+            Directorio,
+            &[
+                ("camaguey-province", 0, &[]),
+                ("las-villas", 0, &[(Directorio, Guerrilla, Underground, 1)]),
+                ("matanzas", 0, &[]),
+            ],
+        ),
+        "las-villas",
+        &[(ug(Directorio), 1)],
+    );
+    let mut dir = playing(dir_start);
+    dir.play(&[
+        "directorio:rally",
+        "paid-rally:camaguey-province:place:1",
+        "launder",
+        "directorio:limited-operation",
+        "paid-rally:matanzas:place:1",
+    ]);
+    assert_eq!(
+        space_reason(dir.now(), "matanzas"),
+        Some("Free Rally resolved (R 3.1).")
+    );
+    assert_eq!(
+        space_reason(dir.now(), "las-villas"),
+        Some("Limited Rally: 1 space (R 2.3.5).")
+    );
+
+    // Paid Limited Rally control (2nd Eligible Directorio after 26July Operation Only).
+    let paid_lim_start = prepared(
+        M26,
+        &[
+            ("oriente", 0, &[]),
+            ("camaguey-province", 0, &[]),
+            ("matanzas", 0, &[]),
+        ],
+    );
+    let mut paid_lim = playing(paid_lim_start);
+    paid_lim.play(&[
+        "rally",
+        "paid-rally:oriente:place:1",
+        "paid-rally:finish",
+        "directorio:limited-operation",
+        "paid-rally:camaguey-province:place:1",
+    ]);
+    assert_eq!(
+        space_reason(paid_lim.now(), "camaguey-province"),
+        Some("Rally paid here (R 3.1).")
+    );
+
+    // 3. Syndicate: Free Limited Rally via placement and flip at an open Casino.
+    let syn_start = holding(
+        prepared(
+            Syndicate,
+            &[
+                (
+                    "havana",
+                    0,
+                    &[
+                        (Syndicate, Casino, Open, 1),
+                        (Syndicate, Guerrilla, Active, 1),
+                    ],
+                ),
+                (
+                    "pinar-del-rio",
+                    0,
+                    &[(Syndicate, Guerrilla, Underground, 1)],
+                ),
+                ("la-habana", 0, &[]),
+            ],
+        ),
+        "pinar-del-rio",
+        &[(ug(Syndicate), 1)],
+    );
+    let mut syn_place = playing(syn_start.clone());
+    syn_place.play(&[
+        "syndicate:rally",
+        "paid-rally:la-habana:place:1",
+        "launder",
+        "syndicate:limited-rally",
+        "paid-rally:pinar-del-rio:place:1",
+    ]);
+    assert_eq!(
+        space_reason(syn_place.now(), "pinar-del-rio"),
+        Some("Free Rally resolved (R 3.1).")
+    );
+    assert_eq!(
+        space_reason(syn_place.now(), "havana"),
+        Some("Limited Rally: 1 space (R 2.3.5).")
+    );
+    let mut syn_flip = playing(syn_start);
+    syn_flip.play(&[
+        "syndicate:rally",
+        "paid-rally:la-habana:place:1",
+        "launder",
+        "syndicate:limited-rally",
+        "paid-rally:havana:flip:1",
+    ]);
+    assert_eq!(
+        space_reason(syn_flip.now(), "havana"),
+        Some("Free Rally resolved (R 3.1).")
+    );
+}
+
+/// #902: Submitting a second Rally space during a Laundered Free Limited Rally refuses without
+/// claiming payment or that Finish records a Limited Operation, and names the interrupted outer
+/// Operation; Paid Limited Rally keeps its paid refusal.
+#[test]
+fn free_limited_rally_second_space_refusal_names_resume_not_payment() {
+    let start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[(M26, Guerrilla, Underground, 1)]),
+                ("sierra-maestra", 0, &[]),
+                ("camaguey-province", 0, &[]),
+                ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
+            ],
+        ),
+        "santiago",
+        &[(ug(M26), 1)],
+    );
+
+    let assert_refused =
+        |start: Start, actions: &[&str], actor: Faction, rejected: &str, expected: &str| {
+            let mut game = start.game().unwrap();
+            for action in actions {
+                explore::choose(&mut game, action);
+            }
+            let snap = game.clone();
+            let rev = game.observe().revision;
+            let err = game
+                .submit(actor, rev, &format!("{rev}:{rejected}"))
+                .unwrap_err();
+            assert_eq!(err, expected);
+            assert_eq!(game, snap, "refused second space must not mutate state");
+        };
+
+    // 1. Outer Rally -> Launder -> Free Limited Rally: second space names resuming Rally.
+    assert_refused(
+        start.clone(),
+        &[
+            "rally",
+            "paid-rally:oriente:place:1",
+            "launder",
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+        ],
+        M26,
+        "paid-rally:camaguey-province:place:1",
+        "Free Limited Rally resolves in just one space, and Sierra Maestra is resolved (R 2.3.5, 2.3.6). Finish to go on with Rally.",
+    );
+
+    // 2. Outer Terror -> Launder -> Free Limited Rally: second space names resuming Terror.
+    assert_refused(
+        start,
+        &[
+            "terror",
+            "terror:oriente:opposition",
+            "launder",
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+        ],
+        M26,
+        "paid-rally:camaguey-province:place:1",
+        "Free Limited Rally resolves in just one space, and Sierra Maestra is resolved (R 2.3.5, 2.3.6). Finish to go on with Terror.",
+    );
+
+    // 3. Control: Paid Limited Rally keeps its existing paid refusal.
+    assert_refused(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[]),
+                ("camaguey-province", 0, &[]),
+                ("matanzas", 0, &[]),
+            ],
+        ),
+        &[
+            "rally",
+            "paid-rally:oriente:place:1",
+            "paid-rally:finish",
+            "directorio:limited-operation",
+            "paid-rally:camaguey-province:place:1",
+        ],
+        Directorio,
+        "paid-rally:matanzas:place:1",
+        "Limited Rally pays in just one space, and Camagüey Province is paid. Finish Rally to record the Limited Operation (R 2.3.5).",
+    );
+}
+
+/// #902: Cash-holding Base exchange offers say `"before the Base is placed."` (matching Event
+/// Free Rally) when Rally is free or already paid ahead, and keep `"before paying."` when paying
+/// 1 Resource.
+#[test]
+fn free_and_paid_ahead_rally_cash_exchange_omits_before_paying() {
+    let start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[]),
+                ("sierra-maestra", 0, &[]),
+                ("santiago", 0, &[(M26, Guerrilla, Underground, 3)]),
+            ],
+        ),
+        "santiago",
+        &[(ug(M26), 1), (ug(M26), 1)],
+    );
+    let exchange_action = "paid-rally:santiago:base:2:holders:underground:1";
+
+    // 1. Control: normal paid Rally keeps `"before paying."`.
+    let mut paid = playing(start.clone());
+    paid.play(&["rally"]);
+    let paid_choice = offered(&paid, exchange_action);
+    assert!(
+        paid_choice.explanation.contains("before paying."),
+        "paid Rally exchange should keep before paying: {}",
+        paid_choice.explanation
+    );
+    assert!(
+        paid_choice
+            .explanation
+            .contains("R 3.3.1. Pay 1 Resource and use this space."),
+        "{}",
+        paid_choice.explanation
+    );
+
+    // 2. Laundered Free Limited Rally: `"before the Base is placed."` + `"Free."`.
+    let mut free = playing(start.clone());
+    free.play(&["rally", "paid-rally:oriente:place:1", "launder", "rally"]);
+    let free_choice = offered(&free, exchange_action);
+    assert!(
+        free_choice
+            .explanation
+            .contains("before the Base is placed."),
+        "free Rally exchange should say before the Base is placed: {}",
+        free_choice.explanation
+    );
+    assert!(
+        !free_choice.explanation.contains("before paying."),
+        "free Rally exchange must not say before paying: {}",
+        free_choice.explanation
+    );
+    assert!(
+        free_choice.explanation.contains("R 3.1.2, 3.3.1. Free."),
+        "{}",
+        free_choice.explanation
+    );
+
+    // 3. Paid-ahead Rally space (`ahead == Some("santiago")`): `"before the Base is placed."` + `"Already paid."`.
+    let mut ahead = playing(start);
+    ahead.play(&[
+        "rally",
+        "launder:rally:santiago",
+        "rally",
+        "paid-rally:sierra-maestra:place:1",
+        "paid-rally:finish",
+    ]);
+    let ahead_choice = offered(&ahead, exchange_action);
+    assert!(
+        ahead_choice
+            .explanation
+            .contains("before the Base is placed."),
+        "paid-ahead Rally exchange should say before the Base is placed: {}",
+        ahead_choice.explanation
+    );
+    assert!(
+        !ahead_choice.explanation.contains("before paying."),
+        "paid-ahead Rally exchange must not say before paying: {}",
+        ahead_choice.explanation
+    );
+    assert!(
+        ahead_choice.explanation.contains("R 3.3.1. Already paid."),
+        "{}",
+        ahead_choice.explanation
+    );
+}

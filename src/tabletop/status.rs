@@ -946,14 +946,15 @@ mod tests {
         assert_eq!(reason_top(Terrain::EconomicCenter), 80.);
     }
 
-    /// Every card 17 free Rally space-tag reason fits strictly on one line within
-    /// `TEXT_WIDTH` at `TEXT_SIZE` Lato (STATUS.md), including the no-piece-moves case
-    /// and both beneficiaries.
+    /// Every card 17 free Rally space-tag reason, plus Launder Free Limited Rally's
+    /// resolved-space reason, fits strictly on one line within `TEXT_WIDTH` at `TEXT_SIZE`
+    /// Lato (STATUS.md), including the no-piece-moves case and both beneficiaries.
     #[test]
     fn free_rally_space_reasons_fit_single_reason_row() {
         for reason in [
             "Free Rally · 0 Resources",
             "Free Rally resolved (R 3.1)",
+            "Free Rally resolved (R 3.1).",
             "Free Rally · no piece moves",
             "EC · no Bases (R 1.4.2)",
             "No 26July Base here",
