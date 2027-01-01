@@ -137,6 +137,7 @@ impl Start {
             effect: false,
             event: None,
             event_executor: None,
+            cash_removal: None,
             the_twelve: None,
             fangio_shaded: None,
             fangio: None,

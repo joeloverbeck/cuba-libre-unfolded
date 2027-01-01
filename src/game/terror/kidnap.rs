@@ -1,17 +1,23 @@
 //! 26July's Kidnap (R 4.1, 4.3.3). The map chooses a space and target together.
-//! Opening reserves nothing. Only rolling commits the activity and any Terror owed.
+//! Opening reserves nothing. Only rolling, or taking a marker as Cash Ransom, commits the activity and
+//! any Terror owed.
 use super::*;
+use crate::{CashTransfer, game::cash_transfer::ransoms};
 use Faction::{Government, M26, Syndicate};
 
 pub(in crate::game) const OPEN: &str = "kidnap";
 pub(in crate::game) const PREFIX: &str = "kidnap:";
 pub(in crate::game) const ROLL: &str = "kidnap:roll";
+/// Takes 1 Cash marker instead of rolling: `kidnap:ransom:<holder>:to:<26July Guerrilla>`.
+const RANSOM: &str = "kidnap:ransom:";
+/// The refused choice that stands for them while the Terror is not guaranteed.
+const NO_RANSOM: &str = "kidnap:ransom";
 const CANCEL: &str = "kidnap:cancel";
 const RULE: &str = "R 4.1, 4.3.3";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Target {
+pub(super) struct Target {
     space: String,
     faction: Faction,
 }
@@ -23,17 +29,54 @@ impl Target {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Kidnapping {
-    #[serde(deserialize_with = "Option::deserialize")]
-    open: Option<Target>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    roll: Option<Kidnap>,
+pub(super) enum Kidnapping {
+    #[default]
+    Unused,
+    Open(Target),
+    Rolled(Kidnap),
+    Ransomed(Ransom),
 }
 
 impl Kidnapping {
-    pub(super) fn rolled(&self) -> Option<&Kidnap> {
-        self.roll.as_ref()
+    /// The space of the committed Kidnap.
+    pub(super) fn used_space(&self) -> Option<&str> {
+        match self {
+            Self::Unused | Self::Open(_) => None,
+            Self::Rolled(kidnap) => Some(&kidnap.space),
+            Self::Ransomed(ransom) => Some(ransom.space()),
+        }
+    }
+}
+
+/// A Kidnap that took 1 Cash marker instead of rolling (R 4.3.3 "Cash ransom").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ransom {
+    /// The marker, from the target's piece to the 26July Guerrilla.
+    pub transfer: CashTransfer,
+    pub closed_casino: bool,
+}
+
+impl Ransom {
+    pub fn space(&self) -> &str {
+        &self.transfer.from.space
+    }
+
+    pub fn target(&self) -> Faction {
+        self.transfer.from.faction
+    }
+
+    /// Kidnap as a DONE item, beside the item of its marker: "Kidnap in Havana · Cash Ransom from
+    /// Government · closed 1 Casino".
+    pub fn done(&self, space: &str) -> ResultItem {
+        let result = format!("Cash Ransom from {}", self.target().name());
+        let text = format!("Kidnap in {space} · {result}");
+        if self.closed_casino {
+            ResultItem::new(format!("{text} · closed 1 Casino"))
+                .drawn(PieceLine::closed(space, 1).say(format!("Kidnap · {result}")))
+        } else {
+            ResultItem::new(text)
+        }
     }
 }
 
@@ -46,7 +89,10 @@ impl Terror {
     }
 
     fn kidnap_target(&self) -> Option<&Target> {
-        self.kidnapping()?.open.as_ref()
+        match self.kidnapping()? {
+            Kidnapping::Open(target) => Some(target),
+            _ => None,
+        }
     }
 
     pub(in crate::game) fn kidnap_open(&self) -> bool {
@@ -54,8 +100,23 @@ impl Terror {
     }
 
     pub(in crate::game) fn kidnap(&self) -> Option<&Kidnap> {
-        self.kidnapping()?.rolled()
+        match self.kidnapping()? {
+            Kidnapping::Rolled(kidnap) => Some(kidnap),
+            _ => None,
+        }
     }
+
+    pub(in crate::game) fn ransom(&self) -> Option<&Ransom> {
+        match self.kidnapping()? {
+            Kidnapping::Ransomed(ransom) => Some(ransom),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `action` rolls for Kidnap or takes its ransom.
+pub(in crate::game) fn commits_kidnap(action: &str) -> bool {
+    action == ROLL || action.starts_with(RANSOM)
 }
 
 impl Choice {
@@ -68,6 +129,13 @@ impl Game {
     pub(crate) fn kidnap(&self) -> Option<&Kidnap> {
         self.operations.latest(|steps| match steps {
             Steps::Terror(terror) => terror.kidnap(),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn ransom(&self) -> Option<&Ransom> {
+        self.operations.latest(|steps| match steps {
+            Steps::Terror(terror) => terror.ransom(),
             _ => None,
         })
     }
@@ -118,23 +186,10 @@ impl Game {
             return row(
                 &format!("{label} · offered once chosen"),
                 Said::colon(
-                    "Choose Terror. Where 26July Guerrillas outnumber Police, Kidnap once before, between or after its spaces. Target Government in a City or economic center, or Syndicate at an open Casino. One open Casino there closes either way.",
+                    "Choose Terror. Where 26July Guerrillas outnumber Police, Kidnap once before, between or after its spaces. Target Government in a City or economic center, or Syndicate at an open Casino. A target that holds Cash there gives 1 marker and nothing is rolled. One open Casino there closes in every case.",
                 ),
             )
             .after_step("Choose Terror");
-        }
-        if choices
-            .iter()
-            .any(|c| !c.remedies.is_empty() && c.part(Gist::CashBlocks).is_some())
-        {
-            return row(
-                label,
-                Said::stop(
-                    "Every possible target holds Cash there. This build cannot take Cash Ransom. Choose Terror and have the target transfer all its Cash in the space to another faction. If needed, request a Resource transfer to guarantee payment for Terror.",
-                )
-                .gist(Gist::CashBlocks),
-            )
-            .after_step("Choose Terror and transfer the target's Cash");
         }
         row(
             label,
@@ -146,7 +201,7 @@ impl Game {
     }
 
     fn kidnap_selection(&self, action: &str) -> Option<Target> {
-        if action == ROLL {
+        if action == ROLL || action == NO_RANSOM || action.starts_with(RANSOM) {
             return self.operations.terror()?.kidnap_target().cloned();
         }
         if action == OPEN {
@@ -162,7 +217,8 @@ impl Game {
     }
 
     pub(super) fn kidnap_offers(&self, terror: &Terror) -> Vec<Choice> {
-        if terror.faction != M26 || self.operations.limited() || terror.kidnap().is_some() {
+        if terror.faction != M26 || self.operations.limited() || terror.special_activity().is_some()
+        {
             return vec![];
         }
         let targets = self.kidnap_targets();
@@ -184,10 +240,10 @@ impl Game {
         let space = self.space_named(&target.space);
         let at = &space.name;
         let name = target.faction.name();
-        let label = if id == ROLL {
-            format!("Roll · {at} · {name}")
-        } else {
-            format!("Kidnap · from {name}")
+        let label = match id {
+            ROLL => format!("Roll · {at} · {name}"),
+            NO_RANSOM => format!("Cash Ransom · {at} · {name}"),
+            _ => format!("Kidnap · from {name}"),
         };
         let guerrillas = total(&space.pieces, M26, Kind::Guerrilla);
         let police = total(&space.pieces, Government, Kind::Police);
@@ -201,7 +257,10 @@ impl Game {
         };
         let payer = self.resources[target.faction.index()];
         let paid = terror.used(&space.id);
-        let funded = self.resources[M26.index()] + payer.min(1) >= cost(space);
+        let ransom = target.holds_cash(space);
+        // A ransom brings no Resource, and every roll brings one that the target has.
+        let proceeds = if ransom { 0 } else { payer.min(1) };
+        let funded = self.resources[M26.index()] + proceeds >= cost(space);
         let feasible = paid || (underground > 0 && funded);
         let needs_funding = guerrillas > police
             && !feasible
@@ -209,31 +268,29 @@ impl Game {
             && self.balance_after_transfers(M26) >= cost(space);
         let requirement = Said::words(format!("{counted} vs {police} Police; must outnumber."))
             .gist(Gist::Requirement);
-        if target.holds_cash(space) {
-            let reason = requirement.then(format!(
-                "{name} holds Cash in {at}. Kidnap takes Cash instead of rolling (R 4.3.3, 4.5.2). This build cannot take Cash Ransom."
-            )).gist(Gist::CashBlocks);
-            let blocked = self
-                .offer(id, label, false, RULE, reason)
-                .refused_as(Refusal::CashBlocked);
-            // Every qualifying target has a 26July Guerrilla to receive all
-            // the payer's Cash, including from several different holders.
-            if guerrillas > police && feasible {
-                return blocked.after_step(format!(
-                    "{name} transfers its Cash there to another faction"
-                ));
-            }
-            if needs_funding {
-                return blocked.after_step(format!(
-                    "{name} gives away its Cash here and 26July gets 1 Resource"
-                ));
-            }
-            return blocked;
-        }
+        let (takes, commits) = if ransom {
+            (
+                format!(
+                    "{name} holds Cash there, so 26July takes 1 Cash marker instead of rolling. {name} is not asked."
+                ),
+                format!("Terror in {at} is guaranteed. Taking the marker commits 26July to it."),
+            )
+        } else {
+            (
+                format!(
+                    "Die 1–6: proceeds {}–{} from {name}.",
+                    payer.min(1),
+                    payer.min(6)
+                ),
+                format!(
+                    "Terror in {at} is guaranteed on every roll. Rolling commits 26July to it."
+                ),
+            )
+        };
         let why = if paid {
             format!("Terror in {at} has already resolved.")
         } else if feasible {
-            format!("Terror in {at} is guaranteed on every roll. Rolling commits 26July to it.")
+            commits
         } else {
             format!("Terror in {at} needs an Underground Guerrilla and guaranteed payment.")
         };
@@ -243,11 +300,7 @@ impl Game {
             guerrillas > police && feasible,
             RULE,
             requirement
-                .then(format!(
-                    "Die 1–6: proceeds {}–{} from {name}.",
-                    payer.min(1),
-                    payer.min(6)
-                ))
+                .then(takes)
                 .then(why)
                 .gist(Gist::Guaranteed(feasible)),
         );
@@ -259,25 +312,60 @@ impl Game {
 
     pub(in crate::game) fn open_kidnap_choices(&self, terror: &Terror) -> Vec<Choice> {
         let target = terror.kidnap_target().expect("Kidnap is open");
-        vec![
-            self.kidnap_offer(terror, target, ROLL),
+        let ransom = target.holds_cash(self.space_named(&target.space));
+        let mut choices = if ransom {
+            self.ransom_choices(terror, target)
+        } else {
+            vec![self.kidnap_offer(terror, target, ROLL)]
+        };
+        let nothing = if ransom { "taken" } else { "rolled" };
+        choices.push(self.offer(
+            CANCEL,
+            format!("Cancel Kidnap · nothing {nothing}"),
+            true,
+            "R 4.3.3 · local policy",
+            "Closes Kidnap without rolling: the match and its randomness stay unchanged, and it is no effect (local policy, #58).",
+        ));
+        choices
+    }
+
+    /// Each way to take 1 Cash marker of `target` with a 26July Guerrilla in its space: 26July chooses
+    /// the piece that loses it, where several hold Cash, and the Guerrilla that takes it.
+    fn ransom_choices(&self, terror: &Terror, target: &Target) -> Vec<Choice> {
+        let offer = self.kidnap_offer(terror, target, NO_RANSOM);
+        if !offer.supported {
+            return vec![offer];
+        }
+        let space = self.space_named(&target.space);
+        let choice = |way: CashTransfer| {
+            // The line above the rows names the target.
+            let from = cash::own_words(&way.from, space.held_by(&way.from));
+            let to = cash::destination_words(&way.to, space.held_by(&way.to));
             self.offer(
-                CANCEL, "Cancel Kidnap · nothing rolled", true, "R 4.3.3 · local policy",
-                "Closes Kidnap without rolling: the match and its randomness stay unchanged, and it is no effect (local policy, #58).",
-            ),
-        ]
+                &format!("{RANSOM}{}:to:{}", way.from.slug(), way.to.slug()),
+                format!("{from} → {to}"),
+                true,
+                RULE,
+                Said::words(offer.explanation.clone()),
+            )
+        };
+        let ways = ransoms(space, target.faction).into_iter();
+        ways.map(choice).collect()
     }
 
     fn stakes(&self, target: &Target) -> KidnapStakes {
         let space = self.space_named(&target.space);
         let balance = self.resources[target.faction.index()];
-        let mut proceeds: Vec<u8> = (1..=6).map(|die| die.min(balance)).collect();
+        let cash = space.cash_of(target.faction);
+        let faces = if cash > 0 { 0 } else { 6 };
+        let mut proceeds: Vec<u8> = (1..=faces).map(|die| die.min(balance)).collect();
         proceeds.dedup();
         KidnapStakes {
             space: target.space.clone(),
             target: target.faction,
             target_resources: balance,
-            minimum: proceeds[0],
+            cash,
+            minimum: proceeds.first().copied().unwrap_or(0),
             proceeds,
             owes_terror: !self
                 .operations
@@ -294,6 +382,7 @@ impl Game {
             || self.sequence.next_is_limited()
             || (self.operations.current().is_some() && self.operations.terror().is_none())
             || self.kidnap().is_some()
+            || self.ransom().is_some()
             || self.sequence.acted(M26)
             || self.event_pending()
         {
@@ -354,6 +443,22 @@ impl Game {
         preview
     }
 
+    /// The preview of taking `way`: all that it changes is certain.
+    fn ransom_preview(
+        &self,
+        way: &CashTransfer,
+        action: &str,
+        before_scores: &[(Faction, i16, i16); 4],
+    ) -> Preview {
+        let mut after = self.clone();
+        after.take_ransom(way.clone()).expect("an offered ransom");
+        let mut preview = self.board_changes(&after, action, before_scores);
+        preview.on_commit = self.preview_items(&after, action, &preview);
+        let space = &self.space_named(&way.from.space).name;
+        preview.on_commit.push(way.item(space));
+        preview
+    }
+
     pub(in crate::game) fn kidnap_preview(
         &self,
         action: &str,
@@ -363,29 +468,51 @@ impl Game {
         let space = self.space_named(&target.space);
         let at = &space.name;
         let stakes = self.stakes(&target);
-        let roll = action == ROLL;
-        let mut preview = if roll && stakes.closes_casino {
+        let taken = ransom_way(self.space_named(&target.space), target.faction, action);
+        let commits = action == ROLL || taken.is_some();
+        let mut preview = if let Some(way) = &taken {
+            self.ransom_preview(way, action, before_scores)
+        } else if commits && stakes.closes_casino {
             self.casino_preview(&stakes, before_scores)
         } else {
             Preview::default()
         };
         let mut notes = said::Notes::default();
-        notes.push(Note::of(NoteKind::Procedure, format!(
-            "R 4.3.3: roll a die and take that many Resources from {}, which has {}. No more can be taken.",
-            target.faction.name(), stakes.target_resources
-        )));
-        if roll {
-            preview.on_commit.push(stakes.roll_item());
+        let name = target.faction.name();
+        let (procedure, opening, committing) = if stakes.ransom() {
+            (
+                format!(
+                    "R 4.3.3: take 1 Cash marker from {name}, which holds {} here, instead of rolling. {name} is not asked.",
+                    stakes.cash
+                ),
+                "Opening takes nothing: Cancel leaves the match unchanged.",
+                "Taking the marker",
+            )
         } else {
-            notes.push(
+            (
+                format!(
+                    "R 4.3.3: roll a die and take that many Resources from {name}, which has {}. No more can be taken.",
+                    stakes.target_resources
+                ),
                 "Opening rolls nothing: Cancel leaves the match and its randomness unchanged.",
-            );
+                "Rolling",
+            )
+        };
+        notes.push(Note::of(NoteKind::Procedure, procedure));
+        if !commits {
+            notes.push(opening);
+        } else if taken.is_none() {
+            preview.on_commit.push(stakes.result_item());
         }
-        if self.resources[M26.index()] + stakes.target_resources.min(6) > RESOURCE_CAP {
+        if !stakes.ransom()
+            && self.resources[M26.index()] + stakes.target_resources.min(6) > RESOURCE_CAP
+        {
             notes.push("Resources above 49 are lost. The target still pays them.");
         }
-        if stakes.closes_casino && !roll {
-            notes.push("Rolling closes 1 open Casino here, whichever faction pays.");
+        if stakes.closes_casino && !commits {
+            notes.push(format!(
+                "{committing} closes 1 open Casino here, whichever faction pays."
+            ));
         }
         if stakes.owes_terror {
             let payment = if cost(space) == 0 {
@@ -396,14 +523,14 @@ impl Game {
             let reserve = format!(
                 "{payment}{at}'s last Underground Guerrilla reserved for its Terror (accepted commitment policy, local)"
             );
-            if roll {
+            if commits {
                 preview.on_commit.push(ResultItem::new(reserve));
             } else {
                 notes.push(reserve);
             }
             notes.push(Note::of(
                 NoteKind::OwesTerror,
-                format!("Rolling before Terror in {at} owes it. Finish Terror is refused until it resolves."),
+                format!("{committing} before Terror in {at} owes it. Finish Terror is refused until it resolves."),
             ));
             preview.unavailable.push(Unavailable {
                 choice: FINISH.into(),
@@ -413,7 +540,7 @@ impl Game {
         }
         notes.push(self.after_kidnap());
         if !self.operations.committed() {
-            notes.push("The roll is the first effect: going back to the action choice ends (local policy, #58).");
+            notes.push(format!("{committing} is the first effect: going back to the action choice ends (local policy, #58)."));
             preview.unavailable.push(Unavailable {
                 choice: "back-to-choice".into(),
                 label: "Back to the action choice".into(),
@@ -460,34 +587,42 @@ impl Game {
         next_revision: u64,
     ) -> Result<(), String> {
         let next = if action == CANCEL {
-            Kidnapping::default()
+            Kidnapping::Unused
         } else {
             let target = self
                 .kidnap_selection(action)
                 .ok_or("Choose a Kidnap target.")?;
             if action == ROLL {
-                let roll = self.roll_kidnap(target, next_revision)?;
-                Kidnapping {
-                    open: None,
-                    roll: Some(roll),
-                }
+                Kidnapping::Rolled(self.roll_kidnap(target, next_revision)?)
+            } else if action.starts_with(RANSOM) {
+                let way = ransom_way(self.space_named(&target.space), target.faction, action);
+                let way = way.ok_or("Choose which Cash 26July takes and with which Guerrilla.")?;
+                Kidnapping::Ransomed(self.take_ransom(way)?)
             } else {
-                Kidnapping {
-                    open: Some(target),
-                    roll: None,
-                }
+                Kidnapping::Open(target)
             }
         };
+        let committed = next.used_space().is_some();
         let terror = self.operations.terror_mut();
         let Some(TerrorActivity::Kidnap(kidnapping)) = terror.map(|terror| &mut terror.activity)
         else {
             return Err("Open 26July's Terror before Kidnap.".into());
         };
         *kidnapping = next;
-        if action == ROLL {
+        if committed {
             self.operations.place_activity_after_its_steps();
         }
         Ok(())
+    }
+
+    /// Moves the marker of `transfer` and closes a Casino. The die and Resources stay as they are.
+    fn take_ransom(&mut self, transfer: CashTransfer) -> Result<Ransom, String> {
+        let closed_casino = self.close_for_kidnap(&transfer.from.space)?;
+        self.move_cash(transfer.clone());
+        Ok(Ransom {
+            transfer,
+            closed_casino,
+        })
     }
 
     fn close_for_kidnap(&mut self, id: &str) -> Result<bool, String> {
@@ -526,4 +661,22 @@ impl Game {
         self.resources[M26.index()] = roll.m26_after();
         Ok(roll)
     }
+}
+
+/// The ransom that `action` names, from the Cash of `target` in `space`.
+fn ransom_way(space: &Space, target: Faction, action: &str) -> Option<CashTransfer> {
+    let (from, to) = action.strip_prefix(RANSOM)?.split_once(":to:")?;
+    let mut ways = ransoms(space, target).into_iter();
+    ways.find(|way| way.from.slug() == from && way.to.slug() == to)
+}
+
+/// What the commit of a ransom says, whose row also names the piece that loses the Cash: "Take 1
+/// Cash with 26July Underground". None for any other choice.
+#[cfg(feature = "tabletop")]
+pub(crate) fn ransom_commit(view: &Observation, action: &str) -> Option<String> {
+    let stakes = view.kidnap_stakes.as_ref()?;
+    let space = view.spaces.iter().find(|space| space.id == stakes.space)?;
+    let way = ransom_way(space, stakes.target, action)?;
+    let to = cash::destination_words(&way.to, space.held_by(&way.to));
+    Some(format!("Take 1 Cash with {to}"))
 }

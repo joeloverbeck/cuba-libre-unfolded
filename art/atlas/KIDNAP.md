@@ -4,6 +4,8 @@ The owner selected the **box die** in **tray placement C** (inside the operation
 
 When 26July's Kidnap roll commits, the die tumbles in its tray and lands on the committed face ([ADR 0001](../../docs/adr/0001-baked-die-tumbles-land-on-the-committed-face.md)). The roll is saved before anything moves.
 
+Against a target that holds Cash in the space nothing is rolled and no die is shown (#805). The opened Kidnap then has one row for each way to take the ransom, "Troop (2 Cash) → 26July Underground", and its commit says "Take 1 Cash with 26July Underground".
+
 ## Files
 
 - **Runtime exports**, byte-identical copies of the selected proposal exports:

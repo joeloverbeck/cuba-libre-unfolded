@@ -197,11 +197,11 @@ fn a_repeat_says_which_question_comes_first() {
                 "directorio:terror",
                 "directorio:assassinate",
                 "directorio:assassinate:space:las-villas",
-                "directorio:assassinate:target:syndicate:active:1",
+                "directorio:assassinate:target:syndicate:active",
             ],
             "cash-transfer:las-villas:syndicate:active:2:to:directorio:underground",
         ),
-        "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2)."
+        "Assassinate asks where the Cash in Las Villas goes; that answer comes first (R 4.4.3, 4.5.2; local policy, #804)."
     );
 }
 
@@ -632,8 +632,8 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
         1
     );
 
-    // 3. Bribe: Flip follows partial transfer off a 2-Cash Guerrilla; Remove recomputes to
-    // CashBlocked when Cash lands on the chosen Guerrilla and unblocks when moved back off.
+    // 3. Bribe: Flip follows partial transfer off a 2-Cash Guerrilla, and Remove follows Cash that
+    // lands on the chosen Guerrilla and leaves it again (#805).
     let mut bribe_flip = start_with(
         7,
         [false, false, false, true],
@@ -666,26 +666,17 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     assert!(choice(&bribe_remove, "bribe:commit").supported);
     bribe_remove.play(&["cash-transfer:havana:government:police:1:to:directorio:underground"]);
     assert_eq!(bribe_remove.now().owner, Syndicate);
-    let blocked = choice(&bribe_remove, "bribe:commit");
-    assert!(!blocked.supported);
-    assert!(
-        blocked.explanation.contains("Cash"),
-        "{}",
-        blocked.explanation
-    );
-    assert!(
-        blocked
-            .remedies
-            .iter()
-            .any(|r| r.contains("Directorio transfers its Cash")),
-        "{:?}",
-        blocked.remedies
-    );
+    let chosen = |game: &Match| {
+        let pieces = &game.now().bribe.as_ref().unwrap().pieces;
+        assert!(choice(game, "bribe:commit").supported);
+        pieces.iter().map(|piece| piece.cash).collect::<Vec<_>>()
+    };
+    assert_eq!(chosen(&bribe_remove), [1]);
     bribe_remove.play(&["cash-transfer:havana:directorio:underground:1:to:government:police"]);
-    assert!(choice(&bribe_remove, "bribe:commit").supported);
+    assert_eq!(chosen(&bribe_remove), [0]);
 
-    // 4. Kidnap: open kidnap:roll recomputes to CashBlocked when target gains Cash in the space,
-    // and unblocks when target gives its Cash back away; 26July keeps its turn throughout.
+    // 4. Kidnap: the open roll becomes a ransom when the target gains Cash in the space, and a roll
+    // again when the target gives it away (R 4.3.3); 26July keeps its turn throughout.
     let mut kidnap = start_with(
         17,
         [false, true, false, false],
@@ -697,21 +688,13 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
     assert!(choice(&kidnap, "kidnap:roll").supported);
     kidnap.play(&["cash-transfer:santiago:directorio:underground:1:to:government:police"]);
     assert_eq!(kidnap.now().owner, M26);
-    let blocked = choice(&kidnap, "kidnap:roll");
-    assert!(!blocked.supported);
-    assert!(
-        blocked.explanation.contains("Cash"),
-        "{}",
-        blocked.explanation
-    );
-    assert!(
-        blocked
-            .remedies
-            .iter()
-            .any(|r| r.contains("Government transfers its Cash")),
-        "{:?}",
-        blocked.remedies
-    );
+    let ransom = "kidnap:ransom:government:police:1:to:26july:underground";
+    assert!(choice(&kidnap, ransom).supported);
+    let offers = |game: &Match, action: &str| {
+        let mut choices = game.now().choices.iter();
+        choices.any(|c| c.action() == action)
+    };
+    assert!(!offers(&kidnap, "kidnap:roll"));
     kidnap.play(&["cash-transfer:santiago:government:police:1:to:26july:underground"]);
     assert_eq!(kidnap.now().owner, M26);
     assert!(choice(&kidnap, "kidnap:roll").supported);
@@ -872,8 +855,8 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
             .any(|h| h.faction == Government && h.kind == Kind::Troops && h.cash == 1)
     );
 
-    // 7. Assassinate::Cash: M26's Cash in the space cannot transfer onto the assassinated Troop
-    // holder 1, CAN transfer onto Troop holder 2, and Government keeps the Assassinate question.
+    // 7. Assassinate: while it asks Government about a Troop's Cash, no Cash moves in its space
+    // beside that answer (local policy, #804).
     let mut assassinate = start_with(
         7,
         [false, false, true, false],
@@ -885,63 +868,15 @@ fn pending_choices_recompute_when_cash_transfers_change_them() {
         "directorio:terror",
         "directorio:assassinate",
         "directorio:assassinate:space:camaguey-province",
-        "directorio:assassinate:target:government:troops:1",
+        "directorio:assassinate:target:government:troops",
     ]);
     assert_eq!(assassinate.now().owner, Government);
+    let beside = "cash-transfer:camaguey-province:";
+    let mut choices = assassinate.now().choices.iter();
+    assert!(!choices.any(|c| c.supported && c.action().starts_with(beside)));
     let rev = assassinate.now().revision;
-    assert!(
-        assassinate
-            .now
-            .submit(
-                M26,
-                rev,
-                &format!(
-                    "{rev}:cash-transfer:camaguey-province:26july:active:1:to:government:troops:1"
-                ),
-            )
-            .is_err()
-    );
-    assert!(
-        choice(
-            &assassinate,
-            "cash-transfer:camaguey-province:26july:active:1:to:government:troops:2"
-        )
-        .supported
-    );
-    assassinate.play(&["cash-transfer:camaguey-province:26july:active:1:to:government:troops:2"]);
-    assert_eq!(assassinate.now().owner, Government);
-
-    // When Assassinate's target is the only other piece in the space, the refused Cash-transfer
-    // row names Assassinate's Cash question instead of falsely claiming no other piece is there.
-    let mut assassinate_alone = start_with(
-        7,
-        [false, false, true, false],
-        "camaguey-province",
-        &[(DR_U, 1), (TROOPS, 1)],
-        &[(DR_U, 1), (TROOPS, 1)],
-    );
-    assassinate_alone.play(&[
-        "directorio:terror",
-        "directorio:assassinate",
-        "directorio:assassinate:space:camaguey-province",
-        "directorio:assassinate:target:government:troops:1",
-    ]);
-    let refused = choice(
-        &assassinate_alone,
-        "cash-transfer:camaguey-province:directorio:underground:1",
-    );
-    assert!(!refused.supported);
-    assert!(
-        refused.explanation.contains("Assassinate's target")
-            && refused.explanation.contains("comes first"),
-        "{}",
-        refused.explanation
-    );
-    assert!(
-        !refused.explanation.contains("No other Guerrilla or cube"),
-        "{}",
-        refused.explanation
-    );
+    let beside = format!("{rev}:{beside}26july:active:1:to:government:troops");
+    assert!(assassinate.now.submit(M26, rev, &beside).is_err());
 
     // 8. Shaded Fangio PlaceCash follows partial (stays holder 1) and full (bare Troop) transfers.
     let mut fangio = start_with(

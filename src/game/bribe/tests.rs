@@ -264,67 +264,23 @@ fn bribe_may_occur_in_an_economic_center() {
     }
 }
 
-/// A piece that holds Cash is not removed (local policy, #559), and keeps its Cash. A Guerrilla that
-/// does may flip with it (R 4.5.2, 4.5.4), so it counts as another of its faction's for Bribe.
+/// A Guerrilla that holds Cash is one of its faction's as any other, so it may not go together with
+/// one of another faction that also has more there (R 3.1, 4.5.4; #845).
 #[test]
-fn a_piece_that_holds_cash_is_not_removed_and_its_guerrilla_counts_as_another() {
+fn a_guerrilla_that_holds_cash_counts_as_another_of_its_faction() {
     let underground = guerrilla(M26, UNDERGROUND);
     let mut game = three_passes();
     hold(&mut game, "santiago", underground);
-    hold(&mut game, "oriente", underground);
-    hold(&mut game, "camaguey-city", TROOPS);
-    hold(&mut game, "camaguey-city", POLICE);
-    let cash = |game: &Game| -> Vec<Vec<CashHolder>> {
-        game.spaces.iter().map(|space| space.cash.clone()).collect()
-    };
-    let before = cash(&game);
+    deploy(&mut game, "santiago", guerrilla(DIRECTORIO, UNDERGROUND), 2);
     play(
         &mut game,
-        &["syndicate:rally", "paid-rally:havana:place:1", "bribe"],
+        &[
+            "syndicate:rally",
+            "paid-rally:havana:place:1",
+            "bribe",
+            "bribe:remove:santiago:26july-underground",
+        ],
     );
-    // Oriente's only Guerrilla and Camagüey City's only Troop hold Cash.
-    for action in [
-        "bribe:remove:oriente:26july-underground",
-        "bribe:remove:camaguey-city:troops",
-    ] {
-        let reason = refused(&mut game, action);
-        assert!(
-            reason.contains("holds Cash") && reason.contains("local policy, #559"),
-            "{reason}"
-        );
-    }
-    let reason = |game: &Game, space| game.bribe_reason(game.space_named(space));
-    assert_eq!(reason(&game, "oriente"), "Bribe can act here");
-    let mut cubes = game.clone();
-    let mut spaces = cubes.spaces.iter_mut();
-    let oriente = spaces.find(|space| space.id == "oriente").unwrap();
-    oriente.pieces.clear();
-    oriente.cash.clear();
-    deploy(&mut cubes, "oriente", TROOPS, 1);
-    hold(&mut cubes, "oriente", TROOPS);
-    assert_eq!(reason(&cubes, "oriente"), "Cash on every piece");
-    assert_eq!(reason(&game, "camaguey-city"), "Bribe can act here");
-    // One of 2 in Santiago, and one Police cube of 2, is free: it goes alone, and the
-    // holder stays with its Cash.
-    for (space, slug, piece) in [
-        ("santiago", "26july-underground", underground),
-        ("camaguey-city", "police", POLICE),
-    ] {
-        let mut game = game.clone();
-        let had = group(&game, space, piece);
-        let pick = format!("bribe:remove:{space}:{slug}");
-        play(&mut game, &[&pick]);
-        let again = refused(&mut game, &pick);
-        assert!(again.contains("holds Cash"), "{again}");
-        play(&mut game, &["bribe:commit"]);
-        assert_eq!(group(&game, space, piece), had - 1);
-        assert_eq!(cash(&game), before);
-        assert_eq!(game.cash_violation(), None);
-    }
-    // Its holder is another that Bribe could flip in Santiago, so its free one may not go together
-    // with one of Directorio's 2 there (R 3.1; #845).
-    deploy(&mut game, "santiago", guerrilla(DIRECTORIO, UNDERGROUND), 2);
-    play(&mut game, &["bribe:remove:santiago:26july-underground"]);
     let reason = refused(&mut game, "bribe:remove:santiago:directorio-underground");
     assert!(
         reason.contains("26July and Directorio each have another"),

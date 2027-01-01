@@ -168,8 +168,10 @@ fn choosing_terror_opens_kidnap_with_a_choice_of_targets() {
     assert!(RemedyCache::new(game).performs(&action(kidnap), &kidnap.remedies[0]));
 }
 
+/// A target that holds Cash pays a marker of it, whatever its Resources (R 4.3.3), so choosing Terror
+/// is all that Kidnap waits for.
 #[test]
-fn choosing_terror_and_transferring_all_the_targets_cash_opens_kidnap() {
+fn choosing_terror_opens_kidnap_against_a_target_that_holds_cash() {
     let mut start = super::kidnap::havana_with_two_cash_holders();
     for space in &mut start.spaces {
         if space.id == "havana" {
@@ -189,10 +191,7 @@ fn choosing_terror_and_transferring_all_the_targets_cash_opens_kidnap() {
             .iter()
             .find(|c| c.action() == "terror:kidnap")
             .unwrap();
-        assert_eq!(
-            kidnap.remedies,
-            ["Choose Terror and transfer the target's Cash"]
-        );
+        assert_eq!(kidnap.remedies, ["Choose Terror"]);
         assert!(RemedyCache::new(game).performs(&action(kidnap), &kidnap.remedies[0]));
     }
 }

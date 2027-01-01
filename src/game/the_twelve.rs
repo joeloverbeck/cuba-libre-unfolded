@@ -7,20 +7,21 @@
 //!
 //! Each legal mix is its own checked choice, `the-twelve:remove:<space>:<mix>`, whose
 //! preview the authority computes. A mix names each faction/face group it returns,
-//! such as `directorio-underground-1,syndicate-underground-1`. With no Guerrilla on
+//! such as `directorio-underground-1,syndicate-underground-1`, and those of a group that hold Cash
+//! apart, by what each holds: `directorio-underground-1-cash2`. Their owner says where that Cash goes
+//! before they leave, and what it lets go returns to Available (R 4.5.2). With no Guerrilla on
 //! the map the Event removes none and needs no space: `the-twelve:remove-none`
 //! resolves it (local policy, #301; R 5.1.3).
 use super::*;
-use super::{counts::divisions, said::and_list};
+use super::{cash::cash_words, counts::divisions, said::and_list};
 
 const REMOVE: &str = "the-twelve:remove:";
+/// What each Guerrilla of a mix's group holds, after the group: `-cash<n>`.
+const CASH: &str = "-cash";
 /// Resolves the open Event when no Guerrilla is on the map (R 5.1.3).
 pub(super) const REMOVE_NONE: &str = "the-twelve:remove-none";
 /// The note on every mix's preview: the Event's own return, not a voluntary one.
 pub(crate) const RETURN_NOTE: &str = "The Event's required return (R 5.1): each Guerrilla goes to its owner's Available Forces. The executing faction's voluntary removals do not count toward it.";
-/// Why nothing may leave the open Event without a removal that this build can make: story 54 of
-/// #785 has it refuse to remove a piece that holds Cash until stage 3 plays that.
-const CASH_IN_THE_WAY: &str = "This would leave the Event with no Guerrillas to remove but some that hold Cash, and this build does not remove those yet (R 4.5.2, 5.1).";
 
 /// The shaded Event once a faction selects it. Until a mix is committed it is open, and
 /// that faction owns the decision; afterwards it records what returned.
@@ -45,10 +46,13 @@ pub struct TwelveRemoval {
     #[serde(deserialize_with = "Option::deserialize")]
     pub space: Option<String>,
     pub pieces: Vec<Group>,
+    /// Where the Cash of those pieces went.
+    pub cash: Vec<CashDisposition>,
 }
 
 impl TwelveRemoval {
-    /// What returned, one item for each group, as a commit's ON COMMIT list words it.
+    /// What returned, one item for each group, as a commit's ON COMMIT list words it, then where its
+    /// Cash went.
     #[cfg(feature = "tabletop")]
     pub(crate) fn items(&self, spaces: &[Space]) -> Vec<ResultItem> {
         let space = spaces.iter().find(|s| Some(&s.id) == self.space.as_ref());
@@ -59,7 +63,24 @@ impl TwelveRemoval {
             |g: &Group| results::returned_item(&space.name, g.faction, g.kind, g.state, g.count);
         let mut items: Vec<ResultItem> = self.pieces.iter().map(returned).collect();
         piece_lines::share_lines(&mut items);
+        items.extend(self.cash.iter().map(CashDisposition::done));
         items
+    }
+}
+
+/// Guerrillas of one faction and face that each hold the same Cash, and so are alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct TwelveGroup {
+    pub faction: Faction,
+    pub state: State,
+    /// The Cash that each of them holds.
+    pub cash: u8,
+    pub count: u8,
+}
+
+impl TwelveGroup {
+    pub fn piece(&self) -> (Faction, Kind, State) {
+        (self.faction, Kind::Guerrilla, self.state)
     }
 }
 
@@ -71,8 +92,8 @@ pub struct TwelveTarget {
     pub guerrillas: u8,
     /// How many the Event returns: half, rounded up.
     pub quota: u8,
-    /// Each faction/face group present, in the order the choices name them.
-    pub groups: Vec<Group>,
+    /// Each group of alike Guerrillas present, in the order the choices name them.
+    pub groups: Vec<TwelveGroup>,
 }
 
 /// What the observation tells of the shaded Event on card 20.
@@ -116,26 +137,22 @@ pub(crate) fn targets(spaces: &[Space]) -> Vec<&Space> {
     spaces.iter().filter(|s| guerrillas(s) == most).collect()
 }
 
-/// The Guerrilla groups in `space`, by faction in `Faction::ALL` order, Underground
-/// before Active.
-fn groups(space: &Space) -> Vec<Group> {
+/// The groups of alike Guerrillas in `space`, by faction in `Faction::ALL` order, Underground
+/// before Active, and those without Cash before the others.
+fn groups(space: &Space) -> Vec<TwelveGroup> {
     let mut groups = vec![];
     for faction in Faction::ALL {
         for state in [State::Underground, State::Active] {
-            let count: u8 = space
-                .pieces
-                .iter()
-                .filter(|p| p.faction == faction && p.kind == Kind::Guerrilla && p.state == state)
-                .map(|p| p.count)
-                .sum();
-            if count > 0 {
-                groups.push(Group {
-                    faction,
-                    kind: Kind::Guerrilla,
-                    state,
-                    count,
-                });
-            }
+            let piece = (faction, Kind::Guerrilla, state);
+            let mut held = space.holders_of(piece);
+            held.extend(vec![0; space.free(piece).into()]);
+            held.sort_unstable();
+            groups.extend(held.chunk_by(u8::eq).map(|alike| TwelveGroup {
+                faction,
+                state,
+                cash: alike[0],
+                count: alike.len() as u8,
+            }));
         }
     }
     groups
@@ -143,7 +160,7 @@ fn groups(space: &Space) -> Vec<Group> {
 
 /// Each mix lists only the groups it takes from, in the original group order.
 /// Offer mixes that take more from the earlier groups first.
-fn mixes(groups: &[Group], quota: u8) -> Vec<Vec<Group>> {
+fn mixes(groups: &[TwelveGroup], quota: u8) -> Vec<Vec<TwelveGroup>> {
     let limits: Vec<_> = groups.iter().map(|group| group.count).collect();
     divisions(&limits, quota)
         .into_iter()
@@ -153,27 +170,22 @@ fn mixes(groups: &[Group], quota: u8) -> Vec<Vec<Group>> {
                 .iter()
                 .zip(counts)
                 .filter(|&(_, count)| count > 0)
-                .map(|(group, count)| Group {
-                    count,
-                    ..group.clone()
-                })
+                .map(|(group, count)| TwelveGroup { count, ..*group })
                 .collect()
         })
         .collect()
 }
 
-fn mix_id(space: &str, mix: &[Group]) -> String {
-    let groups: Vec<String> = mix
-        .iter()
-        .map(|g| {
-            format!(
-                "{}-{}-{}",
-                g.faction.slug(),
-                face(g.state).expect("a Guerrilla face"),
-                g.count
-            )
-        })
-        .collect();
+fn mix_id(space: &str, mix: &[TwelveGroup]) -> String {
+    let group = |g: &TwelveGroup| {
+        let face = face(g.state).expect("a Guerrilla face");
+        let pieces = format!("{}-{face}-{}", g.faction.slug(), g.count);
+        match g.cash {
+            0 => pieces,
+            cash => format!("{pieces}{CASH}{cash}"),
+        }
+    };
+    let groups: Vec<String> = mix.iter().map(group).collect();
     format!("{REMOVE}{space}:{}", groups.join(","))
 }
 
@@ -183,21 +195,25 @@ pub(crate) fn resolves(action: &str) -> bool {
 }
 
 /// The space and groups a mix choice names, or `None` for another action.
-pub fn mix(action: &str) -> Option<(&str, Vec<Group>)> {
+pub fn mix(action: &str) -> Option<(&str, Vec<TwelveGroup>)> {
     let (space, groups) = action.strip_prefix(REMOVE)?.split_once(':')?;
     let groups = groups
         .split(',')
         .map(|group| {
+            let (group, cash) = match group.split_once(CASH) {
+                Some((group, cash)) => (group, cash.parse().ok().filter(|n| *n > 0)?),
+                None => (group, 0),
+            };
             let (faction, rest) = group.split_once('-')?;
             let (face, count) = rest.split_once('-')?;
             let faction = Faction::ALL.into_iter().find(|f| f.slug() == faction)?;
             let state = [State::Underground, State::Active]
                 .into_iter()
                 .find(|s| face_word(*s) == face)?;
-            Some(Group {
+            Some(TwelveGroup {
                 faction,
-                kind: Kind::Guerrilla,
                 state,
+                cash,
                 count: count.parse().ok()?,
             })
         })
@@ -209,13 +225,18 @@ fn face_word(state: State) -> &'static str {
     face(state).unwrap_or("")
 }
 
-/// "1 Directorio Underground Guerrilla and 1 Syndicate Underground Guerrilla".
-pub(crate) fn describe(mix: &[Group]) -> String {
+/// "1 Directorio Underground Guerrilla and 1 Syndicate Underground Guerrilla holding 2 Cash".
+pub(crate) fn describe(mix: &[TwelveGroup]) -> String {
     let parts: Vec<String> = mix
         .iter()
         .map(|g| {
+            let holding = match (g.cash, g.count) {
+                (0, _) => String::new(),
+                (cash, 1) => format!(" holding {}", cash_words(cash)),
+                (cash, _) => format!(" each holding {}", cash_words(cash)),
+            };
             format!(
-                "{} {} {} Guerrilla{}",
+                "{} {} {} Guerrilla{}{holding}",
                 g.count,
                 g.faction.name(),
                 state_word(g.state),
@@ -241,20 +262,6 @@ impl Game {
         self.the_twelve
             .as_ref()
             .is_some_and(|event| event.removal.is_none())
-    }
-
-    /// Why the open Event has no removal to make, or `None` where it has one: in every space
-    /// tied for the most, more Guerrillas must go than hold no Cash.
-    pub(super) fn the_twelve_stranded(&self) -> Option<&'static str> {
-        let tied = targets(&self.spaces);
-        let free = |space: &Space| -> u8 {
-            let held = space.pieces.iter();
-            let held = held.filter(|group| group.kind == Kind::Guerrilla);
-            held.map(|group| space.free(group.piece())).sum()
-        };
-        let blocked = |space: &&Space| free(space) < quota(guerrillas(space));
-        (self.the_twelve_open() && !tied.is_empty() && tied.iter().all(blocked))
-            .then_some(CASH_IN_THE_WAY)
     }
 
     /// The tied spaces with their quotas and groups (R 5.1).
@@ -358,6 +365,8 @@ impl Game {
                 format!("It is tied for the most with {}", others.join(", "))
             };
             for mix in mixes(&target.groups, target.quota) {
+                let foretold = self.twelve_return(space, &mix).foretold(space);
+                let foretold = foretold.map_or(String::new(), |note| format!(" {note}"));
                 choices.push(
                     self.offer(
                         &mix_id(&space.id, &mix),
@@ -365,7 +374,7 @@ impl Game {
                         true,
                         "R 1.4.1, 5.1",
                         format!(
-                            "{}: {} Guerrillas. {tie}. Remove half, rounded up: {}. Return {} to Available Forces (R 1.4.1, 5.1). {then}",
+                            "{}: {} Guerrillas. {tie}. Remove half, rounded up: {}. Return {} to Available Forces (R 1.4.1, 5.1).{foretold} {then}",
                             space.name,
                             target.guerrillas,
                             target.quota,
@@ -377,6 +386,13 @@ impl Game {
             }
         }
         choices
+    }
+
+    /// The removal of `mix` from `space`. Nobody takes the Cash that its owners let go (R 4.5.2).
+    fn twelve_return(&self, space: &Space, mix: &[TwelveGroup]) -> CashRemoval {
+        let rows = mix.iter().map(|g| (g.piece(), g.count, g.cash));
+        let picks = Pick::merged(space, rows);
+        CashRemoval::new(space, CashQuestionAction::TheTwelve, None, &picks)
     }
 
     /// Returns the selected mix, refusing one that is no longer legal.
@@ -392,39 +408,41 @@ impl Game {
             self.the_twelve.as_mut().expect("The Event is open").removal = Some(TwelveRemoval {
                 space: None,
                 pieces: vec![],
+                cash: vec![],
             });
+            self.record_event_if_complete();
             return Ok(());
         }
         let (space, mix) = mix(action)
             .filter(|_| legal)
             .ok_or("This removal is no longer legal.")?;
-        let space = space.to_owned();
-        let target = self
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == space)
-            .expect("A legal mix names a map space");
-        for group in &mix {
-            let piece = target
-                .pieces
-                .iter_mut()
-                .find(|p| {
-                    p.faction == group.faction && p.kind == group.kind && p.state == group.state
-                })
-                .expect("A legal mix names a group present");
-            piece.count -= group.count;
-            self.available
-                .iter_mut()
-                .find(|p| p.faction == group.faction && p.kind == group.kind)
-                .expect("Every Guerrilla has an Available box")
-                .count += group.count;
-        }
-        target.pieces.retain(|p| p.count > 0);
-        self.the_twelve.as_mut().expect("The Event is open").removal = Some(TwelveRemoval {
-            space: Some(space),
-            pieces: mix,
+        let removal = self.twelve_return(self.space_named(space), &mix);
+        self.remove_pieces(removal)
+    }
+
+    /// Records the return once the Guerrillas have left with their Cash settled.
+    pub(super) fn finish_twelve_removal(
+        &mut self,
+        removal: &CashRemoval,
+        cash: Vec<CashDisposition>,
+    ) {
+        let returned = removal.picks.iter().map(|pick| Group {
+            faction: pick.faction,
+            kind: pick.kind,
+            state: pick.state,
+            count: pick.count,
         });
-        Ok(())
+        self.the_twelve.as_mut().expect("The Event is open").removal = Some(TwelveRemoval {
+            space: Some(removal.space.clone()),
+            pieces: returned.collect(),
+            cash,
+        });
+    }
+
+    /// Where the Cash of the Guerrillas that the Event returned went.
+    pub(super) fn twelve_cash(&self) -> &[CashDisposition] {
+        let removal = self.the_twelve.as_ref().and_then(TheTwelve::removal);
+        removal.map_or(&[], |removal| &removal.cash)
     }
 
     /// Why `space` is in its map state while the Event is open.
@@ -685,11 +703,11 @@ mod tests {
             .control()
     }
 
-    fn guerrilla(faction: Faction, state: State, count: u8) -> Group {
-        Group {
+    fn guerrilla(faction: Faction, state: State, count: u8) -> TwelveGroup {
+        TwelveGroup {
             faction,
-            kind: Kind::Guerrilla,
             state,
+            cash: 0,
             count,
         }
     }
@@ -777,6 +795,7 @@ mod tests {
             Some(TwelveRemoval {
                 space: None,
                 pieces: vec![],
+                cash: vec![],
             })
         );
         assert_eq!(after.owner, Faction::Syndicate);
@@ -785,7 +804,7 @@ mod tests {
         refuse(&mut game, REMOVE_NONE);
         // The zero result is saved as no space and decodes as itself.
         let saved = serde_json::to_string(&game).unwrap();
-        assert!(saved.contains(r#""removal":{"space":null,"pieces":[]}"#));
+        assert!(saved.contains(r#""removal":{"space":null,"pieces":[],"cash":[]}"#));
         assert_eq!(serde_json::from_str::<Game>(&saved).unwrap(), game);
     }
 

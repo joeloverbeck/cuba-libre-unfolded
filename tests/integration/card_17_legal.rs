@@ -15,8 +15,6 @@
 //!   nothing would be legal.
 //! - Sweep pays for all its spaces together.
 //! - Construct opens without a space only where one step of Syndicate's gives it one.
-//! - An action that Cash blocks is refused ("Actions that Cash blocks"), which the reader of
-//!   `card_17_whole` allows for.
 //!
 //! Compared, wherever a play reaches it:
 //! - The menu of actions, for each faction in each role (R 2.3.3–2.3.5).
@@ -38,8 +36,8 @@
 //! their own.
 use super::card_17_whole::{Side, Turn, is_ec, on_map, pieces, space};
 use cuba_libre_unfolded::{
-    CashHolder, Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView,
-    Terrain, TrainPhaseView,
+    Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
+    TrainPhaseView,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -553,6 +551,8 @@ pub(super) fn follows(
             worked[target] -= taken;
             ("Kidnap", taken)
         }
+        // R 4.3.3: a target that holds Cash there gives 1 marker and no Resources.
+        (Some(_), ["kidnap", "ransom", ..]) => ("a Cash Ransom", 0),
         // R 4.4.1.
         (Some(_), ["subvert", id]) if *id != "cancel" => {
             ("Subvert", i32::from(space(before, id).population))
@@ -578,7 +578,11 @@ pub(super) fn follows(
     }];
     // R 4.3.1: "Police, if any there, otherwise Troops". A replaced cube leaves an Underground
     // 26July Guerrilla.
-    if let ["infiltrate", id, how @ ("remove" | "replace")] = *words.as_slice() {
+    if let ["infiltrate", id, how @ ("remove" | "replace"), ..] = *words.as_slice()
+        // While the cube's owner is asked about its Cash, it is still there (R 4.5.2).
+        && !asks_for_cash(before)
+        && !asks_for_cash(after)
+    {
         let count = |view, more: [u32; 3]| {
             let there = space(view, id);
             let [police, troops, placed] = more;
@@ -595,6 +599,28 @@ pub(super) fn follows(
             what: format!("{name}: the cube that Infiltrate takes"),
             offered: BTreeSet::from([count(after, [police, 1 - police, 0])]),
             legal: BTreeSet::from([count(before, [0, 0, replaced])]),
+        });
+    }
+    // R 4.3.3: "transfer 1 Cash marker to a 26July Guerrilla there".
+    if let ["kidnap", "ransom", ..] = *words.as_slice() {
+        let stakes = before.kidnap_stakes.as_ref().unwrap();
+        let count = |view, [paid, taken]: [u32; 2]| {
+            let cash = |of: Faction, kinds: &[Kind]| -> u32 {
+                let holders = space(view, &stakes.space).cash.iter();
+                let held = holders.filter(|h| h.faction == of && kinds.contains(&h.kind));
+                held.map(|h| u32::from(h.cash)).sum()
+            };
+            format!(
+                "{} {} Cash, {} 26July Cash",
+                cash(stakes.target, &[Guerrilla, Troops, Police]) + paid,
+                stakes.target.name(),
+                cash(M26, &[Guerrilla]) + taken
+            )
+        };
+        compared.push(Compared {
+            what: format!("{name}: the marker that Cash Ransom takes"),
+            offered: BTreeSet::from([count(after, [1, 0])]),
+            legal: BTreeSet::from([count(before, [0, 1])]),
         });
     }
     // R 3.3.4: one Underground Guerrilla turns Active. A City or Province gets a Terror marker and
@@ -1009,13 +1035,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                     (Base, _) => "base",
                     (Casino, _) => "open-casino",
                 };
-                let holds = |held: &&CashHolder| {
-                    (held.faction, held.kind, held.state)
-                        == (group.faction, group.kind, group.state)
-                };
-                let free = usize::from(group.count) > there.cash.iter().filter(holds).count();
                 let slug = group.faction.slug();
-                legal.insert(format!("{slug}:{piece}"), (group.faction, free));
+                legal.insert(format!("{slug}:{piece}"), group.faction);
             }
         }
         // R 3.3.3: "up to 2", so it may stop before either piece (#850).
@@ -1025,12 +1046,12 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             BTreeSet::from(["true".to_owned()]),
         );
         // R 1.4.1, 3.1: once it takes a piece of a faction, a second one is of that faction while it
-        // can be. What holds Cash waits for stage 3 of #785, so the Attack goes on without it.
+        // can be.
         let removed = &attacked.result.as_ref().unwrap().removed;
         let first = removed.last().map(|group| group.faction);
-        let owed = first.filter(|first| legal.values().any(|left| *left == (*first, true)));
+        let owed = first.filter(|first| legal.values().any(|left| left == first));
         if let Some(owed) = owed {
-            legal.retain(|_, (faction, _)| *faction == owed);
+            legal.retain(|_, faction| *faction == owed);
         }
         add(
             "what Attack takes",
@@ -1061,8 +1082,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 .collect(),
         );
     }
-    // R 4.3.3 and the owed Terror policy. A 1 must suffice for an early roll.
-    // Stage 3 will take Cash instead of rolling against its holder.
+    // R 4.3.3 and the owed Terror policy. A 1 must suffice for an early roll. Cash Ransom brings no
+    // Resources, so 26July needs its own for a Terror that follows it.
     if top && operation == "Terror" && turn.actor == M26 {
         let mut legal = BTreeSet::new();
         for s in &view.spaces {
@@ -1078,12 +1099,11 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 } else {
                     pieces(s, Syndicate, Casino, Some(Open)) > 0
                 };
-                let pays = is_ec(&s.id) || balance > 0 || view.resources[target.index()] > 0;
+                let ransom = s.cash.iter().any(|holder| holder.faction == target);
+                let rolls = !ransom && view.resources[target.index()] > 0;
+                let pays = is_ec(&s.id) || balance > 0 || rolls;
                 let early = pays && pieces(s, M26, Guerrilla, Some(Underground)) > 0;
-                if location
-                    && (turn.selected.contains(&s.id) || early)
-                    && !s.cash.iter().any(|holder| holder.faction == target)
-                {
+                if location && (turn.selected.contains(&s.id) || early) {
                     legal.insert(format!("{}:{}", s.id, target.slug()));
                 }
             }
@@ -1334,7 +1354,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             && affordable
             && !legal.is_empty()
             && !closed.contains(name);
-        if panel.iter().any(|start| lists(start)) {
+        // A question about the Cash of the piece that it removes lists no space.
+        if panel.iter().any(|start| lists(start)) && !asks_for_cash(view) {
             if name == "bribe" && !turn.bribed.is_empty() {
                 continue;
             }

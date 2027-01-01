@@ -510,12 +510,11 @@ fn only_the_executing_faction_opens_a_transfer_on_any_card() {
     assert_eq!(openers, [true; 4], "each faction opened one somewhere");
 }
 
-/// Bribe removes enemy Guerrillas (R 4.5.4), and asking the Cash owner on Bribe removal is
-/// left to #805. So Bribe's removal of Havana's Active Directorio Cash holder is refused with
-/// that reason on an unprepared card where Syndicate's Profit gave it Cash, and opens once
-/// Directorio hands the Cash to a Police cube there.
+/// Bribe removes an enemy Guerrilla that holds Cash, and Syndicate says which Guerrilla or cube takes
+/// what the owner lets go (R 4.5.2, 4.5.4). Here Syndicate's own Profit gave it that Cash, on an
+/// unprepared card.
 #[test]
-fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card() {
+fn bribe_takes_the_cash_that_profit_placed_on_an_unprepared_card() {
     // Anastasia (45) and card 46 print Syndicate first; Armored Cars (1) prints Government first.
     let mut played = dealt(&[45, 1, 46]);
     played.play(&[
@@ -535,19 +534,21 @@ fn an_action_that_cash_blocks_is_refused_with_that_reason_on_an_unprepared_card(
         "syndicate:terror",
         "bribe",
     ]);
-    let bribe = offered(&played, "bribe:remove:havana:directorio-active");
-    assert!(!bribe.supported);
-    assert!(
-        bribe.explanation.contains("holds Cash") && bribe.explanation.contains("R 4.5.2"),
-        "{}",
-        bribe.explanation
-    );
-    assert_eq!(bribe.remedies, ["Directorio transfers its Cash there"]);
     played.play(&[
-        "cash-transfer:havana:directorio:active:1:to:government:police",
-        "bribe:remove:havana:directorio-active",
+        "bribe:remove:havana:directorio-active:cash:1",
         "bribe:commit",
     ]);
+    assert_eq!(played.now().owner, Faction::Directorio);
+    played.play(&["bribe:cash:remove"]);
+    assert_eq!(played.now().owner, Faction::Syndicate);
+    played.play(&["bribe:take:government:police"]);
+    let mut spaces = played.now().spaces.iter();
+    let havana = spaces.find(|space| space.id == "havana").unwrap();
+    let held: Vec<_> = havana.cash.iter().map(|c| (c.faction, c.kind)).collect();
+    assert!(
+        held.contains(&(Faction::Government, Kind::Police)),
+        "{held:?}"
+    );
     let active = (Faction::Directorio, Kind::Guerrilla, State::Active);
     assert_eq!(count(&played, "havana", active), 0);
 }

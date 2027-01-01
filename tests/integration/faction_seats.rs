@@ -394,8 +394,10 @@ const TOLD: &[&str] = &[
     // Construct funding and held Cash, first explored on card 17 (#525).
     "available",
     "balance",
+    "before",
     "beneficiary",
     "bound",
+    "bribe",
     "capabilities",
     "can_publish",
     "card",

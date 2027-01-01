@@ -54,10 +54,10 @@ mod start;
 pub use start::Start;
 pub(crate) mod sweep;
 pub(crate) mod terror;
-pub use terror::TerrorView;
 #[cfg(all(test, feature = "tabletop"))]
 pub(crate) use terror::tests::prepare_cash_and_casinos;
 pub(crate) use terror::{AssassinatePhase, Assassination};
+pub use terror::{Ransom, TerrorView};
 pub(crate) mod the_twelve;
 mod titles;
 pub(crate) mod train;
@@ -111,12 +111,12 @@ pub use cards::{
     printed_order,
 };
 use cards::{FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED};
-use cash::Pick;
 pub(crate) use cash::returned_cash;
 pub use cash::{
     CashDestination, CashDisposition, CashPlacement, CashQuestionAction, CashQuestionPhase,
-    CashQuestionView, HeldCash, PendingHolderCash, ReturnedCash,
+    CashQuestionView, HeldCash, PendingHolderCash, ReturnedCash, Taking,
 };
+use cash::{CashRemoval, Pick};
 pub(crate) use construct::construct_name;
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::places_under_a_holder;
@@ -152,7 +152,7 @@ pub(crate) use sequence::Offered;
 pub use sequence::{CardAction, CardActionKind, Operation, SpecialActivity, recorded_box};
 use sequence::{EventEligibility, Sequence};
 pub use sweep::{SweepActivation, SweepMove, SweepPhaseView, SweepPlanning, SweepView};
-pub use the_twelve::{TheTwelve, TwelveRemoval, TwelveTarget, TwelveView};
+pub use the_twelve::{TheTwelve, TwelveGroup, TwelveRemoval, TwelveTarget, TwelveView};
 pub use titles::title;
 pub use train::{
     CivicActionOutcome, CivicActionStep, PendingTrainBase, TrainBaseOutcome, TrainPhaseView,
@@ -885,9 +885,13 @@ pub struct Game {
     pub(crate) transfer: Option<Transfer>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub(crate) removal: Option<Removal>,
+    /// Pieces that an action removes and whose Cash a faction decides about (R 4.5.2). They leave
+    /// after the last answer, and nothing else of the action goes on before that.
+    #[serde(deserialize_with = "Option::deserialize")]
+    cash_removal: Option<CashRemoval>,
     pub(crate) action: ActionChoice,
-    /// Set by the first real effect: 26July's Pass, a resolved Terror, a Kidnap roll or
-    /// a removal. A Resource transfer is not one (R 1.5.1; #531). `effected` reads it while no
+    /// Set by the first real effect: 26July's Pass, a resolved Terror, a committed Kidnap
+    /// or a removal. A Resource transfer is not one (R 1.5.1; #531). `effected` reads it while no
     /// Operation but the Event's free Rally is in progress and no paid Rally is shown.
     pub(crate) effect: bool,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1441,7 +1445,10 @@ pub struct Observation {
     pub transfer_terms: Vec<TransferTerms>,
     #[serde(serialize_with = "kidnap_without_random_state")]
     pub kidnap: Option<Kidnap>,
-    /// Kidnap has a selected target until a roll or cancellation, even if Cash blocks the roll.
+    /// The Kidnap that took 1 Cash marker instead of rolling (R 4.3.3 "Cash ransom").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ransom: Option<Ransom>,
+    /// Kidnap has a selected target until a roll, a Cash Ransom or a cancellation.
     pub kidnap_open: bool,
     /// Infiltrate is open and awaits a map decision or Back to Operation.
     pub infiltrate_open: bool,
@@ -1475,9 +1482,6 @@ pub struct Observation {
     #[serde(skip_serializing)]
     pub(crate) assassinate_phase: Option<AssassinatePhase>,
     #[serde(skip_serializing)]
-    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
-    pub(crate) assassinated_holder: Option<CashPlacement>,
-    #[serde(skip_serializing)]
     pub(crate) assassination: Option<Assassination>,
     /// The Operation currently executing, decided once by [`Game::active_operation`]
     /// and published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective).
@@ -1488,7 +1492,7 @@ pub struct Observation {
     #[serde(skip_serializing)]
     pub(crate) event_pending: bool,
     /// Whether the first effect has happened in the open Operation: in Terror, a
-    /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
+    /// resolved Terror, a committed Kidnap or a removal; in another Operation, a paid space,
     /// a removal or a Casino change. A Resource transfer is not one (R 1.5.1; #530,
     /// #531). Until then the executor may go back to its action choice (local policy,
     /// #58), so a step that waits says whether it still can.
@@ -1740,6 +1744,13 @@ impl Choice {
         }
         self
     }
+    /// The same, for a label that names the piece whole and would not stay on one line with them:
+    /// "Remove Directorio Underground Guerrilla · 1 Cash".
+    fn picking_in_brief(self, words: Option<&str>) -> Self {
+        let mut choice = self.picking(words);
+        choice.label = choice.label.replace(" · holding ", " · ");
+        choice
+    }
     fn opens(mut self, operation: Operation) -> Self {
         self.back_operation = Some(operation);
         self
@@ -1965,7 +1976,7 @@ pub struct Preview {
     pub next_card: Option<[CardEndEligibility; 4]>,
     /// The next decision's owner, role and options, when the step hands over play.
     pub next: Option<Next>,
-    /// What a Kidnap roll could take, for opening Kidnap and for its roll. A roll's
+    /// What a Kidnap could take, for opening it, for its roll and for its ransom. A roll's
     /// result is never previewed.
     pub kidnap: Option<KidnapStakes>,
     /// What paying for an Assault space states besides its computed changes, for an
@@ -2020,24 +2031,41 @@ pub struct AssaultPreview {
     /// What the plan removes or closes, or that it affects no piece.
     pub effect: String,
 }
-/// What a Kidnap roll could take (R 4.3.3), from current Resources only.
+/// What a Kidnap could take (R 4.3.3): Resources by a roll, from current Resources only, or 1 Cash
+/// marker where the target holds Cash in the space.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct KidnapStakes {
     pub space: String,
     pub target: Faction,
     /// The target's current Resources.
     pub target_resources: u8,
-    /// What leaves the target on rolls of 1–6, in ascending order, before the 49 limit.
+    /// The target's Cash in the space. With any, 26July takes 1 marker of it as Cash Ransom and
+    /// rolls nothing.
+    pub cash: u8,
+    /// What leaves the target on rolls of 1–6, in ascending order, before the 49 limit. Empty for a
+    /// Cash Ransom.
     pub proceeds: Vec<u8>,
     pub minimum: u8,
-    /// Rolling now commits 26July to Terror here.
+    /// Kidnapping now commits 26July to Terror here.
     pub owes_terror: bool,
     pub closes_casino: bool,
 }
 impl KidnapStakes {
-    /// What the roll takes, as an ON COMMIT item (spec #353): "26July takes
-    /// 1–6 Resources from Government by the die, at least 1" (R 4.3.3).
-    pub fn roll_item(&self) -> ResultItem {
+    /// Whether Kidnap takes 1 Cash marker instead of rolling.
+    pub fn ransom(&self) -> bool {
+        self.cash > 0
+    }
+
+    /// What Kidnap takes, as an ON COMMIT item (spec #353): "26July takes 1–6 Resources from
+    /// Government by the die, at least 1", or "26July takes 1 Cash from Government instead of
+    /// rolling" (R 4.3.3).
+    pub fn result_item(&self) -> ResultItem {
+        if self.ransom() {
+            return ResultItem::new(format!(
+                "26July takes 1 Cash from {} instead of rolling",
+                self.target.name()
+            ));
+        }
         ResultItem::new(format!(
             "26July takes {} from {} by the die, at least {}",
             self.range(),
@@ -2052,7 +2080,7 @@ impl KidnapStakes {
         match self.proceeds[..] {
             [low, .., high] => format!("{low}–{high} Resources"),
             [only] => resources(only),
-            [] => unreachable!("the stakes map all six faces"),
+            [] => unreachable!("a roll's stakes map all six faces"),
         }
     }
 }
@@ -2317,12 +2345,12 @@ impl Game {
             transfer: self.transfer.clone(),
             transfer_terms: self.transfer_terms(),
             kidnap: self.kidnap().cloned(),
+            ransom: self.ransom().cloned(),
             kidnap_open: self.operations.terror().is_some_and(Terror::kidnap_open),
             infiltrate_open: self.selecting_infiltrate(),
             terror: self.terror_view(),
             committed_steps: self.committed_steps(),
             assassinate_phase: self.assassinate_phase(),
-            assassinated_holder: self.assassinated_holder().cloned(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),
             subvert_open: self.selecting_subvert(),
@@ -2357,7 +2385,7 @@ impl Game {
     /// map spaces (#170). In Rally, the map still explains which spaces are paid
     /// or excluded when no procedure remains.
     fn space_reasons(&self, choices: &[Choice]) -> Vec<SpaceReason> {
-        if self.open_cash_removal().is_some() {
+        if self.cash_removal.is_some() {
             return vec![];
         }
         let rally = self.operations.rally().filter(|rally| {
@@ -2380,10 +2408,7 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                // What Bribe has selected comes first, there and in every other space.
-                let reason = if self.bribe_selection().is_none() && Self::cash_blocks(&here) {
-                    Some(cash::CASH_BLOCKS.into())
-                } else if self.selecting_infiltrate() {
+                let reason = if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
                     Some(self.subvert_reason(space))
@@ -2524,7 +2549,7 @@ impl Game {
         let action = choice.action();
         match action {
             attack::ROLL => return None, // A preview cannot disclose an uncommitted face.
-            _ if choice.opens_kidnap() || action == terror::KIDNAP_ROLL => {
+            _ if choice.opens_kidnap() || terror::commits_kidnap(action) => {
                 return self.kidnap_preview(action, before_scores);
             }
             // Opening The Twelve's or Fangio's Event changes nothing: each resolution
@@ -2548,7 +2573,7 @@ impl Game {
                 || action.starts_with("rally:beneficiary:")
                 || action == MANIFESTO_DECLINE
                 || Self::assault_payment_space(action).is_some()
-                || assault::is_cash_action(action)
+                || cash::answers_cash_question(action)
                 || action == assault::FINISH
                 || action == train::PLACE_CONFIRM
                 || action == train::BASE_COMMIT
@@ -2575,7 +2600,6 @@ impl Game {
                 || subvert::resolves(action)
                 || transport::resolves(action)
                 || air_strike::resolves(action)
-                || air_strike::is_cash_action(action)
                 || reprisal::resolves(action)
                 || choice.removal().is_some()
                 || choice.casino_closure().is_some() => {}
@@ -2633,7 +2657,7 @@ impl Game {
         // own selection states its returns and flips.
         let bribing = action == bribe::COMMIT;
         if bribing {
-            (preview.removed, preview.flips) = self.bribe_changes();
+            (preview.removed, preview.flips) = self.bribe_changes(after);
         }
         let mut spaces_changed = false;
         for (before, now) in self.spaces.iter().zip(&after.spaces) {
@@ -2874,7 +2898,6 @@ impl Game {
             || subvert::resolves(action)
             || transport::resolves(action)
             || air_strike::resolves(action)
-            || air_strike::is_cash_action(action)
             || reprisal::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
@@ -2902,7 +2925,7 @@ impl Game {
             || action.starts_with(garrison::ASSAULT_PREFIX)
             || action.starts_with(sweep::ACTIVATE_PREFIX)
             || Self::assault_payment_space(action).is_some()
-            || assault::is_cash_action(action)
+            || cash::answers_cash_question(action)
     }
 
     /// The Operation choices offered now that `action` would leave unavailable, with the
@@ -2972,21 +2995,8 @@ impl Game {
                 .collect();
         }
         let mut notes = said::Notes::default();
-        if let Some((kind, removal)) = after.open_cash_removal() {
-            let space_name = &after.space_named(&removal.space).name;
-            let view = removal.view(kind);
-            let note = match view.phase {
-                CashQuestionPhase::Owner => format!(
-                    "Before removal, {} chooses where Cash in {space_name} goes or lets it go ({}).",
-                    removal.owner().name(),
-                    kind.rule()
-                ),
-                CashQuestionPhase::Seize => format!(
-                    "Government chooses a cube in {space_name} to receive seized Cash ({}).",
-                    kind.rule()
-                ),
-            };
-            notes.push(note);
+        if let Some(removal) = &after.cash_removal {
+            notes.push(after.cash_question_note(removal));
         } else if manifesto::is_placement(action) {
             notes.extend(self.manifesto_placement_notes(after));
         } else if action.starts_with(attack::REMOVE) {
@@ -3600,33 +3610,8 @@ impl Game {
             })
             .collect()
     }
-    /// The open Cash-removal question, if any, paired with the action that opened it
-    /// (R 4.5.2, 3.2.4, 4.2.2).
-    pub(crate) fn open_cash_removal(&self) -> Option<(CashQuestionAction, &cash::CashRemoval)> {
-        if let Some(removal) = self.air_strike_cash_removal() {
-            return Some((CashQuestionAction::AirStrike, removal));
-        }
-        if let Some(removal) = self.assault_cash_removal() {
-            return Some((CashQuestionAction::Assault, removal));
-        }
-        if let Some(removal) = self.garrison_assault_cash_removal() {
-            return Some((CashQuestionAction::GarrisonAssault, removal));
-        }
-        None
-    }
-
-    pub(crate) fn cash_removal_owner(&self) -> Option<Faction> {
-        self.open_cash_removal().map(|(_, removal)| removal.owner())
-    }
-
-    pub(crate) fn pending_cash_removal_space(&self) -> Option<(&str, CashQuestionAction)> {
-        self.open_cash_removal()
-            .map(|(action, removal)| (removal.space.as_str(), action))
-    }
-
     fn cash_question_view(&self) -> Option<CashQuestionView> {
-        self.open_cash_removal()
-            .map(|(action, removal)| removal.view(action))
+        self.cash_removal.as_ref().map(CashRemoval::view)
     }
 
     /// Who decides now: a pending giver, the executor of a Manifesto side decision, the faction
@@ -3634,10 +3619,10 @@ impl Game {
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
+        } else if let Some(removal) = &self.cash_removal {
+            removal.owner()
         } else if let Some(operation) = self.operations.current() {
-            self.cash_removal_owner()
-                .or_else(|| self.assassination_owner())
-                .unwrap_or_else(|| self.acting_in(operation))
+            self.acting_in(operation)
         } else if self.event_pending() {
             let executor = self
                 .event_executor
@@ -3853,12 +3838,14 @@ impl Game {
     pub(crate) fn choices(&self) -> Vec<Choice> {
         let mut choices = self.decision_choices();
         choices.extend(self.cash_transfer_choices());
-        self.refuse_what_cash_blocks(&mut choices);
         choices
     }
 
     /// The open decision's own choices, and any another faction may take beside it.
     fn decision_choices(&self) -> Vec<Choice> {
+        if let Some(removal) = &self.cash_removal {
+            return removal.choices(self);
+        }
         if let Some(operation) = self.operations.current() {
             return self.operation_choices(operation);
         }
@@ -3904,7 +3891,7 @@ impl Game {
         if self.selecting_transport() {
             return self.transport_choices();
         }
-        if self.selecting_air_strike() || self.resolving_air_strike_cash() {
+        if self.selecting_air_strike() {
             return self.air_strike_choices();
         }
         if self.selecting_reprisal() {
@@ -4609,6 +4596,9 @@ impl Game {
         if cash_transfer::is_transfer(action) {
             return self.apply_cash_transfer(action);
         }
+        if self.cash_removal.is_some() {
+            return self.answer_cash_question(action);
+        }
         // Withdrawing a request leaves the open Operation or Event as it is, so it comes
         // before the Operations' own handlers (local policy, #757); nothing has moved.
         if action == actions::WITHDRAW {
@@ -4626,10 +4616,7 @@ impl Game {
                 self.apply_fangio_shift(action)?;
                 self.record_event_if_complete();
             }
-            _ if the_twelve::resolves(action) => {
-                self.apply_twelve_removal(action)?;
-                self.record_event_if_complete();
-            }
+            _ if the_twelve::resolves(action) => self.apply_twelve_removal(action)?,
             paid_rally::START | paid_rally::LIMITED => {
                 self.begin_operation(Steps::Rally(PaidRally::new(Faction::Directorio)));
             }
@@ -4689,9 +4676,6 @@ impl Game {
             }
             _ if self.selecting_air_strike() && air_strike::resolves(action) => {
                 self.apply_air_strike(action)?;
-            }
-            _ if self.resolving_air_strike_cash() && air_strike::is_cash_action(action) => {
-                self.apply_air_strike_cash(action)?;
             }
             paid_rally::FINISH => {
                 let rally = self.operations.rally().expect("Paid Rally is open");

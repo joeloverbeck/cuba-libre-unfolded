@@ -160,7 +160,7 @@ impl Game {
                 | sweep::SweepPhase::PlanningQuantity { .. } => false,
             };
         }
-        self.assault_open() && !self.resolving_assault_cash()
+        self.assault_open() && self.cash_removal.is_none()
     }
 
     /// Whether the currently open Government Operation has already paid for a space.

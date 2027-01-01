@@ -9,7 +9,8 @@ use super::{
     shuffled_deck::{deal, dealt, order, pass},
 };
 use cuba_libre_unfolded::{
-    CashHolder, Choice, EventStatus, EventText, Faction, Group, Kind, Refusal, Start, State,
+    CashHolder, CashQuestionAction, Choice, EventStatus, EventText, Faction, Group, Kind, Refusal,
+    Start, State,
     faction_seats::{Player, View},
 };
 
@@ -400,14 +401,13 @@ fn any_executor_resolves_the_twelve_with_no_guerrilla_on_the_map() {
     }
 }
 
-/// This build does not remove a Guerrilla that holds Cash for the Event (R 4.5.2 leaves its Cash
-/// to be placed again). So where every space with the most Guerrillas would lose one, nobody can
-/// execute the Event until an owner hands its Cash over, and the row says so. Either rebel faction's
-/// transfer opens it here.
+/// The Event may return a Guerrilla that holds Cash. Its owner may first transfer that Cash in the space
+/// (R 4.5.2), and what it lets go returns to Available, since the text has nobody take it. The executor
+/// chooses among Guerrillas that hold different Cash as it does among factions and faces.
 #[test]
-fn cash_that_leaves_no_removal_keeps_the_twelve_closed_until_it_is_handed_over() {
-    use Kind::Guerrilla;
-    use State::Underground;
+fn the_twelve_asks_an_owner_about_the_cash_of_a_guerrilla_that_it_returns() {
+    use Kind::{Guerrilla, Troops};
+    use State::{Ordinary, Underground};
     let holder = |faction| CashHolder {
         faction,
         kind: Guerrilla,
@@ -425,34 +425,62 @@ fn cash_that_leaves_no_removal_keeps_the_twelve_closed_until_it_is_handed_over()
         for faction in &ORDER[..passed] {
             played.play(&[pass(*faction)]);
         }
-        let row = offered(&played, "event:shaded");
-        assert_eq!(row.owner, executor);
-        assert!(!row.supported);
-        assert_eq!(row.refusal, Some(Refusal::EarlierStep));
-        assert_eq!(row.remedies, ["Directorio transfers its Cash there"]);
-        assert!(
-            row.explanation.contains("Cash") && row.explanation.contains("R 4.5.2"),
-            "{}",
-            row.explanation
-        );
-        played.play(&["cash-transfer:las-villas:syndicate:underground:1:to:government:troops"]);
-
-        // 2 hold none now, so those 2 can go, and no Guerrilla that holds Cash is offered.
-        assert!(open(&played, "event:shaded"));
         played.play(&["event:shaded"]);
-        let open: Vec<_> = removals(&played)
+        let mixes: Vec<_> = removals(&played)
             .iter()
             .filter(|c| c.supported)
             .map(|c| c.action().to_owned())
             .collect();
+        let of = |mix: &str| format!("the-twelve:remove:las-villas:{mix}");
+        let both = of("directorio-underground-1-cash1,syndicate-underground-1-cash1");
         assert_eq!(
-            open,
-            ["the-twelve:remove:las-villas:syndicate-underground-2"]
+            mixes,
+            [
+                of("directorio-underground-2-cash1"),
+                of("directorio-underground-1-cash1,syndicate-underground-1"),
+                both.clone(),
+                of("syndicate-underground-1,syndicate-underground-1-cash1"),
+            ]
         );
-        played.play(&["the-twelve:remove:las-villas:syndicate-underground-2"]);
+
+        // Each owner is asked about its own Cash, and nothing leaves before the last answer.
+        played.play(&[&both]);
+        let question = played.now().cash_question.as_ref().unwrap();
+        assert_eq!(question.action, CashQuestionAction::TheTwelve);
+        assert_eq!(played.now().owner, Directorio);
+        assert_eq!(
+            count(&played, "las-villas", (Directorio, Guerrilla, Underground)),
+            2
+        );
+        played.play(&["the-twelve:cash:transfer:government:troops"]);
+        assert_eq!(played.now().owner, Syndicate);
+        played.play(&["the-twelve:cash:remove"]);
+
+        assert!(played.now().cash_question.is_none());
+        for faction in [Directorio, Syndicate] {
+            assert_eq!(
+                count(&played, "las-villas", (faction, Guerrilla, Underground)),
+                1
+            );
+        }
         let left = &played.now().spaces;
         let left = left.iter().find(|s| s.id == "las-villas").unwrap();
-        assert_eq!(left.cash.iter().map(|c| c.cash).sum::<u8>(), 3);
+        let mut held: Vec<_> = left
+            .cash
+            .iter()
+            .map(|c| (c.faction, c.kind, c.state, c.cash))
+            .collect();
+        held.sort_by_key(|held| held.0.index());
+        assert_eq!(
+            held,
+            [
+                (Government, Troops, Ordinary, 1),
+                (Directorio, Guerrilla, Underground, 1)
+            ]
+        );
+        assert_eq!(played.now().cash_available, 2);
+        // The Event is then done.
+        assert_eq!(box_of(&played, executor), Some("Event"));
     }
 }
 

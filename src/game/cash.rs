@@ -9,10 +9,11 @@ mod holder;
 mod leaving;
 mod pick;
 
-pub use disposal::{CashDisposition, CashQuestionAction, CashQuestionPhase, CashQuestionView};
+pub use disposal::{
+    CashDisposition, CashQuestionAction, CashQuestionPhase, CashQuestionView, Taking,
+};
 pub(super) use disposal::{
-    CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick, SEIZE_CASH_NOTE,
-    is_action as is_disposal_action,
+    CashRemoval, SEIZE_CASH_NOTE, answers_cash_question, destination_words, own_words,
 };
 pub use exchange::PendingHolderCash;
 pub(super) use exchange::{
@@ -22,8 +23,7 @@ pub use holder::{CashPlacement, HeldCash};
 pub(crate) use holder::{Piece, cash_holders};
 pub(super) use holder::{held_piece, holder_kind, holding, nth};
 pub(super) use leaving::{
-    CASH_MOVES, CHOOSE_DESTINATION, CashMoved, cash_words, destinations, destinations_after_return,
-    no_own_holder_left,
+    CASH_MOVES, CHOOSE_DESTINATION, CashMoved, cash_words, destinations, no_own_holder_left,
 };
 pub use leaving::{CashDestination, ReturnedCash};
 pub(crate) use leaving::{destination, plain as plain_return, returned_cash};
@@ -34,109 +34,7 @@ pub(super) use pick::{
     step_cube_quantity, take_with_cash, unassigned_bare, unassigned_cash,
 };
 
-pub(super) const LEFT_BEHIND: &str = "A piece that this would remove holds Cash, and this build does not play that with this action yet (R 4.5.2).";
-/// The space tag's one-line reason row where Cash blocks what would act there.
-pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
-
 impl Game {
-    /// Refuses each choice that Cash blocks, with the reason, before anyone can take it
-    /// (#785, story 54). Not every action hands over or seizes Cash yet; one that
-    /// would leave a marker behind, or that is refused once taken, is found by taking it on a
-    /// copy. A choice that rolls is left alone, since a roll is never tried on a copy: Attack
-    /// keeps Cash with its Guerrillas, and Kidnap refuses for itself.
-    /// Turning the card is left alone too: it moves no piece, and it reads a face-down card.
-    ///
-    /// A row that its own offer refuses for Cash says so with `Gist::CashBlocks`. Where a Cash
-    /// transfer offered now would open a choice that Cash blocks, that is its remedy.
-    pub(in crate::game) fn refuse_what_cash_blocks(&self, choices: &mut [Choice]) {
-        if self.spaces.iter().all(|space| space.cash.is_empty()) {
-            return;
-        }
-        let transfers: Vec<(Faction, String)> = choices
-            .iter()
-            .filter(|choice| choice.supported && cash_transfer::is_transfer(choice.action()))
-            .map(|choice| (choice.owner, choice.action().to_owned()))
-            .collect();
-        let untried = [ADVANCE_CARD, "attack:roll"];
-        let tried = |choice: &Choice| choice.supported && !untried.contains(&choice.action());
-        for choice in choices {
-            // Kidnap checks all holders belonging to its target at both steps.
-            if choice.opens_kidnap()
-                || matches!(choice.action(), "terror:kidnap" | terror::KIDNAP_ROLL)
-            {
-                continue;
-            }
-            let offered = tried(choice);
-            if offered {
-                let Some(reason) = self.blocked_by_cash(choice.action()) else {
-                    continue;
-                };
-                choice.supported = false;
-                choice.explain(choice.rule, Said::words(reason).gist(Gist::CashBlocks));
-            } else if choice.supported || choice.part(Gist::CashBlocks).is_none() {
-                continue;
-            }
-            // Where the row already names a way out, such as a Resource transfer, that stands.
-            if choice.remedies.is_empty() {
-                choice.refusal = Some(Refusal::CashBlocked);
-            }
-            let opens = |(_, transfer): &&(Faction, String)| {
-                let mut after = self.clone();
-                after.apply_decision(transfer, self.revision + 1).is_ok()
-                    && (offered || after.decides(choice.action()))
-                    && after.blocked_by_cash(choice.action()).is_none()
-            };
-            if let Some((owner, _)) = transfers.iter().find(opens) {
-                let remedy = format!("{} transfers its Cash there", owner.name());
-                *choice = choice.clone().after_step(remedy);
-            }
-        }
-    }
-
-    /// Whether the open decision offers `action`.
-    fn decides(&self, action: &str) -> bool {
-        let choices = self.decision_choices();
-        (choices.iter()).any(|choice| choice.supported && choice.action() == action)
-    }
-
-    /// This position without the Cash whose holders `picked` picks, or `None` where it has none.
-    /// What it allows and this position does not, only that Cash keeps shut.
-    pub(super) fn without_cash(&self, picked: impl Fn(&CashHolder) -> bool) -> Option<Self> {
-        let held = self
-            .spaces
-            .iter()
-            .flat_map(|space| &space.cash)
-            .any(&picked);
-        held.then(|| {
-            let mut without = self.clone();
-            for space in &mut without.spaces {
-                space.cash.retain(|held| !picked(held));
-            }
-            without
-        })
-    }
-
-    /// Whether Cash alone keeps the choices at one space, `here`, from acting there.
-    pub(super) fn cash_blocks(here: &[&Choice]) -> bool {
-        let acts = |choice: &&&Choice| choice.site.as_ref().is_some_and(|site| site.effect);
-        let held = |choice: &&Choice| choice.part(Gist::CashBlocks).is_some();
-        here.iter().any(held) && !here.iter().filter(acts).any(|choice| choice.supported)
-    }
-
-    /// Why `action`, which must not roll, cannot be carried out with the Cash as it lies.
-    fn blocked_by_cash(&self, action: &str) -> Option<String> {
-        let mut after = self.clone();
-        let taken = after.apply_decision(action, self.revision + 1);
-        debug_assert_eq!(after.random, self.random, "{action} rolls");
-        match taken {
-            // An Attack asks nobody where the Cash of a piece it removes goes (R 3.3.3).
-            Err(reason) if reason == CHOOSE_DESTINATION => Some(LEFT_BEHIND.into()),
-            Err(reason) => Some(reason),
-            Ok(()) if after.cash_violation().is_some() => Some(LEFT_BEHIND.into()),
-            Ok(()) => after.the_twelve_stranded().map(str::to_owned),
-        }
-    }
-
     /// The Cash markers no piece holds.
     pub fn cash_available(&self) -> u8 {
         CASH_MARKERS - self.spaces.iter().map(Space::held_cash).sum::<u8>()

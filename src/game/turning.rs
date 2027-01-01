@@ -112,6 +112,7 @@ impl Game {
             manifesto,
             transfer,
             removal,
+            cash_removal,
             action,
             effect,
             event,
@@ -123,6 +124,7 @@ impl Game {
         *manifesto = None;
         *transfer = None;
         *removal = None;
+        *cash_removal = None;
         *action = ActionChoice::Open;
         *effect = false;
         *event = None;
@@ -141,6 +143,9 @@ impl Game {
         }
         if self.card_settled() {
             return format!("Card {card} ended: Eligibility adjusted");
+        }
+        if let Some(removal) = &self.cash_removal {
+            return self.cash_question_status(removal);
         }
         if let Some(operation) = self.operations.current() {
             return self.operation_status(operation);
@@ -171,20 +176,6 @@ impl Game {
     }
 
     fn operation_status(&self, operation: &OperationInProgress) -> String {
-        if let Some((kind, removal)) = self.open_cash_removal() {
-            let space_name = &self.space_named(&removal.space).name;
-            return match removal.view(kind).phase {
-                CashQuestionPhase::Owner => format!(
-                    "{} chooses where Cash in {space_name} goes before {}",
-                    removal.owner().name(),
-                    kind.name()
-                ),
-                CashQuestionPhase::Seize => format!(
-                    "Government chooses a cube for Seizure in {space_name} during {}",
-                    kind.name()
-                ),
-            };
-        }
         let name = operation.faction().name();
         if operation.launder_pending() {
             return format!(

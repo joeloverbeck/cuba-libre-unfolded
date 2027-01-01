@@ -260,6 +260,7 @@ struct Moment {
     cash_transfer: Option<crate::CashTransfer>,
     removal: Option<Removal>,
     kidnap: Option<Kidnap>,
+    ransom: Option<crate::Ransom>,
     /// This executing Operation's committed Infiltrate (R 4.3.1), read from
     /// [`Observation::committed_steps`] while Infiltrate is this Operation's committed
     /// Special Activity.
@@ -332,6 +333,7 @@ impl Moment {
             cash_transfer: None,
             removal: seen.removal.clone(),
             kidnap: seen.kidnap.clone(),
+            ransom: seen.ransom.clone(),
             infiltrated: seen.committed_infiltrate().cloned(),
             subverted: seen.committed_subvert().cloned(),
             transport_outcome: seen.transport.as_ref().and_then(|t| t.outcome.clone()),
@@ -500,6 +502,11 @@ enum Item {
         space: String,
         group: Group,
     },
+    /// Where the Cash of pieces that an Attack or an Ambush removed in this space went.
+    AttackCash {
+        space: String,
+        cash: Vec<crate::CashDisposition>,
+    },
     WentBack {
         /// The giver of the request it withdrew.
         request: Option<Faction>,
@@ -524,6 +531,7 @@ enum Item {
         space: String,
         cube: Kind,
         replaced: bool,
+        cash: Vec<crate::CashDisposition>,
     },
     Subvert {
         space: String,
@@ -554,6 +562,11 @@ enum Item {
     Kidnap {
         space: String,
         kidnap: Kidnap,
+    },
+    /// A Kidnap that took 1 Cash marker instead of rolling.
+    Ransom {
+        space: String,
+        ransom: crate::Ransom,
     },
     Terror {
         space: String,
@@ -614,6 +627,7 @@ enum Item {
         paid: u8,
         balance: Balance,
         pieces: Vec<crate::BribedPieces>,
+        cash: Vec<crate::CashDisposition>,
     },
     Shaded {
         /// A space and the Guerrillas Activated there.
@@ -629,6 +643,7 @@ enum Item {
     TwelveReturn {
         space: Option<String>,
         groups: Vec<Group>,
+        cash: Vec<crate::CashDisposition>,
     },
     /// The shaded Event of Fangio: spaces acted in, each opened Casino or placed Cash
     /// sentence, and Cash Available before and after.
@@ -858,6 +873,12 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             kidnap: kidnap.clone(),
         });
     }
+    if let (None, Some(ransom)) = (&before.ransom, &after.ransom) {
+        items.push(Item::Ransom {
+            space: name(ransom.space()),
+            ransom: ransom.clone(),
+        });
+    }
     if before.infiltrated.is_none()
         && let Some(done) = &after.infiltrated
     {
@@ -865,6 +886,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             space: name(&done.space),
             cube: done.cube,
             replaced: done.replaced,
+            cash: done.cash.clone(),
         });
     }
     if before.subverted.is_none()
@@ -949,6 +971,13 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                         },
                     });
                 }
+            }
+            let told = was.map_or(0, |was| was.cash.len());
+            if result.cash.len() > told {
+                items.push(Item::AttackCash {
+                    space: space.clone(),
+                    cash: result.cash[told..].to_vec(),
+                });
             }
             let goods = result.captured_goods;
             if was.is_none_or(|was| was.captured_goods != goods)
@@ -1187,13 +1216,14 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
     }
     if before.bribe.is_none()
         && let Some(bribe) = &after.bribe
-        && let Some(space) = &bribe.space
+        && let (Some(space), Some((from, to))) = (&bribe.space, bribe.paid)
     {
         items.push(Item::Bribe {
             space: name(space),
             paid: crate::game::bribe::COST,
-            balance: balance(before, after, Faction::Syndicate),
+            balance: Balance { from, to },
             pieces: bribe.pieces.clone(),
+            cash: bribe.cash.clone(),
         });
     }
     if let (None, Some(flips)) = (before.flips(), after.flips()) {
@@ -1248,6 +1278,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         items.push(Item::TwelveReturn {
             space: removal.space.as_deref().map(name),
             groups: removal.pieces.clone(),
+            cash: removal.cash.clone(),
         });
     }
     if let Some(shift) = after.fangio.as_ref().and_then(|event| event.shift.as_ref())
@@ -1496,9 +1527,11 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::AttackResolution { space, .. }
             | Item::AttackGoods { space, .. }
             | Item::AttackTarget { space, .. }
+            | Item::AttackCash { space, .. }
             | Item::Infiltrate { space, .. }
             | Item::Subvert { space, .. }
             | Item::Kidnap { space, .. }
+            | Item::Ransom { space, .. }
             | Item::Terror { space, .. }
             | Item::Assassinate { space, .. }
             | Item::TrainPlace { space, .. }

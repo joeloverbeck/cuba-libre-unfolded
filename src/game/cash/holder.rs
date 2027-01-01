@@ -155,16 +155,11 @@ pub(in crate::game) fn held_piece((faction, kind, state): Piece) -> String {
     format!("{} {}{face}", faction.name(), holder_kind(kind))
 }
 
-/// `piece` with the Cash it holds, 0 for none: "Government Police · holding 2 Cash". Where the words
-/// stand for several holders it gives each amount, "holding 1 or 2 Cash".
-pub(in crate::game) fn holding(piece: String, amounts: &[u8]) -> String {
-    match amounts {
-        [] | [0] => piece,
-        [others @ .., most] => {
-            let mut amounts: Vec<String> = others.iter().map(u8::to_string).collect();
-            amounts.push(super::cash_words(*most));
-            format!("{piece} · holding {}", amounts.join(" or "))
-        }
+/// `piece` with the Cash it holds, 0 for none: "Government Police · holding 2 Cash".
+pub(in crate::game) fn holding(piece: String, cash: u8) -> String {
+    match cash {
+        0 => piece,
+        cash => format!("{piece} · holding {}", super::cash_words(cash)),
     }
 }
 

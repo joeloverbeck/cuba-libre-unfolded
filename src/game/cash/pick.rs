@@ -1,8 +1,8 @@
 //! Some pieces of a group, told apart by the Cash they hold, and what an action does to them. The
 //! Cash stays with its piece whatever the piece does (R 4.5.2), so every action that turns pieces
 //! which may hold Cash does it here, and so do Base exchanges, Reprisal's move, March's departures,
-//! Garrison, Sweep, Transport, Muscle, Bribe's removals and every return of a faction's own pieces
-//! (`leaving`). The removals that still change counts alone take no piece that holds Cash (#805).
+//! Garrison, Sweep, Transport, Muscle, every removal by another faction's action (`disposal`) and every
+//! return of a faction's own pieces (`leaving`).
 use super::{
     holder::{CashPlacement, Piece, holder_kind},
     leaving::HOLDER,
@@ -305,6 +305,29 @@ impl Pick {
             .into_iter()
             .find(|way| way.id == id)?;
         Some(way.pick)
+    }
+
+    /// One pick for each group among `rows`, which each name some pieces of a group in `space` and the
+    /// Cash that every one of them holds. Pieces of a group leave together, whatever they hold.
+    pub fn merged(space: &Space, rows: impl IntoIterator<Item = (Piece, u8, u8)>) -> Vec<Self> {
+        let mut picks: Vec<Self> = vec![];
+        for (piece, count, cash) in rows {
+            let held = (1..).zip(space.holders_of(piece));
+            let alike = held.filter(|&(_, held)| held == cash).map(|(k, _)| k);
+            let holders = alike.take(count.into());
+            if let Some(pick) = picks.iter_mut().find(|pick| pick.piece == piece) {
+                pick.count += count;
+                pick.holders.extend(holders);
+                pick.holders.sort_unstable();
+            } else {
+                picks.push(Self {
+                    piece,
+                    count,
+                    holders: holders.collect(),
+                });
+            }
+        }
+        picks
     }
 
     /// The holders among it, with the Cash that each holds in `space`.

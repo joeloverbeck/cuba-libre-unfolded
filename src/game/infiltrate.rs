@@ -6,6 +6,7 @@ pub(super) const OPEN: &str = "infiltrate";
 /// Whether `action` is an Infiltrate that replaces a cube with an Available Guerrilla
 /// (`infiltrate:<space>:replace`).
 pub(super) fn replaces(action: &str) -> bool {
+    let (action, _) = cash::split_holder(action);
     action.starts_with("infiltrate:") && action.ends_with(":replace")
 }
 pub(super) const CANCEL: &str = "infiltrate:cancel";
@@ -39,6 +40,8 @@ pub(crate) struct Infiltrated {
     pub(crate) cube: Kind,
     /// Whether an Available 26July Guerrilla took its place, Underground.
     pub(crate) replaced: bool,
+    /// Where the Cash that the cube held went.
+    pub(crate) cash: Vec<CashDisposition>,
 }
 
 #[cfg(feature = "tabletop")]
@@ -64,7 +67,7 @@ impl Infiltrated {
 
 impl Game {
     pub(crate) fn selecting_infiltrate(&self) -> bool {
-        self.operations.infiltrate() == Some(&Infiltrate::Selecting)
+        self.cash_removal.is_none() && self.operations.infiltrate() == Some(&Infiltrate::Selecting)
     }
 
     pub(super) fn infiltrated(&self) -> bool {
@@ -86,15 +89,10 @@ impl Game {
             // "nearby" is the space or one adjacent to it (R 4.3.1).
             return Err("No Underground 26July nearby");
         }
-        let cube = [Kind::Police, Kind::Troops]
+        [Kind::Police, Kind::Troops]
             .into_iter()
             .find(|kind| total(&space.pieces, Faction::Government, *kind) > 0)
-            .ok_or("No Government cube to remove or replace.")?;
-        if space.free((Faction::Government, cube, State::Ordinary)) == 0 {
-            // This needs the Cash owner's decision (R 4.5.2) before 26July commandeers (#804).
-            return Err(cash::CASH_BLOCKS);
-        }
-        Ok(cube)
+            .ok_or("No Government cube to remove or replace.")
     }
 
     pub(super) fn infiltrate_reason(&self, space: &Space) -> String {
@@ -125,7 +123,11 @@ impl Game {
         if self.operations.march().is_some_and(march::March::has_moved) {
             return Some(0);
         }
+        // Cash costs a March nothing, so without it nobody is asked where it goes.
         let mut after = self.clone();
+        for space in &mut after.spaces {
+            space.cash.clear();
+        }
         let action = format!("infiltrate:{}:{procedure}", space.id);
         after.apply_infiltrate(&action).ok()?;
         after.march_minimum_cost(Faction::M26, None)
@@ -158,50 +160,27 @@ impl Game {
                 .refused_as(Refusal::Rules),
             );
         }
-        let cubes = || self.spaces.iter().map(|space| self.infiltrate_cube(space));
-        if !cubes().any(|cube| cube.is_ok()) {
-            return cubes().any(|cube| cube == Err(cash::CASH_BLOCKS)).then(|| {
-                self.offer(
-                    OPEN,
-                    "Infiltrate",
-                    false,
-                    "R 4.3.1, 4.5.2",
-                    Said::words("Every cube that Infiltrate could take holds Cash, and this build does not commandeer Cash yet.")
-                        .gist(Gist::CashBlocks),
-                )
-                .refused_as(Refusal::CashBlocked)
-            });
+        let mut cubes = self.spaces.iter().map(|space| self.infiltrate_cube(space));
+        if !cubes.any(|cube| cube.is_ok()) {
+            return None;
         }
         let balance = self.resources[Faction::M26.index()];
-        let leaves_a_space = |game: &Self| {
-            game.spaces.iter().any(|space| {
-                game.infiltrate_cube(space).is_ok()
-                    && PROCEDURES.into_iter().any(|procedure| {
-                        game.first_space_cost_after(space, procedure)
-                            .is_some_and(|cost| cost <= balance)
-                    })
-            })
-        };
-        let possible = leaves_a_space(self);
-        // The March into an economic center, which is free (R 3.3.2), may need the cube of a space
-        // from which a replaced Guerrilla could go, blocked while Infiltrate does not commandeer Cash (#804).
-        let held = !possible
-            && self
-                .without_cash(|_| true)
-                .is_some_and(|g| leaves_a_space(&g));
+        let possible = self.spaces.iter().any(|space| {
+            self.infiltrate_cube(space).is_ok()
+                && PROCEDURES.into_iter().any(|procedure| {
+                    self.first_space_cost_after(space, procedure)
+                        .is_some_and(|cost| cost <= balance)
+                })
+        });
         let mut choice = self.offer(
             OPEN,
             "Infiltrate",
             possible,
             RULE,
             if possible {
-                Said::words("Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla.")
-            } else if held {
-                Said::words("Keep an affordable accompanying Operation space before committing Infiltrate.")
-                    .then("Only with a cube that holds Cash could Infiltrate leave one, and this build does not commandeer Cash yet (R 4.3.1, 4.5.2).")
-                    .gist(Gist::CashBlocks)
+                "Choose one space on the map. Remove Police first, otherwise Troops, or replace that cube with an Available 26July Guerrilla."
             } else {
-                Said::words("Keep an affordable accompanying Operation space before committing Infiltrate.")
+                "Keep an affordable accompanying Operation space before committing Infiltrate."
             },
         )
         .refused_as(Refusal::Rules);
@@ -219,6 +198,7 @@ impl Game {
             let Ok(cube) = self.infiltrate_cube(space) else {
                 continue;
             };
+            let ways = Pick::one(space, (Faction::Government, cube, State::Ordinary));
             let cube = cube_name(cube);
             for procedure in PROCEDURES {
                 let (label, effect) = if procedure == REMOVE {
@@ -242,20 +222,28 @@ impl Game {
                         "It would leave no March that 26July can pay for, and Infiltrate accompanies a March in at least 1 space.",
                     )
                 };
-                let mut choice = self
-                    .offer(
-                        &format!("infiltrate:{}:{procedure}", space.id),
-                        label,
-                        unpayable.is_none() && (procedure == REMOVE || available),
-                        RULE,
-                        said,
-                    )
-                    .refused_as(Refusal::Rules)
-                    .at(&space.id, true);
-                if unpayable.is_some_and(|cost| cost <= reach) {
-                    choice = choice.after_step("Go back and request a Resource transfer");
+                for way in &ways {
+                    let mut said = said.clone();
+                    let removal = self.infiltration(space, procedure == REPLACE, &way.pick);
+                    if let Some(note) = removal.foretold(space) {
+                        said = said.then(note);
+                    }
+                    let mut choice = self
+                        .offer(
+                            &format!("infiltrate:{}:{procedure}{}", space.id, way.id),
+                            label.clone(),
+                            unpayable.is_none() && (procedure == REMOVE || available),
+                            RULE,
+                            said,
+                        )
+                        .picking(way.words.as_deref())
+                        .refused_as(Refusal::Rules)
+                        .at(&space.id, true);
+                    if unpayable.is_some_and(|cost| cost <= reach) {
+                        choice = choice.after_step("Go back and request a Resource transfer");
+                    }
+                    choices.push(choice);
                 }
-                choices.push(choice);
             }
         }
         choices.push(self.offer(
@@ -268,55 +256,54 @@ impl Game {
         choices
     }
 
+    /// The removal of the cube `pick` from `space`, where an Available Guerrilla `replaces` it or
+    /// none does. That Guerrilla may take its Cash.
+    fn infiltration(&self, space: &Space, replaces: bool, pick: &Pick) -> CashRemoval {
+        let placed = (Faction::M26, Kind::Guerrilla, State::Underground);
+        CashRemoval::new(
+            space,
+            CashQuestionAction::Infiltrate,
+            Some(Faction::M26),
+            std::slice::from_ref(pick),
+        )
+        .with_arriving(replaces.then_some(placed))
+    }
+
     pub(super) fn apply_infiltrate(&mut self, action: &str) -> Result<(), String> {
+        let (action, holder) = cash::split_holder(action);
         let (target, procedure) = action
             .strip_prefix("infiltrate:")
             .and_then(|tail| tail.rsplit_once(':'))
             .filter(|(_, procedure)| PROCEDURES.contains(procedure))
             .ok_or("Unknown Infiltrate choice.")?;
-        let index = self
-            .spaces
-            .iter()
-            .position(|space| space.id == target)
-            .ok_or("Unknown Infiltrate space.")?;
-        let cube = self.infiltrate_cube(&self.spaces[index])?;
-        let space = &mut self.spaces[index];
-        rally::adjust(
-            &mut space.pieces,
-            Faction::Government,
-            cube,
-            State::Ordinary,
-            -1,
-        )?;
-        rally::adjust(
-            &mut self.available,
-            Faction::Government,
-            cube,
-            State::Ordinary,
-            1,
-        )?;
-        let replaced = procedure == REPLACE;
-        if replaced {
-            rally::adjust(
-                &mut self.available,
-                Faction::M26,
-                Kind::Guerrilla,
-                State::Underground,
-                -1,
-            )?;
-            rally::adjust(
-                &mut space.pieces,
-                Faction::M26,
-                Kind::Guerrilla,
-                State::Underground,
-                1,
-            )?;
+        let space = self.spaces.iter().find(|space| space.id == target);
+        let space = space.ok_or("Unknown Infiltrate space.")?;
+        let cube = self.infiltrate_cube(space)?;
+        let cube = Pick::named(space, (Faction::Government, cube, State::Ordinary), holder);
+        let cube = cube.ok_or("Unknown Infiltrate choice.")?;
+        let removal = self.infiltration(space, procedure == REPLACE, &cube);
+        self.remove_pieces(removal)
+    }
+
+    /// Finishes Infiltrate once the cube has left with its Cash settled: the Guerrilla that
+    /// replaces it arrives.
+    pub(super) fn finish_infiltrate(
+        &mut self,
+        removal: &CashRemoval,
+        cash: Vec<CashDisposition>,
+    ) -> Result<(), String> {
+        let id = &removal.space;
+        if let Some((faction, kind, state)) = removal.arriving {
+            rally::adjust(&mut self.available, faction, kind, state, -1)?;
+            let space = self.spaces.iter_mut().find(|space| space.id == *id);
+            let space = space.ok_or("Unknown Infiltrate space.")?;
+            space.put((faction, kind, state), 1, &[]);
         }
-        space.pieces.retain(|group| group.count > 0);
         let done = Infiltrated {
-            space: target.to_owned(),
-            cube,
-            replaced,
+            space: id.clone(),
+            cube: removal.picks[0].kind,
+            replaced: removal.arriving.is_some(),
+            cash,
         };
         self.operations
             .set_activity(Activity::Infiltrate(Infiltrate::Used(done)));

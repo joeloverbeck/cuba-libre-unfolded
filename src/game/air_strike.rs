@@ -7,12 +7,10 @@
 //! Bases or closes 1 open Casino (R 1.4.5). It accompanies only Garrison, Sweep or
 //! Assault, once per Operation, never a Limited Operation (R 2.3.5, 4.1), and not while
 //! the US Alliance is Embargoed (R 6.3.1).
-use super::cash::{CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick};
 use super::*;
 
 pub(crate) const OPEN: &str = "air-strike";
 pub(crate) const STRIKE_PREFIX: &str = "air-strike:strike:";
-pub(crate) const CASH_PREFIX: &str = "air-strike:";
 pub(crate) const CANCEL: &str = "air-strike:cancel";
 /// The remedy on Train's disabled row while Back can still reach an Operation it accompanies.
 pub(crate) const BACK_REMEDY: &str = "Go back and choose Garrison, Sweep or Assault";
@@ -99,11 +97,6 @@ impl AirStrikeOutcome {
         ResultItem::new(self.summary(space_name)).drawn(line.say("Air Strike"))
     }
 
-    /// Any Cash transferred or returned to Available by this Air Strike, as drawn result items.
-    pub fn cash_items(&self) -> Vec<ResultItem> {
-        self.cash.iter().map(CashDisposition::done).collect()
-    }
-
     /// The newspaper and report sentence: "Government's Air Strike removed 1 Active
     /// 26July Guerrilla in Oriente."
     pub fn sentence(&self, space_name: &str) -> String {
@@ -155,22 +148,14 @@ impl AirStrikeView {
 #[serde(deny_unknown_fields)]
 pub(super) enum AirStrike {
     Selecting,
-    ResolvingCash {
-        faction: Faction,
-        target: AirStrikeTarget,
-        removal: CashRemoval,
-    },
+    /// The struck Guerrilla leaves once its Cash is decided (R 4.5.2).
+    ResolvingCash,
     Used(AirStrikeOutcome),
 }
 
 /// Whether `action` selects an Air Strike target (`air-strike:strike:...`).
 pub(super) fn resolves(action: &str) -> bool {
     action.starts_with(STRIKE_PREFIX)
-}
-
-/// Whether `action` answers a pending Air Strike Cash question (`air-strike:cash:...`).
-pub(super) fn is_cash_action(action: &str) -> bool {
-    cash::is_disposal_action(CASH_PREFIX, action)
 }
 
 fn count(space: &Space, faction: Faction, kind: Kind, state: Option<State>) -> u8 {
@@ -276,20 +261,6 @@ impl Game {
         self.operations.air_strike() == Some(&AirStrike::Selecting)
     }
 
-    pub(crate) fn resolving_air_strike_cash(&self) -> bool {
-        matches!(
-            self.operations.air_strike(),
-            Some(AirStrike::ResolvingCash { .. })
-        )
-    }
-
-    pub(super) fn air_strike_cash_removal(&self) -> Option<&CashRemoval> {
-        match self.operations.air_strike() {
-            Some(AirStrike::ResolvingCash { removal, .. }) => Some(removal),
-            _ => None,
-        }
-    }
-
     pub(super) fn air_strike_outcome(&self) -> Option<&AirStrikeOutcome> {
         match self.operations.air_strike() {
             Some(AirStrike::Used(outcome)) => Some(outcome),
@@ -303,7 +274,7 @@ impl Game {
                 phase: AirStrikePhaseView::Selecting,
                 outcome: None,
             },
-            AirStrike::ResolvingCash { .. } => AirStrikeView {
+            AirStrike::ResolvingCash => AirStrikeView {
                 phase: AirStrikePhaseView::ResolvingCash,
                 outcome: None,
             },
@@ -430,14 +401,6 @@ impl Game {
     }
 
     pub(super) fn air_strike_choices(&self) -> Vec<Choice> {
-        if let Some(removal) = self.air_strike_cash_removal() {
-            return removal.choices(
-                self,
-                CASH_PREFIX,
-                "R 4.2.2, 4.5.2",
-                CashQuestionAction::AirStrike,
-            );
-        }
         let mut choices = Vec::new();
         if !self.selecting_air_strike() {
             return choices;
@@ -569,46 +532,11 @@ impl Game {
                         space.name
                     )
                 })?;
-                match CashRemoval::start(
-                    space,
-                    LetGoPolicy::Remove,
-                    vec![RemovedPick::from_pick(&pick)],
-                ) {
-                    CashRemovalStart::NoCash => {
-                        self.spaces[index]
-                            .take(&pick)
-                            .ok_or("The Air Strike target is not in the space.")?;
-                        rally::adjust(
-                            &mut self.available,
-                            faction,
-                            Kind::Guerrilla,
-                            State::Underground,
-                            1,
-                        )?;
-                        self.finish_air_strike(space_id, faction, target, vec![]);
-                    }
-                    CashRemovalStart::Immediate(removal) => {
-                        let cash = removal.commit(&mut self.spaces[index]);
-                        rally::adjust(
-                            &mut self.available,
-                            faction,
-                            Kind::Guerrilla,
-                            State::Underground,
-                            1,
-                        )?;
-                        self.finish_air_strike(space_id, faction, target, cash);
-                    }
-                    CashRemovalStart::Pending(removal) => {
-                        self.operations.set_activity(Activity::AirStrike(
-                            AirStrike::ResolvingCash {
-                                faction,
-                                target,
-                                removal,
-                            },
-                        ));
-                        self.operations.mark_side_effect();
-                    }
-                }
+                let removal = CashRemoval::new(space, CashQuestionAction::AirStrike, None, &[pick]);
+                self.operations
+                    .set_activity(Activity::AirStrike(AirStrike::ResolvingCash));
+                self.operations.mark_side_effect();
+                self.remove_pieces(removal)?;
             }
             AirStrikeTarget::Base => {
                 let mut pieces = self.spaces[index].pieces.clone();
@@ -631,41 +559,14 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn apply_air_strike_cash(&mut self, action: &str) -> Result<(), String> {
-        let Some(AirStrike::ResolvingCash {
-            faction,
-            target,
-            mut removal,
-        }) = self.operations.air_strike().cloned()
-        else {
-            return Err("No Air Strike Cash question is open.".into());
-        };
-        let index = self
-            .spaces
-            .iter()
-            .position(|s| s.id == removal.space)
-            .ok_or("Unknown Air Strike space.")?;
-        removal.apply(&self.spaces[index], CASH_PREFIX, action)?;
-        if removal.is_ready() {
-            let space_id = removal.space.clone();
-            let cash = removal.commit(&mut self.spaces[index]);
-            rally::adjust(
-                &mut self.available,
-                faction,
-                Kind::Guerrilla,
-                State::Underground,
-                1,
-            )?;
-            self.finish_air_strike(&space_id, faction, target, cash);
-        } else {
-            self.operations
-                .set_activity(Activity::AirStrike(AirStrike::ResolvingCash {
-                    faction,
-                    target,
-                    removal,
-                }));
-        }
-        Ok(())
+    /// Finishes the Air Strike once the struck Guerrilla has left with its Cash settled.
+    pub(super) fn finish_air_strike_on_guerrilla(
+        &mut self,
+        removal: &CashRemoval,
+        cash: Vec<CashDisposition>,
+    ) {
+        let struck = removal.picks[0].faction;
+        self.finish_air_strike(&removal.space, struck, AirStrikeTarget::Guerrilla, cash);
     }
 
     fn finish_air_strike(
@@ -714,15 +615,7 @@ impl Game {
         let Some(outcome) = after.air_strike_outcome() else {
             return vec![];
         };
-        let mut items = vec![outcome.done(&self.space_named(&outcome.space).name)];
-        items.extend(outcome.cash_items());
-        if self.cash_available() != after.cash_available() {
-            items.push(results::cash_available_item(
-                self.cash_available(),
-                after.cash_available(),
-            ));
-        }
-        items
+        vec![outcome.done(&self.space_named(&outcome.space).name)]
     }
 }
 

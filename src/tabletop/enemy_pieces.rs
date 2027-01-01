@@ -17,7 +17,7 @@ use super::palette::{DESK, INK, QUIET};
 use super::pieces::Piece;
 use super::planned;
 use super::*;
-use crate::{Choice, EnemyPiece, Gist, Kind, Observation, Token};
+use crate::{Choice, EnemyPiece, Kind, Observation, Token};
 
 /// Sizes and places in the panel's frame units, from the node `E · What can be removed, and what
 /// cannot` in `art/proposals/enemy-pieces/enemy-pieces.figcraft`. Places across are from the
@@ -61,14 +61,11 @@ mod at {
     pub const WORDS: f32 = 12.;
 }
 
-const HOLDING_CASH: &str = "Holding Cash";
 const OTHERS_FIRST: &str = "Other pieces first";
 
 /// Why a piece cannot be removed now, in the order drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stays {
-    /// This action does not take a piece's Cash yet (#805).
-    HoldingCash,
     /// The success has targeted another faction, whose other pieces come first (R 3.1).
     Targeted(Faction),
     /// A Base or a Casino, while the pieces that protect it are there (R 3.3.3).
@@ -77,16 +74,12 @@ enum Stays {
 
 impl Stays {
     fn of(view: &Observation, choice: &Choice) -> Self {
-        if choice.part(Gist::CashBlocks).is_some() {
-            return Self::HoldingCash;
-        }
         choice::waits_for(view, choice).map_or(Self::Protected, Self::Targeted)
     }
 
     /// The name of its line.
     fn line(self) -> String {
         match self {
-            Self::HoldingCash => HOLDING_CASH.into(),
             Self::Targeted(first) => format!("{} first", first.name()),
             Self::Protected => OTHERS_FIRST.into(),
         }
@@ -95,9 +88,8 @@ impl Stays {
     /// What it says of `piece`.
     fn words(self, piece: &EnemyPiece) -> String {
         match (self, piece.kind) {
-            (Self::HoldingCash, _) => choice::CASH_BLOCKS.into(),
             // Beside the words of its Cash only the shorter ones of its line fit.
-            (Self::Targeted(_), _) if piece.holds != [0] => self.line(),
+            (Self::Targeted(_), _) if piece.holds > 0 => self.line(),
             (Self::Targeted(first), _) => choice::come_first(first),
             (_, Kind::Casino) => "safe while Syndicate Guerrillas, Troops or Police stay".into(),
             _ if piece.faction == Faction::Government => "after all its cubes".into(),
@@ -106,8 +98,7 @@ impl Stays {
     }
 }
 
-/// An enemy piece in the list, or the holders that one refused choice stands for: one place to
-/// point at, and one stop for Tab.
+/// An enemy piece in the list: one place to point at, and one stop for Tab.
 #[derive(Debug)]
 pub(super) struct Target<'a> {
     pub choice: &'a Choice,
@@ -129,23 +120,18 @@ fn width(piece: Piece, cash: u8) -> f32 {
 }
 
 impl Target<'_> {
-    /// The width of all it draws.
+    /// The width of the piece with its Cash.
     fn width(&self) -> f32 {
-        let pieces = self.enemy.holds.iter().map(|&cash| width(self.piece, cash));
-        pieces.sum::<f32>() + (self.enemy.holds.len() - 1) as f32 * at::KEPT[2]
+        width(self.piece, self.enemy.holds)
     }
 
-    /// Each piece that it draws: its left and top, and the Cash that it holds.
-    fn drawn(&self) -> Vec<([f32; 2], u8)> {
+    /// The piece's left and top.
+    fn drawn(&self) -> [f32; 2] {
         let [x, y, ..] = self.place;
-        let mut left = x + self.stays.map_or(at::PIECE[1], |_| at::AROUND[0]);
-        let top = y + self.stays.map_or(at::PIECE[1], |_| at::AROUND[1]);
-        let drawn = self.enemy.holds.iter().map(|&cash| {
-            let at = [left, top];
-            left += width(self.piece, cash) + at::KEPT[2];
-            (at, cash)
-        });
-        drawn.collect()
+        [
+            x + self.stays.map_or(at::PIECE[1], |_| at::AROUND[0]),
+            y + self.stays.map_or(at::PIECE[1], |_| at::AROUND[1]),
+        ]
     }
 
     /// What the plate beside it says: "Government Base · after all its cubes".
@@ -226,12 +212,7 @@ pub(super) fn block<'a>(view: &'a Observation, ui: &Interface, first: f32) -> Op
     targets.sort_by_key(|target| {
         let EnemyPiece { faction, kind, .. } = *target.enemy;
         let state = target.enemy.state as u8;
-        (
-            faction.index(),
-            kind as u8,
-            state,
-            target.enemy.holds.clone(),
-        )
+        (faction.index(), kind as u8, state, target.enemy.holds)
     });
     let (taken, mut kept): (Vec<_>, Vec<_>) = targets
         .into_iter()
@@ -288,7 +269,6 @@ pub(super) fn block<'a>(view: &'a Observation, ui: &Interface, first: f32) -> Op
         top += at::HEADING;
         // The reasons in their order, each with its pieces in theirs.
         kept.sort_by_key(|target| match target.stays {
-            Some(Stays::HoldingCash) => 0,
             Some(Stays::Targeted(_)) => 1,
             _ => 2,
         });
@@ -454,19 +434,18 @@ pub(super) fn draw(
             } else if pinned {
                 cash_transfers::ring(commands, area, INK, s);
             }
-            for (nth, ([x, y], cash)) in target.drawn().into_iter().enumerate() {
-                let [w, h] = target.piece.size(at::PIECE[0]);
-                let [below, first, next] = at::CASH;
-                let part = format!("{part}-piece:{}", nth + 1);
-                for n in 1..=cash {
-                    let right = x + w + first + f32::from(n - 1) * next;
-                    let place = [right - cash_transfers::CASH, y + below];
-                    let part = format!("{part}-cash:{n}");
-                    cash_transfers::cash(commands, art, n, place, 4, part, s, o);
-                }
-                let place = [x, y + (at::PIECE[0] - h) / 2., w, h];
-                target.piece.draw(commands, art, place, part, s, o);
+            let [x, y] = target.drawn();
+            let [w, h] = target.piece.size(at::PIECE[0]);
+            let [below, first, next] = at::CASH;
+            let part = format!("{part}-piece:1");
+            for n in 1..=target.enemy.holds {
+                let right = x + w + first + f32::from(n - 1) * next;
+                let place = [right - cash_transfers::CASH, y + below];
+                let part = format!("{part}-cash:{n}");
+                cash_transfers::cash(commands, art, n, place, 4, part, s, o);
             }
+            let place = [x, y + (at::PIECE[0] - h) / 2., w, h];
+            target.piece.draw(commands, art, place, part, s, o);
         }
     }
 }
@@ -585,12 +564,13 @@ mod tests {
         );
         let control = bare.observe();
         assert_eq!((control.revision, transfers(&control)), (3, 0));
-        let troop = "attack:remove:government:troops:holder";
+        // The one that holds Cash, beside the one that holds none.
+        let troop = "attack:remove:government:troops:holder:1";
         assert!(
             before
                 .choices
                 .iter()
-                .any(|c| c.action() == troop && !c.supported)
+                .any(|c| c.action() == troop && c.supported)
         );
         let id = "3:cash-transfer:las-villas:government:troops:1:to:government:police:1";
         assert!(matches!(session.submit(Directorio, 3, id), Err(Refused(_))));
@@ -620,7 +600,8 @@ mod tests {
     }
 
     /// The panel ends where the owner's accepted drawings of E do, in reference px
-    /// (`art/proposals/enemy-pieces/enemy-pieces.figcraft`).
+    /// (`art/proposals/enemy-pieces/enemy-pieces.figcraft`). Those of scenes 2 to 5 have a line more,
+    /// "Holding Cash", which went when Attack began to take the pieces that hold Cash (#805).
     #[test]
     fn the_panel_ends_where_the_accepted_drawings_do() {
         let ordinary: Board = &[("las-villas", &[D, D, D, T, T, P, P], &[])];
@@ -644,18 +625,32 @@ mod tests {
             &ATTACK[1..],
         ]
         .concat();
+        // 72 frame units at 2.7 to a reference px.
+        let holding_cash = 72. / 2.7;
         let mut wrong = vec![];
         for (scene, board, steps, agent, ends) in [
             ("1 an ordinary space", ordinary, &ATTACK[..], false, 940.),
-            ("2 four there", four, &ATTACK, false, 979.),
-            ("3 four there, an agent", four, &ATTACK, true, 1034.),
-            ("4 one there", three_elsewhere, &ATTACK, false, 979.),
+            ("2 four there", four, &ATTACK, false, 979. - holding_cash),
+            (
+                "3 four there, an agent",
+                four,
+                &ATTACK,
+                true,
+                1034. - holding_cash,
+            ),
+            (
+                "4 one there",
+                three_elsewhere,
+                &ATTACK,
+                false,
+                979. - holding_cash,
+            ),
             (
                 "5 one there, an agent",
                 three_elsewhere,
                 &ATTACK,
                 true,
-                1034.,
+                1034. - holding_cash,
             ),
             ("6 the second piece", police, &SECOND, false, 940.),
             ("7 Assassinate", police, &ASSASSINATE, false, 940.),
@@ -682,12 +677,9 @@ mod tests {
             LineName::Owner(faction) => faction.name(),
             LineName::Reason(reason) => reason,
         };
-        let pieces = line.targets.iter().flat_map(|target| {
-            let held = target.enemy.holds.iter();
-            held.map(|&cash| match cash {
-                0 => format!("{:?}", target.piece),
-                cash => format!("{:?}+{cash}", target.piece),
-            })
+        let pieces = line.targets.iter().map(|target| match target.enemy.holds {
+            0 => format!("{:?}", target.piece),
+            cash => format!("{:?}+{cash}", target.piece),
         });
         format!("{name}: {}", pieces.collect::<Vec<_>>().join(", "))
     }
@@ -704,20 +696,18 @@ mod tests {
     }
 
     /// What can be removed stands by owner, and what cannot by reason, in the order of the accepted
-    /// drawings. Pieces alike share one place, and those that hold other Cash have their own.
+    /// drawings. Pieces alike share one place, and those that hold other Cash have their own: they
+    /// can be removed as those without Cash can (R 3.3.3, 4.4.3).
     #[test]
     fn each_piece_stands_with_what_can_or_cannot_be_removed() {
         let (person, agent) = (seated(&[]), seated(&[Directorio]));
         let four: Board = &[("las-villas", &FULL, &[(T, 1), (P, 1), (MA, 1), (S, 1)])];
         let can = [
-            "Government: Troops, Police",
-            "26July: Underground(M26), Active(M26)",
-            "Syndicate: Underground(Syndicate), Active(Syndicate)",
+            "Government: Troops, Troops+1, Police, Police+1",
+            "26July: Underground(M26), Active(M26), Active(M26)+1",
+            "Syndicate: Underground(Syndicate), Underground(Syndicate)+1, Active(Syndicate)",
         ];
-        let cannot = [
-            "Holding Cash: Troops+1, Police+1, Active(M26)+1, Underground(Syndicate)+1",
-            "Other pieces first: Base(Government), OpenCasino",
-        ];
+        let cannot = ["Other pieces first: Base(Government), OpenCasino"];
         for (ui, heading) in [
             (&person, "CAN BE REMOVED · CLICK ONE"),
             (&agent, "CAN BE REMOVED"),
@@ -733,9 +723,8 @@ mod tests {
             [
                 "CAN BE REMOVED · CLICK ONE",
                 "CANNOT BE REMOVED NOW",
-                "Government: Troops, Police",
-                "Holding Cash: Police+1, Police+2",
-                "Government first: Underground(M26), Active(M26), Underground(Syndicate), Active(Syndicate)",
+                "Government: Troops, Police, Police+1, Police+2",
+                "Government first: Underground(M26), Active(M26), Underground(Syndicate), Underground(Syndicate)+1, Active(Syndicate)",
                 "Other pieces first: Base(Government), OpenCasino",
             ]
         );
@@ -758,7 +747,7 @@ mod tests {
                 ]
             );
         }
-        // Where every piece left to take holds Cash, nothing can be removed.
+        // Where every piece left to take holds Cash, each can be removed.
         let held: Board = &[(
             "las-villas",
             &[D, D, D, D, D, D, T, P, P],
@@ -767,8 +756,8 @@ mod tests {
         assert_eq!(
             listed(held, &ATTACK, &person),
             [
-                "CANNOT BE REMOVED NOW",
-                "Holding Cash: Troops+1, Police+1, Police+2",
+                "CAN BE REMOVED · CLICK ONE",
+                "Government: Troops+1, Police+1, Police+2",
             ]
         );
     }
@@ -802,11 +791,13 @@ mod tests {
             read(&SECOND, &[]),
             [
                 "attack:remove:government:troops | Government Troops | Remove Government Troop",
-                "attack:remove:government:police | Government Police | Remove Government Police, no Cash",
-                "attack:remove:government:police:holder | Government Police · holding 1 or 2 Cash · Cash blocks it | Cash blocks it",
+                "attack:remove:government:police | Government Police | Remove Government Police · no Cash",
+                "attack:remove:government:police:holder:1 | Government Police · holding 1 Cash | Remove Government Police · 1 Cash",
+                "attack:remove:government:police:holder:2 | Government Police · holding 2 Cash | Remove Government Police · 2 Cash",
                 "attack:remove:26july:underground | 26July Guerrilla · Underground · Government's pieces come first | Government's pieces come first",
                 "attack:remove:26july:active | 26July Guerrilla · Active · Government's pieces come first | Government's pieces come first",
                 "attack:remove:syndicate:underground | Syndicate Guerrilla · Underground · Government's pieces come first | Government's pieces come first",
+                "attack:remove:syndicate:underground:holder:1 | Syndicate Guerrilla · Underground · holding 1 Cash · Government first | Government's pieces come first",
                 "attack:remove:syndicate:active | Syndicate Guerrilla · Active · Government's pieces come first | Government's pieces come first",
                 "attack:remove:government:base | Government Base · after all its cubes | The Base comes last",
                 "attack:remove:syndicate:open-casino | Syndicate open Casino · safe while Syndicate Guerrillas, Troops or Police stay | The Casino is safe",
@@ -816,9 +807,9 @@ mod tests {
         assert_eq!(
             taken[1..5],
             [
-                "directorio:assassinate:target:government:police | Government Police | Remove Government Police, no Cash",
-                "directorio:assassinate:target:government:police:1 | Government Police · holding 1 Cash | Remove Government Police · Cash holder 1",
-                "directorio:assassinate:target:government:police:2 | Government Police · holding 2 Cash | Remove Government Police · Cash holder 2",
+                "directorio:assassinate:target:government:police | Government Police | Remove Government Police · no Cash",
+                "directorio:assassinate:target:government:police:holder:1 | Government Police · holding 1 Cash | Remove Government Police · 1 Cash",
+                "directorio:assassinate:target:government:police:holder:2 | Government Police · holding 2 Cash | Remove Government Police · 2 Cash",
                 "directorio:assassinate:target:government:base | Government Base | Remove Government Base",
             ]
         );
@@ -972,11 +963,11 @@ mod tests {
         games
     }
 
-    /// Where each Guerrilla of a faction that waits for the targeted one holds Cash, its words name
-    /// that Cash too, and still fit (#846).
+    /// A Guerrilla that holds Cash and waits for the targeted faction's pieces names its Cash too, and
+    /// its words still fit (#846).
     #[test]
-    fn the_words_of_a_waiting_faction_that_all_holds_cash_fit() {
-        let read = |faction: Faction, first: Faction, waiting: Kept, held: &[u8]| {
+    fn the_words_of_a_waiting_holder_fit() {
+        let read = |faction: Faction, first: Faction, waiting: Kept, held: &[u8]| -> Vec<String> {
             let own = |state| (faction, Kind::Guerrilla, state);
             let mut pieces = vec![own(State::Underground)];
             pieces.extend([own(State::Active); 5]);
@@ -992,30 +983,30 @@ mod tests {
             let view = game.observe();
             let block = choice::enemy_pieces(&view, &seated(&[])).unwrap();
             assert_eq!(block.too_wide(), [""; 0]);
-            let mut waits = block.targets().filter(|(line, _)| {
+            let waits = block.targets().filter(|(line, _)| {
                 line.name == LineName::Reason(format!("{} first", first.name()))
             });
-            let (_, target) = waits.next().expect("the waiting holders");
-            assert!(waits.next().is_none());
-            target.words()
+            waits.map(|(_, target)| target.words()).collect()
         };
         for (faction, waiting) in [(Directorio, [M, MA, S, SA]), (M26, [D, DA, S, SA])] {
             for waiting in waiting {
                 let others = Faction::ALL.into_iter();
                 for first in others.filter(|first| ![faction, waiting.0].contains(first)) {
                     for held in [&[1][..], &[1, 3]] {
-                        read(faction, first, waiting, held);
+                        assert_eq!(read(faction, first, waiting, held).len(), held.len());
                     }
                 }
             }
         }
         assert_eq!(
             read(Directorio, Government, S, &[1]),
-            "Syndicate Guerrilla · Underground · holding 1 Cash · Government first"
+            ["Syndicate Guerrilla · Underground · holding 1 Cash · Government first"]
         );
         assert_eq!(
             read(M26, Government, D, &[1, 3]),
-            "Directorio Guerrilla · Underground · holding 1 or 3 Cash · Government first"
+            [1, 3].map(|cash| format!(
+                "Directorio Guerrilla · Underground · holding {cash} Cash · Government first"
+            ))
         );
     }
 
@@ -1039,10 +1030,16 @@ mod tests {
                     for (id, held) in held {
                         let mut spaces = game.spaces.iter_mut();
                         let space = spaces.find(|space| space.id == *id).unwrap();
+                        // The roll has turned the attacker's Guerrillas Active, with their Cash.
+                        let pieces = &space.pieces;
                         let hold = |&((faction, kind, state), cash): &(Kept, u8)| CashHolder {
                             faction,
                             kind,
-                            state,
+                            state: if pieces.iter().any(|g| g.piece() == (faction, kind, state)) {
+                                state
+                            } else {
+                                State::Active
+                            },
                             cash,
                         };
                         space.cash = held.iter().map(hold).collect();
@@ -1081,9 +1078,9 @@ mod tests {
         });
         let wrong: Vec<&String> = read.iter().flat_map(|(wrong, _)| wrong).collect();
         assert_eq!(wrong, [""; 0]);
-        // The tallest: 1103 in the drawings' own scan, and 18 for the line of the closed Casino.
+        // No taller than the drawings' own scan, 1103, and 18 for the line of the closed Casino.
         let ends = read.into_iter().flat_map(|(_, ends)| ends);
         let lowest = ends.fold(0., f32::max);
-        assert!((lowest - 1121.).abs() < 1., "{lowest}");
+        assert!(lowest <= 1121., "{lowest}");
     }
 }

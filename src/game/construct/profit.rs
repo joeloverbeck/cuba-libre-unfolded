@@ -708,18 +708,11 @@ impl Game {
             Some(if place == close {
                 place.clone()
             } else {
-                let cash_blocks = place.part_of(Gist::CashBlocks).is_some()
-                    || close.part_of(Gist::CashBlocks).is_some();
-                let said = Said::words(format!(
+                Said::words(format!(
                     "Place Cash: {} Close: {}",
                     place.words_alone(),
                     close.words_alone()
-                ));
-                if cash_blocks {
-                    said.gist(Gist::CashBlocks)
-                } else {
-                    said
-                }
+                ))
             })
         } else {
             None

@@ -23,7 +23,7 @@ use State::*;
 
 type Piece = (Faction, Kind, State);
 
-fn holding(mut start: Start, space: &str, held: &[(Piece, u8)]) -> Start {
+pub(super) fn holding(mut start: Start, space: &str, held: &[(Piece, u8)]) -> Start {
     let space = start.spaces.iter_mut().find(|s| s.id == space).unwrap();
     space.cash.extend(
         held.iter()
@@ -46,7 +46,7 @@ fn space<'a>(played: &'a Match, id: &str) -> &'a Space {
         .expect("known space")
 }
 
-fn held_in(played: &Match, id: &str) -> Vec<(Faction, Kind, State, u8)> {
+pub(super) fn held_in(played: &Match, id: &str) -> Vec<(Faction, Kind, State, u8)> {
     let mut found: Vec<_> = space(played, id)
         .cash
         .iter()
@@ -56,7 +56,7 @@ fn held_in(played: &Match, id: &str) -> Vec<(Faction, Kind, State, u8)> {
     found
 }
 
-fn assert_cash_clean(view: &Observation) {
+pub(super) fn assert_cash_clean(view: &Observation) {
     assert_eq!(cash_faults(view), Vec::<String>::new());
 }
 
@@ -1118,7 +1118,7 @@ fn limited_garrison_free_assault_seizes_and_format_65_save_is_refused_intact() {
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 65; this build reads format 66"),
+        error.contains("in format 65; this build reads format 67"),
         "{error}"
     );
     assert_eq!(files(), before);

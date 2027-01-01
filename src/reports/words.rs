@@ -129,7 +129,7 @@ fn terror_headline_counts_a_space_with_assassinate_once() {
                     state: State::Ordinary,
                     count: 1,
                 },
-                cash: None,
+                cash: vec![],
             },
         },
     ];
@@ -203,6 +203,10 @@ pub(super) fn summary(faction: Faction, items: &[Item]) -> Option<String> {
                 kidnap.die,
                 taken(kidnap)
             )),
+            Item::Ransom { space, ransom } => Some(format!(
+                "Kidnap in {space}: 26July takes 1 Cash from {} and rolls nothing.",
+                ransom.target().name()
+            )),
             Item::Granted(beneficiary) => Some(format!(
                 "{} grants the free Rally to {}.",
                 faction.name(),
@@ -231,6 +235,12 @@ fn taken(kidnap: &Kidnap) -> String {
         return format!("{name} has no Resources to take");
     }
     format!("26July takes {} from {name}", resources(kidnap.proceeds))
+}
+
+/// `lines`, then where the Cash of the pieces that left went.
+fn with_cash(mut lines: Vec<String>, cash: &[crate::CashDisposition]) -> Vec<String> {
+    lines.extend(cash.iter().map(crate::CashDisposition::report_sentence));
+    lines
 }
 
 /// The Twelve's zero result, a local policy (`docs/local-rule-policies.md`).
@@ -262,9 +272,10 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
             Item::TwelveReturn {
                 space: Some(space),
                 groups,
+                cash,
             } => Some(article(
                 format!("The Twelve in {space}"),
-                groups
+                with_cash(groups
                     .iter()
                     .map(|group| {
                         format!(
@@ -274,7 +285,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                             verb(group.count, "returns", "return")
                         )
                     })
-                    .collect(),
+                    .collect(), cash),
             )),
             Item::FangioShaded {
                 lines, available, ..
@@ -368,14 +379,14 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 lines.push(format!("{} paid {}.", faction.name(), crate::resources(*paid)));
                 Some(article("March", lines))
             }
-            Item::Infiltrate { space, cube, replaced } => {
+            Item::Infiltrate { space, cube, replaced, cash } => {
                 let piece = super::kind_name(*cube, 1);
                 let effect = if *replaced {
                     format!("26July returned one Government {piece} to Available Forces and placed one Available Underground Guerrilla.")
                 } else {
                     format!("26July returned one Government {piece} to Available Forces.")
                 };
-                Some(article(format!("Infiltrate in {space}"), vec![effect]))
+                Some(article(format!("Infiltrate in {space}"), with_cash(vec![effect], cash)))
             }
             Item::Subvert {
                 space,
@@ -462,7 +473,20 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     article(format!("Target removed in {space}"), vec![format!("{count} {kind} returned to {owner} Available Forces.")])
                 })
             }
+            Item::AttackCash { space, cash } => {
+                Some(article(format!("Cash in {space}"), with_cash(vec![], cash)))
+            }
             Item::Kidnap { space, kidnap } => Some(kidnapped(space, kidnap)),
+            Item::Ransom { space, ransom } => {
+                let mut lines = vec![
+                    "Nothing is rolled (R 4.3.3).".into(),
+                    format!("{}.", ransom.transfer.sentence(space)),
+                ];
+                if ransom.closed_casino {
+                    lines.push("1 open Casino closes.".into());
+                }
+                Some(article(format!("Kidnap in {space}"), lines))
+            }
             Item::Terror {
                 space,
                 paid,
@@ -494,7 +518,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
             }
             Item::Assassinate { space, outcome } => {
                 let mut lines = vec![outcome.effect()];
-                lines.extend(outcome.cash_effect());
+                lines = with_cash(lines, &outcome.cash);
                 Some(article(format!("Assassinate in {space}"), lines))
             }
             Item::TrainPlace {
@@ -599,7 +623,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         "Active Guerrillas",
                     )
                 )];
-                lines.extend(cash.iter().map(crate::CashDisposition::report_sentence));
+                lines = with_cash(lines, cash);
                 Some(article(format!("Free Assault in {space}"), lines))
             }
             Item::SweepMoves {
@@ -660,7 +684,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         verb(*closed, "Casino closes", "Casinos close")
                     ));
                 }
-                lines.extend(cash.iter().map(crate::CashDisposition::report_sentence));
+                lines = with_cash(lines, cash);
                 Some(article(format!("Assault in {space}"), lines))
             }
             Item::Construct {
@@ -739,6 +763,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 paid,
                 balance,
                 pieces: bribed,
+                cash,
             } => {
                 let mut lines = vec![pays(Faction::Syndicate, *paid, *balance)];
                 lines.extend(bribed.iter().map(|row| {
@@ -762,7 +787,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                         }
                     }
                 }));
-                Some(article(format!("Bribe in {space}"), lines))
+                Some(article(format!("Bribe in {space}"), with_cash(lines, cash)))
             }
             Item::Shaded { flips } => {
                 let mut lines: Vec<String> = flips

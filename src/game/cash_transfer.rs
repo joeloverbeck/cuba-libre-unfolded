@@ -23,8 +23,6 @@ const UNCHANGED: &str = "The receiving piece is like the one that holds the Cash
 const REPEATS: &str = "Another transfer offered here leaves the same position: pieces of one kind and face are alike (R 4.5.2).";
 const CLOSED: &str =
     "This build plays Cash transfers until the card settles (local policy; R 4.5.2).";
-const ASSASSINATE_ASKS: &str =
-    "Assassinate asks where the Cash of this piece goes; that answer comes first (R 4.4.3, 4.5.2).";
 
 /// Whether `action` transfers Cash, or names a holder whose Cash cannot be transferred.
 pub(crate) fn is_transfer(action: &str) -> bool {
@@ -38,7 +36,8 @@ pub(crate) fn receiver_without_amount(rest: &str) -> &str {
 }
 
 /// One Cash transfer: the piece that held the Cash and the piece that receives it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CashTransfer {
     pub from: CashPlacement,
     pub to: CashPlacement,
@@ -61,7 +60,7 @@ impl CashTransfer {
 
     /// The transfer as an ON COMMIT item: who holds the Cash and who receives it, whose
     /// faction then owns it.
-    fn item(&self, space: &str) -> ResultItem {
+    pub(crate) fn item(&self, space: &str) -> ResultItem {
         let held = [Shown::holder(&self.from), Shown::cash(self.cash)];
         ResultItem::new(self.sentence(space))
             .drawn(PieceLine::new(space, held).into_pieces([Shown::holder(&self.to)]))
@@ -114,19 +113,12 @@ pub(crate) struct Held {
     repeats: Vec<(CashPlacement, u8)>,
     /// Transfers that would leave the space unchanged (pieces like the holder).
     unchanged: Vec<(CashPlacement, u8)>,
-    /// Whether Assassinate's current target was skipped as a receiver in this space.
-    blocked_by_assassinate: bool,
 }
 
 impl Held {
     /// Whether any transfer left the space unchanged (only pieces like the holder beside it).
     pub(crate) fn alike(&self) -> bool {
         !self.unchanged.is_empty()
-    }
-
-    /// Whether Assassinate's target stood beside this holder and was excluded as a receiver.
-    pub(crate) fn blocked_by_assassinate(&self) -> bool {
-        self.blocked_by_assassinate
     }
 
     /// The action that transfers `amount` of this holder's Cash to `to` (omitting `:amount:`
@@ -154,21 +146,15 @@ impl Receiver {
     /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
     /// alike but for their Cash, so the amount says which one is meant.
     pub(crate) fn label(&self) -> String {
-        holding(held_piece(self.at.piece()), &[self.holds])
+        holding(held_piece(self.at.piece()), self.holds)
     }
 }
 
 /// Every Cash holder in `space` with the transfers its Cash may make: any number of its
-/// markers (1..=held) to any other Guerrilla or cube there (R 4.5.2), excluding a piece
-/// currently being removed by Assassinate (and its group as givers, since only holder order
-/// tells them apart), and pausing the space while another action's Cash-removal question is
-/// open there (#804). Transfers that leave the space unchanged, or that leave the same
-/// position as one before them (#824), are withheld.
-pub(crate) fn held(
-    space: &Space,
-    assassinated: Option<&CashPlacement>,
-    paused_space: Option<&str>,
-) -> Vec<Held> {
+/// markers (1..=held) to any other Guerrilla or cube there (R 4.5.2). There are none in the space
+/// that an open Cash question is about (#804). Transfers that leave the space unchanged, or that
+/// leave the same position as one before them (#824), are withheld.
+pub(crate) fn held(space: &Space, paused_space: Option<&str>) -> Vec<Held> {
     if paused_space == Some(space.id.as_str()) {
         return vec![];
     }
@@ -179,21 +165,11 @@ pub(crate) fn held(
         .filter_map(|at| {
             let total = space.held_by(&at);
             let holder = at.holder?;
-            if assassinated
-                .is_some_and(|asked| asked.space == at.space && asked.piece() == at.piece())
-            {
-                return None;
-            }
             let beside = space.without(&Pick::holder(at.piece(), holder))?;
             let mut moves = vec![];
             let mut repeats = vec![];
             let mut unchanged = vec![];
-            let mut blocked_by_assassinate = false;
             for to in cash_holders(&beside) {
-                if assassinated.is_some_and(|asked| asked == &to) {
-                    blocked_by_assassinate = true;
-                    continue;
-                }
                 let holds = beside.held_by(&to);
                 for amount in 1..=total {
                     let after = holders_after(space, &at, &to, amount);
@@ -219,8 +195,26 @@ pub(crate) fn held(
                 moves,
                 repeats,
                 unchanged,
-                blocked_by_assassinate,
             })
+        })
+        .collect()
+}
+
+/// Each way for 1 marker of `target`'s Cash in `space` to go to a 26July Guerrilla there, for
+/// Kidnap's Cash Ransom (R 4.3.3), without those that leave the same position.
+pub(super) fn ransoms(space: &Space, target: Faction) -> Vec<CashTransfer> {
+    let takes = |to: &CashPlacement| (to.faction, to.kind) == (Faction::M26, Kind::Guerrilla);
+    let holders = held(space, None).into_iter();
+    holders
+        .filter(|held| held.at.faction == target)
+        .flat_map(|held| {
+            let one = held.moves.into_iter().filter(|way| way.amount == 1);
+            one.filter(|way| takes(&way.to.at))
+                .map(move |way| CashTransfer {
+                    from: held.at.clone(),
+                    to: way.to.at,
+                    cash: 1,
+                })
         })
         .collect()
 }
@@ -273,12 +267,11 @@ fn resolve_amount(total: u8, explicit: Option<u8>) -> Option<u8> {
 fn pieces_named(
     spaces: &[Space],
     action: &str,
-    assassinated: Option<&CashPlacement>,
     paused_space: Option<&str>,
 ) -> Option<(Held, CashPlacement, u8)> {
     let (id, from, to, explicit_amount) = parse_action(action)?;
     let space = spaces.iter().find(|s| s.id == id)?;
-    let held = held(space, assassinated, paused_space)
+    let held = held(space, paused_space)
         .into_iter()
         .find(|held| held.at == from)?;
     let amount = resolve_amount(held.cash, explicit_amount)?;
@@ -289,11 +282,9 @@ fn pieces_named(
 fn named(
     spaces: &[Space],
     action: &str,
-    assassinated: Option<&CashPlacement>,
     paused_space: Option<&str>,
 ) -> Result<CashTransfer, &'static str> {
-    let (held, to, amount) =
-        pieces_named(spaces, action, assassinated, paused_space).ok_or(NOT_THERE)?;
+    let (held, to, amount) = pieces_named(spaces, action, paused_space).ok_or(NOT_THERE)?;
     if held
         .moves
         .iter()
@@ -323,8 +314,8 @@ pub(crate) fn transferred_cash(before: &[Space], action: &str) -> Option<CashTra
         return None;
     }
     let amount = resolve_amount(total, explicit_amount)?;
-    // Verify `to` exists in `beside` without needing Assassinate context (reports replay
-    // accepted decisions that already passed `named`).
+    // Verify `to` exists in `beside`: reports replay accepted decisions that
+    // already passed `named`.
     let beside = space.without(&Pick::holder(from.piece(), from.holder?))?;
     cash_holders(&beside).contains(&to).then_some(CashTransfer {
         from,
@@ -351,12 +342,12 @@ impl Game {
         !self.card_settled()
     }
 
-    /// Whether Assassinate asks where this holder's Cash goes. Its answers are the transfer, and
-    /// one made beside them would leave the question without its Cash. Holders in one group are
-    /// told apart by their order alone, so it covers the group.
-    fn assassinate_asks_about(&self, held: &CashPlacement) -> bool {
-        self.assassinated_holder()
-            .is_some_and(|asked| asked.space == held.space && asked.piece() == held.piece())
+    /// The space whose Cash an open question is about. No transfer is made there until it is
+    /// answered (local policy, #804).
+    fn paused_by_cash(&self) -> Option<&str> {
+        self.cash_removal
+            .as_ref()
+            .map(|removal| removal.space.as_str())
     }
 
     /// Each Cash owner's transfers, whichever faction decides now: one choice for each
@@ -369,10 +360,9 @@ impl Game {
         }
         let mut choices = vec![];
         let effect = "It costs nothing, moves no piece and leaves the open decision as it is.";
-        let assassinated = self.assassinated_holder();
-        let paused = self.pending_cash_removal_space().map(|(space, _)| space);
+        let paused = self.paused_by_cash();
         for space in &self.spaces {
-            for held in held(space, assassinated, paused) {
+            for held in held(space, paused) {
                 let cash = held.cash;
                 let giver = held_piece(held.at.piece());
                 let mut offer = |to: Option<(&CashPlacement, u8)>, label: String, said: Said| {
@@ -388,19 +378,7 @@ impl Game {
                         cash_words(cash),
                         space.name
                     );
-                    let why = if held.blocked_by_assassinate() {
-                        if held.alike() {
-                            format!(
-                                "Only pieces like the one that holds the Cash and Assassinate's target are in {}, and Assassinate's Cash question comes first (R 4.4.3).",
-                                space.name
-                            )
-                        } else {
-                            format!(
-                                "The only other Guerrilla or cube in {} is Assassinate's target, whose Cash question comes first (R 4.4.3).",
-                                space.name
-                            )
-                        }
-                    } else if held.alike() {
+                    let why = if held.alike() {
                         format!(
                             "Only pieces like the one that holds the Cash are in {}, so a transfer would change nothing.",
                             space.name
@@ -464,42 +442,31 @@ impl Game {
         if !self.cash_transfers_open() {
             return Some(CLOSED.into());
         }
-        if let Some((id, from, to, _)) = parse_action(action) {
-            if let Some((paused_id, question_action)) = self.pending_cash_removal_space()
-                && paused_id == id
-            {
-                return Some(format!(
-                    "{} asks where the Cash in {} goes; that answer comes first ({}; local policy, #804).",
-                    question_action.name(),
-                    self.space_named(paused_id).name,
-                    question_action.rule()
-                ));
-            }
-            if self.assassinate_asks_about(&from)
-                || self.assassinated_holder().is_some_and(|asked| asked == &to)
-            {
-                return Some(ASSASSINATE_ASKS.into());
-            }
+        if let Some((id, ..)) = parse_action(action)
+            && let Some(removal) = &self.cash_removal
+            && removal.space == id
+        {
+            return Some(format!(
+                "{} asks where the Cash in {} goes; that answer comes first ({}; local policy, #804).",
+                removal.action.name(),
+                self.space_named(id).name,
+                removal.action.rule()
+            ));
         }
-        let assassinated = self.assassinated_holder();
-        let paused = self.pending_cash_removal_space().map(|(space, _)| space);
-        named(&self.spaces, action, assassinated, paused)
-            .err()
-            .map(str::to_owned)
+        let paused = self.paused_by_cash();
+        named(&self.spaces, action, paused).err().map(str::to_owned)
     }
 
     /// Moves the Cash the checked transfer `action` names. Nothing else changes.
     pub(super) fn apply_cash_transfer(&mut self, action: &str) -> Result<(), String> {
-        let assassinated = self.assassinated_holder().cloned();
-        let paused = self
-            .pending_cash_removal_space()
-            .map(|(space, _)| space.to_owned());
-        let transfer = named(
-            &self.spaces,
-            action,
-            assassinated.as_ref(),
-            paused.as_deref(),
-        )?;
+        let paused = self.paused_by_cash().map(str::to_owned);
+        let transfer = named(&self.spaces, action, paused.as_deref())?;
+        self.move_cash(transfer);
+        Ok(())
+    }
+
+    /// Moves the Cash of `transfer`, a checked one, and keeps the open selections with it.
+    pub(super) fn move_cash(&mut self, transfer: CashTransfer) {
         let space = self
             .spaces
             .iter_mut()
@@ -513,6 +480,5 @@ impl Game {
             left: false,
             to: CashDestination::Holder(transfer.to),
         });
-        Ok(())
     }
 }

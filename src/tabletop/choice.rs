@@ -607,6 +607,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 {
                     "Remove the selection".into()
                 }
+                act if let Some(ransom) = crate::game::terror::ransom_commit(view, act) => ransom,
                 _ => c.label.clone(),
             },
             action: Action::Commit(c.owner, view.revision),
@@ -888,9 +889,9 @@ fn map_event_subtitle(view: &Observation, agent: bool) -> String {
 
 /// Whether The Twelve's shaded Event is open: its spaces are chosen on the map.
 fn twelve_open(view: &Observation) -> bool {
-    view.the_twelve
-        .as_ref()
-        .is_some_and(|event| event.removal.is_none())
+    // While its Cash is asked about, the mix is chosen (#805).
+    let event = view.the_twelve.as_ref();
+    event.is_some_and(|event| event.removal.is_none()) && view.cash_question.is_none()
 }
 
 /// Whether the open Event has a space to act on: some Guerrilla is on the map.
@@ -1729,25 +1730,27 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
         return giver_decides(giver);
     }
     if view.kidnap_open {
-        if let Some(roll) = view
+        // A ransom that the Terror waits for says what is missing.
+        let mut commits = view
             .choices
             .iter()
-            .find(|c| c.action() == "kidnap:roll" && !c.supported)
-        {
-            return roll.explanation.clone();
+            .filter(|c| c.action().starts_with("kidnap:ransom"));
+        if let Some(refused) = commits.find(|c| !c.supported) {
+            return refused.explanation.clone();
         }
-        return "Roll the die for Kidnap, or cancel it.".into();
+        let ransom = view.kidnap_stakes.as_ref().filter(|stakes| stakes.ransom());
+        return match ransom {
+            Some(stakes) => format!(
+                "Choose the Guerrilla that takes 1 Cash from {}, or cancel Kidnap.",
+                stakes.target.name()
+            ),
+            None => "Roll the die for Kidnap, or cancel it.".into(),
+        };
     }
     if let Some(phase) = view.assassinate_phase {
         return match phase {
             AssassinatePhase::Space => "Choose an Assassinate space on the map.",
             AssassinatePhase::Target => "Choose one enemy piece to remove or close.",
-            AssassinatePhase::CashOwner => {
-                "Transfer the target's Cash or remove it for Directorio."
-            }
-            AssassinatePhase::Commandeer => {
-                "Choose a Directorio Guerrilla to hold the removed Cash."
-            }
         }
         .into();
     }
@@ -1804,6 +1807,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
             crate::CashQuestionPhase::Seize => {
                 format!("Choose a Government cube in {space} to receive the seized Cash.")
             }
+            crate::CashQuestionPhase::Take => format!("{}.", q.receiver_words(space)),
         };
         return PanelText::instructed("cash-question-line", line);
     }
@@ -2929,9 +2933,8 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
     if let Some(q) = &view.cash_question {
         let space = view.space_name(&q.space);
         let action = match q.action {
-            crate::CashQuestionAction::Assault => "Assault",
             crate::CashQuestionAction::GarrisonAssault => "Free Assault",
-            crate::CashQuestionAction::AirStrike => "Air Strike",
+            action => action.name(),
         };
         return if q.total > 1 {
             format!("{action} · {space} · {}/{}", q.marker, q.total)
@@ -3190,6 +3193,11 @@ pub(super) fn committed_done(view: &Observation) -> Results {
         id
     };
     for step in &view.committed_steps {
+        let removed = step.removed_cash().iter().enumerate();
+        let removed = |part: String| -> Results {
+            let name = |n: usize| format!("{part}:{}", n + 1);
+            removed.map(|(n, went)| (name(n), went.done())).collect()
+        };
         let (part, cash) = match step {
             CommittedStep::Train(paid) => (format!("train-done:{}", paid.space), vec![]),
             CommittedStep::TrainBase(base) => {
@@ -3207,39 +3215,24 @@ pub(super) fn committed_done(view: &Observation) -> Results {
             CommittedStep::GarrisonActivation(act) => {
                 (format!("garrison-activate:{}", act.space), vec![])
             }
-            CommittedStep::GarrisonAssault(done) => {
-                let moved = done.cash_items().into_iter().enumerate();
-                (
-                    "garrison-assault-done".to_owned(),
-                    moved
-                        .map(|(n, item)| (format!("garrison-assault-cash:{}", n + 1), item))
-                        .collect(),
-                )
-            }
+            CommittedStep::GarrisonAssault(_) => (
+                "garrison-assault-done".to_owned(),
+                removed("garrison-assault-cash".into()),
+            ),
             CommittedStep::SweepPaid { .. } => ("sweep-paid".to_owned(), vec![]),
             CommittedStep::SweepMove(_) => (move_id("sweep"), vec![]),
             CommittedStep::SweepActivation(act) => {
                 (format!("sweep-activate:{}", act.space), vec![])
             }
-            CommittedStep::Assault(paid) => {
-                let moved = paid.cash_items().into_iter().enumerate();
-                (
-                    format!("assault-record:{}", paid.space),
-                    moved
-                        .map(|(n, item)| (format!("assault-cash:{}:{}", paid.space, n + 1), item))
-                        .collect(),
-                )
-            }
+            CommittedStep::Assault(paid) => (
+                format!("assault-record:{}", paid.space),
+                removed(format!("assault-cash:{}", paid.space)),
+            ),
             CommittedStep::Transport(_) => ("transport-done".to_owned(), vec![]),
-            CommittedStep::AirStrike(done) => {
-                let moved = done.cash_items().into_iter().enumerate();
-                (
-                    "air-strike-done".to_owned(),
-                    moved
-                        .map(|(n, item)| (format!("air-strike-cash:{}", n + 1), item))
-                        .collect(),
-                )
-            }
+            CommittedStep::AirStrike(_) => (
+                "air-strike-done".to_owned(),
+                removed("air-strike-cash".into()),
+            ),
             CommittedStep::Reprisal(_) => ("reprisal-done".to_owned(), vec![]),
             CommittedStep::MarchPaid(_) => ("march-paid".to_owned(), vec![]),
             CommittedStep::MarchMove(..) => (move_id("march"), vec![]),
@@ -3247,9 +3240,16 @@ pub(super) fn committed_done(view: &Observation) -> Results {
                 (format!("terror-done:{}", resolved.space), vec![])
             }
             CommittedStep::Kidnap(_) => ("kidnap-done".to_owned(), vec![]),
-            CommittedStep::Attack(_, attacked) => {
-                (format!("attack-done:{}", attacked.space), vec![])
+            CommittedStep::Ransom(ransom) => {
+                let space = view.spaces.iter().find(|space| space.id == ransom.space());
+                let moved = space.map(|space| ransom.transfer.item(&space.name));
+                let moved = moved.map(|item| ("kidnap-cash-done".to_owned(), item));
+                ("kidnap-done".to_owned(), moved.into_iter().collect())
             }
+            CommittedStep::Attack(_, attacked) => (
+                format!("attack-done:{}", attacked.space),
+                removed(format!("attack-cash:{}", attacked.space)),
+            ),
             CommittedStep::Rally(_, paid) => {
                 let moved = paid.cash_done().into_iter().enumerate();
                 let part = |n| format!("rally-cash:{}:{}", paid.space, n + 1);
@@ -3258,16 +3258,15 @@ pub(super) fn committed_done(view: &Observation) -> Results {
                     moved.map(|(n, item)| (part(n), item)).collect(),
                 )
             }
-            CommittedStep::Infiltrate(_) => ("infiltrate-done".to_owned(), vec![]),
+            CommittedStep::Infiltrate(_) => (
+                "infiltrate-done".to_owned(),
+                removed("infiltrate-cash".into()),
+            ),
             CommittedStep::Subvert(_) => ("subvert-done".to_owned(), vec![]),
-            CommittedStep::Assassinate(done) => {
-                let cash = done.cash_item().into_iter();
-                (
-                    "assassinate-done".to_owned(),
-                    cash.map(|item| ("assassinate-cash-done".to_owned(), item))
-                        .collect(),
-                )
-            }
+            CommittedStep::Assassinate(_) => (
+                "assassinate-done".to_owned(),
+                removed("assassinate-cash".into()),
+            ),
         };
         items.push((part, step.done(&view.spaces)));
         items.extend(cash);
@@ -3303,7 +3302,10 @@ pub(super) fn panel_title(view: &Observation) -> String {
     if let Some(q) = &view.cash_question {
         return match q.phase {
             crate::CashQuestionPhase::Owner => format!("{} · Cash", view.owner.name()),
-            crate::CashQuestionPhase::Seize => "Government · Seizure".into(),
+            crate::CashQuestionPhase::Seize | crate::CashQuestionPhase::Take => {
+                let taking = q.taking.map_or("Cash", crate::Taking::name);
+                format!("{} · {taking}", view.owner.name())
+            }
         };
     }
     if view.infiltrate_open {
@@ -3448,17 +3450,12 @@ fn refusal_pill(view: &Observation, choice: &Choice) -> Option<&'static str> {
         Refusal::NeedsTransfer => "NEED FUNDS",
         Refusal::PayFirst => "PAY FIRST",
         Refusal::EarlierStep => earlier_step(view, choice).0,
-        Refusal::CashBlocked
-        | Refusal::OtherOperation
-        | Refusal::Rules
-        | Refusal::NoGuerrilla
-        | Refusal::NoSpace => "UNAVAILABLE",
+        Refusal::OtherOperation | Refusal::Rules | Refusal::NoGuerrilla | Refusal::NoSpace => {
+            "UNAVAILABLE"
+        }
         Refusal::Chosen => "CHOSEN",
     })
 }
-
-/// What the panel says of a piece whose Cash stops the action.
-pub(super) const CASH_BLOCKS: &str = "Cash blocks it";
 
 /// What the commit reads for a pinned choice that the rules refuse (CHOICE.md, "Refused
 /// rows").
@@ -3472,7 +3469,6 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
     };
     match refusal(choice) {
         Refusal::NotBuilt => "Not built yet".into(),
-        Refusal::CashBlocked => CASH_BLOCKS.into(),
         Refusal::PayFirst => "Pay for one space first".into(),
         Refusal::NoGuerrilla => "No Guerrilla on the map".into(),
         Refusal::NoSpace if choice.opens_construct() => "No space for Construct".into(),
@@ -3499,14 +3495,10 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
         attack::AMBUSH if view.attack.is_none() => {
             ("DURING ATTACK", Some("Select an Attack space first"))
         }
-        "terror:kidnap" if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         "terror:kidnap" => (
             "OFFERED ONCE TERROR IS CHOSEN",
             Some("Kidnap is offered once Terror is chosen"),
         ),
-        "kidnap:roll" if choice.part(crate::Gist::CashBlocks).is_some() => {
-            ("NOT YET", Some("The target gives away all its Cash here"))
-        }
         "directorio:ambush" => ("WITH ATTACK", None),
         act if special_activities::SPECIAL_ACTIVITIES
             .iter()
@@ -3536,7 +3528,6 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
                 _ => "Choose other cubes first",
             }),
         ),
-        bribe::COMMIT if choice.part(crate::Gist::CashBlocks).is_some() => ("NOT YET", None),
         bribe::COMMIT => ("CHOOSE FIRST", Some("Choose a second piece first")),
         fangio_shaded::COMMIT => match &view.fangio_shaded {
             Some(event) if !event.obsolete.is_empty() => {

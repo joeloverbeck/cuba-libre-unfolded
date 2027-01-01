@@ -330,25 +330,23 @@ impl Decision {
                 } else {
                     "your Cash".to_owned()
                 };
+                let (action, rule) = (q.action.name(), q.action.rule());
                 match (yours, q.phase) {
                     (true, crate::CashQuestionPhase::Owner) => format!(
-                        "Before {} removes your piece in {space_name}, choose where {marker} goes or let it go ({}).",
-                        q.action.name(),
-                        q.action.rule()
+                        "Before {action} removes your piece in {space_name}, choose where {marker} goes or let it go ({rule})."
                     ),
                     (true, crate::CashQuestionPhase::Seize) => format!(
-                        "Choose a Government cube in {space_name} to receive seized Cash ({}).",
-                        q.action.rule()
+                        "Choose a Government cube in {space_name} to receive seized Cash ({rule})."
                     ),
+                    (true, crate::CashQuestionPhase::Take) => {
+                        format!("{} ({rule}).", q.receiver_words(space_name))
+                    }
                     (false, crate::CashQuestionPhase::Owner) => format!(
-                        "{decider} chooses where its Cash in {space_name} goes before {} removes its piece ({}).",
-                        q.action.name(),
-                        q.action.rule()
+                        "{decider} chooses where its Cash in {space_name} goes before {action} removes its piece ({rule})."
                     ),
-                    (false, crate::CashQuestionPhase::Seize) => format!(
-                        "Government chooses a cube in {space_name} to receive seized Cash ({}).",
-                        q.action.rule()
-                    ),
+                    (false, crate::CashQuestionPhase::Seize | crate::CashQuestionPhase::Take) => {
+                        q.taker_note(decider, space_name)
+                    }
                 }
             }
             Stands::Open

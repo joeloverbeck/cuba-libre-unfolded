@@ -10,8 +10,7 @@
 //! positions keep shut in each role (`NEVER`), once by the faction.
 //!
 //! Not read: which choices the Events of cards 19 to 21 offer, and what they do to the map. Tests
-//! of their own assert that. What Cash blocks is let off where the game refuses it for that
-//! reason, until #804 and #805 let holders leave or be taken.
+//! of their own assert that.
 use super::{
     card_17_whole::{
         Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces,
@@ -23,8 +22,8 @@ use super::{
     shuffled_deck::{events, order},
 };
 use cuba_libre_unfolded::{
-    CashHolder, Faction, Game, Group, Kind, Observation, Refusal, Space, Start, State, Terrain,
-    save::Session,
+    BribeEffect, CashHolder, CashQuestionAction, Faction, Game, Group, Kind, Observation, Refusal,
+    Space, Start, State, Terrain, save::Session,
 };
 use serde_json::json;
 use std::{
@@ -94,10 +93,7 @@ fn wanted() -> BTreeSet<Wanted> {
     };
     let on_17 = playable(NEVER, Positions::Card17).into_iter();
     let on_17: BTreeSet<Wanted> = on_17.map(|cell| Wanted::on(17, cell)).collect();
-    let cells = playable(&never, Positions::WholeDeck)
-        .into_iter()
-        // Only Cash Ransom waits for stage 3.
-        .filter(|(_, _, name)| name != "Terror with Kidnap: takes Cash");
+    let cells = playable(&never, Positions::WholeDeck).into_iter();
     let mut wanted: BTreeSet<Wanted> = cells
         .filter(|(_, _, name)| !name.starts_with("Event"))
         .map(|cell| Wanted::on(17, cell))
@@ -551,8 +547,17 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
         );
         return;
     }
+    // A removal may take a holder, unless its choice says that its piece has no Cash.
+    let mut chosen = before.choices.iter().filter(|c| c.action() == action);
+    let bare = chosen.any(|c| c.pick.as_deref() == Some("no Cash"));
+    let mut bribed = before.bribe.iter().flat_map(|bribe| &bribe.pieces);
+    let bribes_a_holder = bribed.any(|p| p.effect == BribeEffect::Remove && p.cash > 0);
     let turns = match words[..] {
-        ["terror" | "attack", ..] | ["bribe", "commit"] | ["resolve-shaded"] => true,
+        // These say where the Cash of a removed piece goes (`cash_goes_by_the_rules`).
+        [_, "cash" | "take", ..] => false,
+        ["attack", "remove", ..] | ["infiltrate", _, _, ..] => bare,
+        ["bribe", "commit"] => !bribes_a_holder,
+        ["terror" | "attack", ..] | ["resolve-shaded"] => true,
         ["garrison" | "sweep", "activate", ..] | ["march", ..] => true,
         ["paid-rally" | "rally", _, how, ..] => how == "flip",
         _ => false,
@@ -572,6 +577,69 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
         view.spaces.iter().map(under).collect::<Vec<_>>()
     };
     assert_eq!(held(before), held(after), "the Cash after {action}");
+}
+
+/// A question about the Cash of pieces that `acting` removes: their owners may give it to a Guerrilla
+/// or cube in the space (R 4.5.2). 26July and Directorio place what is let go with a Guerrilla of
+/// their own there (R 3.3.3, 4.3.1, 4.4.3), Government by Assault with its cube (R 3.2.2, 3.2.4), and
+/// Syndicate with any Guerrilla or cube, or nowhere (R 4.5.4). No answer moves Cash in another space.
+fn cash_goes_by_the_rules(
+    before: &Observation,
+    acting: Faction,
+    action: &str,
+    after: &Observation,
+) {
+    let Some(question) = &before.cash_question else {
+        return;
+    };
+    let holds = [Kind::Guerrilla, Kind::Troops, Kind::Police];
+    let answers = before.choices.iter().filter(|c| c.supported);
+    for choice in answers.filter(|c| !c.action().starts_with("cash-transfer:")) {
+        let words: Vec<_> = choice.action().split(':').collect();
+        let named = |at: usize| {
+            let faction = Faction::ALL.into_iter().find(|f| f.slug() == words[at + 1]);
+            let kind = match words.get(at + 2) {
+                Some(&"troops") => Kind::Troops,
+                Some(&"police") => Kind::Police,
+                _ => Kind::Guerrilla,
+            };
+            (faction.unwrap(), kind)
+        };
+        let at = |word| words.iter().position(|w| *w == word);
+        let allowed = if let Some(at) = at("transfer") {
+            let (faction, kind) = named(at);
+            let there = space(before, &question.space);
+            holds.contains(&kind) && pieces(there, faction, kind, None) > 0
+        } else if let Some(at) = at("seize") {
+            let (faction, kind) = named(at);
+            let assaults = [
+                CashQuestionAction::Assault,
+                CashQuestionAction::GarrisonAssault,
+            ];
+            assaults.contains(&question.action)
+                && faction == Faction::Government
+                && kind != Kind::Guerrilla
+        } else if words.ends_with(&["take", "available"]) {
+            acting == Faction::Syndicate
+        } else if let Some(at) = at("take") {
+            let (faction, kind) = named(at);
+            acting == Faction::Syndicate || (faction, kind) == (acting, Kind::Guerrilla)
+        } else {
+            words.ends_with(&["cash", "remove"])
+        };
+        assert!(allowed, "{} for {acting:?}", choice.action());
+    }
+    let elsewhere = |view: &Observation| {
+        let others = view.spaces.iter().filter(|s| s.id != question.space);
+        others.map(|s| s.cash.clone()).collect::<Vec<_>>()
+    };
+    if !action.starts_with("cash-transfer:") {
+        assert_eq!(
+            elsewhere(before),
+            elsewhere(after),
+            "other Cash after {action}"
+        );
+    }
 }
 
 /// Terror and Ambush turn the one Guerrilla that `by` picked (R 3.3.4, 4.3.2): the `k`-th of the
@@ -669,7 +737,6 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         plan.aims_at_card(now.current_card, &acting);
         let built = Built {
             events: built_texts(now.current_card),
-            moves_cash: false,
         };
         Reader::new(acting, built)
     };
@@ -678,13 +745,6 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
     reader.conserves(&now);
     while !now.ended {
         for choice in &now.choices {
-            if choice.refusal == Some(Refusal::CashBlocked) {
-                assert!(
-                    !choice.supported && choice.explanation.contains("Cash"),
-                    "{choice:?}"
-                );
-                assert!(now.spaces.iter().any(|space| !space.cash.is_empty()));
-            }
             if choice.refusal == Some(Refusal::NotBuilt) {
                 let id = choice.action();
                 let unbuilt_event = match id {
@@ -713,6 +773,9 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
         keeps_cash_with_its_piece(&now, &action, &after);
+        if let Some(turn) = &reader.turn {
+            cash_goes_by_the_rules(&now, turn.actor, &action, &after);
+        }
         turns_the_holder_picked(&now, by, &action, &after);
         // Only the Events of other cards than 17 are not read by the rules' names.
         let mut turns = reader.turn.iter();

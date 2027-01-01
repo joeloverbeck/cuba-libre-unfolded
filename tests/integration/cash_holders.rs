@@ -900,11 +900,10 @@ fn the_free_rally_s_open_exchange_is_named_on_the_map_and_to_the_event_s_executo
     assert!(notes.iter().any(|note| note == named), "{notes:?}");
 }
 
-/// This build lets Bribe remove no piece that holds Cash (local policy, until #805). Where the piece
-/// that Syndicate chose to remove receives some, the commit is refused, and no second piece would
-/// help. Clearing the selection does, and so does moving the Cash on.
+/// The piece that Syndicate chose to remove may receive Cash before the commit. It is still the one
+/// chosen, so its owner is asked about that Cash, and may hand it back (R 4.5.2, 4.5.4).
 #[test]
-fn a_transfer_to_the_piece_that_bribe_would_remove_asks_to_clear_the_selection() {
+fn a_piece_chosen_for_bribe_that_receives_cash_goes_with_its_owner_asked() {
     let pieces = [
         (Syndicate, Guerrilla, Active, 1),
         (Government, Troops, Ordinary, 1),
@@ -919,17 +918,16 @@ fn a_transfer_to_the_piece_that_bribe_would_remove_asks_to_clear_the_selection()
         "bribe:remove:havana:troops",
         "cash-transfer:havana:government:police:1:to:government:troops",
     ]);
-    let mut choices = played.now().choices.iter();
-    let commit = choices.find(|c| c.action() == "bribe:commit").unwrap();
-    assert!(!commit.supported);
-    let ways_on = [
-        "Clear Bribe's selection",
-        "Government transfers its Cash there",
-    ];
-    assert_eq!(commit.remedies, ways_on);
-    played.play(&["bribe:clear", "bribe:remove:havana:police", "bribe:commit"]);
-    assert_eq!(cash(&played, "havana"), ["Government Troops Ordinary 1"]);
-    assert_eq!(count(at(&played, "havana"), police), 0);
+    played.play(&["bribe:commit"]);
+    assert_eq!(played.now().owner, Government);
+    played.play(&["bribe:cash:transfer:government:police"]);
+    assert_eq!(played.now().owner, Syndicate);
+    assert_eq!(cash(&played, "havana"), ["Government Police Ordinary 1"]);
+    assert_eq!(count(at(&played, "havana"), police), 1);
+    assert_eq!(
+        count(at(&played, "havana"), (Government, Troops, Ordinary)),
+        0
+    );
 }
 
 /// Bribe's briefing says what Cash each flip carries, once for each way that Guerrillas turn.
