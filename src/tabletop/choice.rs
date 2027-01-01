@@ -817,19 +817,20 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
 /// the executor of either text of Fangio (matching [`super::execution::MAP_LINE_READING`]).
 const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
 const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
+const FREE_TRAIN_MAP_LINE: &str = "Choose 1 space on the map; its popover resolves the free Train.";
+const FREE_ASSAULT_MAP_LINE: &str =
+    "Choose 1 space on the map; its popover resolves the free Assault.";
 
 fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> String {
     if !agent {
         return line.words.clone();
     }
+    let flat = line.words.replace('\n', " ");
     // An instruction that opens with the map line, such as Assault's or Construct's, with
     // any Special Activity sentence after it, reads to a seat as the reading line followed
-    // by the same sentence.
-    if let Some(rest) = line
-        .words
-        .replace('\n', " ")
-        .strip_prefix(super::execution::MAP_LINE)
-    {
+    // by the same sentence. Free Limited Train and Free Limited Assault match the same
+    // reading line (#898).
+    if let Some(rest) = flat.strip_prefix(super::execution::MAP_LINE) {
         if rest.is_empty() {
             return super::execution::MAP_LINE_READING.to_owned();
         }
@@ -839,6 +840,9 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
                 &[false; 4],
             )
             .join("\n");
+    }
+    if flat == FREE_TRAIN_MAP_LINE || flat == FREE_ASSAULT_MAP_LINE {
+        return super::execution::MAP_LINE_READING.to_owned();
     }
     if line.name == "free-rally-map-line" {
         return MAP_LINE
@@ -2332,13 +2336,40 @@ fn assault_lines(view: &Observation) -> PanelText {
     if !assault_open(view) {
         return PanelText::default();
     }
+    let has_space = view.choices.iter().any(|c| c.space().is_some());
+    let can_finish = view
+        .choices
+        .iter()
+        .any(|c| c.supported && c.action() == crate::game::assault::FINISH);
     // A space that is paid for comes before any other.
-    let line = match &view.assault_ahead {
-        Some(space) => format!(
+    let line = if let Some(space) = &view.assault_ahead {
+        format!(
             "Assault {} on the map. It is paid for.",
             view.space_name(space)
-        ),
-        None => super::execution::MAP_LINE.into(),
+        )
+    } else if let Some(outer) = view.laundering_within() {
+        if view
+            .choices
+            .iter()
+            .any(|c| c.supported && c.space().is_some())
+        {
+            FREE_ASSAULT_MAP_LINE.into()
+        } else if can_finish {
+            format!("Finish Assault to go on with {}.", outer.name())
+        } else {
+            "Assault 1 space on the map before finishing.".into()
+        }
+    } else if !has_space && can_finish {
+        if view
+            .eligibility
+            .follows_first_operation(Faction::Government)
+        {
+            "One space paid. Finish Assault to record the Limited Operation.".into()
+        } else {
+            "Finish Assault to record Government's action.".into()
+        }
+    } else {
+        super::execution::MAP_LINE.into()
     };
     let mut text = PanelText::instructed("assault-map-line", also_special_activities(view, line));
     text.done(committed_done(view));
@@ -2773,6 +2804,7 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         && view.transfer.is_none()
     {
         use crate::TrainPhaseView;
+        let free = view.laundering_within().is_some();
         let space_name = |id: Option<&str>| -> Option<&str> {
             id.and_then(|id| {
                 view.spaces
@@ -2793,10 +2825,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 ),
                 None => "Choose Troops and Police to place (up to 4 Available cubes), then confirm or cancel.".into(),
             },
-            TrainPhaseView::ChoosingBaseSpace => {
+            TrainPhaseView::ChoosingBaseSpace => if free {
+                "Choose the free Train space on the map to replace 2 cubes with 1 Government Base."
+            } else {
                 "Choose a paid Train space on the map to replace 2 cubes with 1 Government Base."
-                    .into()
             }
+            .into(),
             TrainPhaseView::ChoosingBaseCubes => match space_name(train.base_space.as_deref()) {
                 Some(name) => format!(
                     "Choose 2 Government cubes in {name} to replace with 1 Available Government Base."
@@ -2810,10 +2844,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 None => "Choose each replaced holder's Cash destination, then commit or cancel."
                     .into(),
             },
-            TrainPhaseView::ChoosingCivicSpace => {
+            TrainPhaseView::ChoosingCivicSpace => if free {
+                "Choose the free Train space on the map for Civic Action (4 Resources per step)."
+            } else {
                 "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
-                    .into()
             }
+            .into(),
             TrainPhaseView::CivicActionActive => {
                 let where_phrase = space_name(train.civic_action.as_ref().map(|c| c.space.as_str()))
                     .map_or_else(|| "this space".to_owned(), str::to_owned);
@@ -2853,10 +2889,32 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                     .iter()
                     .any(|c| c.supported && c.space().is_some()) =>
             {
-                super::execution::MAP_LINE.into()
+                if free {
+                    FREE_TRAIN_MAP_LINE.into()
+                } else {
+                    super::execution::MAP_LINE.into()
+                }
             }
             TrainPhaseView::SelectingSpace if !train.paid.is_empty() => {
-                "Choose a follow-up in one paid space, or Finish Train.".into()
+                if free {
+                    let has_followup = view.choices.iter().any(|c| {
+                        c.supported
+                            && matches!(
+                                c.action(),
+                                crate::game::train::FOLLOWUP_BASE
+                                    | crate::game::train::FOLLOWUP_CIVIC
+                            )
+                    });
+                    if has_followup {
+                        format!(
+                            "Choose a follow-up in the free Train space, or Finish Train to {ends}."
+                        )
+                    } else {
+                        format!("Finish Train to {ends}.")
+                    }
+                } else {
+                    "Choose a follow-up in one paid space, or Finish Train.".into()
+                }
             }
             TrainPhaseView::SelectingSpace
                 if view.choices.iter().any(|c| {
@@ -2866,7 +2924,11 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
                 "Request a Resource transfer to fund Train.".into()
             }
             TrainPhaseView::SelectingSpace => {
-                "Pay for a Train space on the map before finishing.".into()
+                if free {
+                    "Train in 1 space on the map before finishing.".into()
+                } else {
+                    "Pay for a Train space on the map before finishing.".into()
+                }
             }
         };
         let instructions = if train.phase == TrainPhaseView::FollowUpDone {
@@ -3830,7 +3892,11 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
         } else {
             ""
         };
-        return format!("{space} is paid. Roll for Attack{or}.");
+        return if open.paid == 0 {
+            format!("Roll for the free Attack in {space}{or}.")
+        } else {
+            format!("{space} is paid. Roll for Attack{or}.")
+        };
     };
     let takes = |start: &str| {
         let mut choices = view.choices.iter();
@@ -11246,6 +11312,399 @@ mod tests {
         assert!(
             !ended_done.iter().any(|t| t.contains("not resolved yet")),
             "finished March must not keep saying 'not resolved yet': {ended_done:?}"
+        );
+    }
+
+    /// Asserts that `panel_lines(view)` has a single instruction named `expected_name`, every
+    /// wrapped line fits `MAP_LINE.width`, Layout E rows clear the seat cards, and returns the
+    /// flattened human and agent-held instruction strings.
+    fn assert_instruction_fits(view: &Observation, expected_name: &str) -> (String, String) {
+        let text = panel_lines(view);
+        let [line] = text.lines.as_slice() else {
+            panic!("expected single instruction line named {expected_name:?}: {text:?}");
+        };
+        assert_eq!(line.name, expected_name);
+        assert_eq!(line.kind, LineKind::Instruction);
+        for drawn in line.words.lines() {
+            assert!(
+                MAP_LINE.width(drawn, &[false; 4]) <= MAP_LINE.width,
+                "{expected_name} wrapped line exceeds MAP_LINE.width: {drawn:?}"
+            );
+        }
+        let agent_rendered = panel_line_content(view, true, line);
+        for drawn in agent_rendered.lines() {
+            assert!(
+                MAP_LINE.width(drawn, &[false; 4]) <= MAP_LINE.width,
+                "{expected_name} agent line exceeds MAP_LINE.width: {drawn:?}"
+            );
+        }
+        assert!(
+            over_the_seat_cards(view, &Interface::default()).is_none(),
+            "{expected_name} crowded over seat cards: {:?}",
+            over_the_seat_cards(view, &Interface::default())
+        );
+        (
+            panel_line_content(view, false, line).replace('\n', " "),
+            agent_rendered.replace('\n', " "),
+        )
+    }
+
+    /// #898: Free Limited Train panel instructions never claim the popover pays Resources or call
+    /// the free Train space paid, while preserving agent-held reading text and paid Train wording.
+    #[test]
+    fn free_limited_train_panel_instructions_match_free_operation_and_follow_ups() {
+        use crate::{CashHolder, Start, State as PieceState};
+
+        let mut start = Start::prepared(5);
+        start.resources[Faction::Government.index()] = 15;
+        start.resources[Faction::M26.index()] = 5;
+        start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .support = 1;
+        let mut with_cash = start.clone();
+        with_cash
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: PieceState::Ordinary,
+                cash: 1,
+            });
+
+        // 1. Free Limited Train (SelectingSpace, empty) inside Train.
+        let mut free_train = with_cash.clone().game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:las-villas",
+            "launder",
+            "government:train",
+        ] {
+            decide(&mut free_train, action);
+        }
+        let view = free_train.observe();
+        assert_eq!(view.operation_cost, 0);
+        assert_eq!(view.laundering_within(), Some(crate::Operation::Train));
+        let (human, agent) = assert_instruction_fits(&view, "train-map-line");
+        assert_eq!(
+            human,
+            "Choose 1 space on the map; its popover resolves the free Train."
+        );
+        assert_eq!(agent, super::super::execution::MAP_LINE_READING);
+
+        // 2. SelectingSpace after 1 free space with a legal follow-up (Las Villas -> Base).
+        let mut with_followup = free_train.clone();
+        decide(&mut with_followup, "train:select:las-villas");
+        let (human, _) = assert_instruction_fits(&with_followup.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose a follow-up in the free Train space, or Finish Train to go on with Train."
+        );
+
+        // 3. ChoosingBaseSpace inside Free Limited Train.
+        decide(&mut with_followup, "train:followup:base");
+        let (human, _) = assert_instruction_fits(&with_followup.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose the free Train space on the map to replace 2 cubes with 1 Government Base."
+        );
+
+        // 4. SelectingSpace after 1 free space with no legal follow-up (La Habana).
+        let mut no_followup = free_train.clone();
+        decide(&mut no_followup, "train:select:la-habana");
+        let no_followup_view = no_followup.observe();
+        assert!(!no_followup_view.choices.iter().any(|c| {
+            c.supported
+                && matches!(
+                    c.action(),
+                    "train:followup:base" | "train:followup:civic-action"
+                )
+        }));
+        let (human, _) = assert_instruction_fits(&no_followup_view, "train-map-line");
+        assert_eq!(human, "Finish Train to go on with Train.");
+
+        // 5. ChoosingCivicSpace inside Free Limited Train (Civic Action still costs 4 per step).
+        let mut civic = free_train.clone();
+        for action in [
+            "train:select:havana",
+            "train:place:troops:add",
+            "train:place:confirm",
+            "train:followup:civic-action",
+        ] {
+            decide(&mut civic, action);
+        }
+        let (human, _) = assert_instruction_fits(&civic.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose the free Train space on the map for Civic Action (4 Resources per step)."
+        );
+
+        // 6. Longest outer operation name (Garrison) fits width and layout bounds.
+        let mut inside_garrison = with_cash.game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:garrison",
+            "launder",
+            "government:train",
+            "train:select:las-villas",
+        ] {
+            decide(&mut inside_garrison, action);
+        }
+        let (human, _) = assert_instruction_fits(&inside_garrison.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose a follow-up in the free Train space, or Finish Train to go on with Garrison."
+        );
+
+        // 7. Regression controls: normal paid Train and Paid Limited Train keep existing wording.
+        let mut paid_train = start.clone().game().unwrap();
+        for action in ["pass", "directorio:pass", "government:train"] {
+            decide(&mut paid_train, action);
+        }
+        let (human, agent) = assert_instruction_fits(&paid_train.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            format!(
+                "{} You may also use Transport.",
+                super::super::execution::MAP_LINE
+            )
+        );
+        assert_eq!(
+            agent,
+            format!(
+                "{} You may also use Transport.",
+                super::super::execution::MAP_LINE_READING
+            )
+        );
+
+        let mut paid_base = paid_train.clone();
+        for action in ["train:select:las-villas", "train:followup:base"] {
+            decide(&mut paid_base, action);
+        }
+        let (human, _) = assert_instruction_fits(&paid_base.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose a paid Train space on the map to replace 2 cubes with 1 Government Base."
+        );
+
+        let mut paid_civic = paid_train;
+        for action in [
+            "train:select:havana",
+            "train:place:troops:add",
+            "train:place:confirm",
+            "train:followup:civic-action",
+        ] {
+            decide(&mut paid_civic, action);
+        }
+        let (human, _) = assert_instruction_fits(&paid_civic.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
+        );
+
+        let mut paid_limited = start.game().unwrap();
+        for action in [
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+            "paid-rally:finish",
+            "directorio:pass",
+            "government:train",
+            "train:select:las-villas",
+        ] {
+            decide(&mut paid_limited, action);
+        }
+        let (human, _) = assert_instruction_fits(&paid_limited.observe(), "train-map-line");
+        assert_eq!(
+            human,
+            "Choose a follow-up in one paid space, or Finish Train."
+        );
+    }
+
+    /// #898: Free Limited Assault does not claim its popover pays Resources, and both Free
+    /// Limited Assault and Paid Limited Assault prompt to Finish Assault after their one space.
+    #[test]
+    fn free_and_paid_limited_assault_panel_instructions_match_free_and_finish_states() {
+        use crate::{CashHolder, Start, State as PieceState};
+
+        let mut start = Start::prepared(5);
+        start.resources[Faction::Government.index()] = 15;
+        start.resources[Faction::M26.index()] = 5;
+        let mut with_cash = start.clone();
+        with_cash
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: PieceState::Ordinary,
+                cash: 1,
+            });
+
+        // 1. Free Limited Assault before and after its 1 free space.
+        let mut free_assault = with_cash.clone().game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:las-villas",
+            "launder",
+            "government:assault",
+        ] {
+            decide(&mut free_assault, action);
+        }
+        let before_view = free_assault.observe();
+        assert_eq!(before_view.operation_cost, 0);
+        assert_eq!(
+            before_view.laundering_within(),
+            Some(crate::Operation::Train)
+        );
+        let (human, agent) = assert_instruction_fits(&before_view, "assault-map-line");
+        assert_eq!(
+            human,
+            "Choose 1 space on the map; its popover resolves the free Assault."
+        );
+        assert_eq!(agent, super::super::execution::MAP_LINE_READING);
+
+        let first_plan = before_view
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space().is_some())
+            .expect("supported Assault plan")
+            .action()
+            .to_owned();
+        decide(&mut free_assault, &first_plan);
+        let (human, _) = assert_instruction_fits(&free_assault.observe(), "assault-map-line");
+        assert_eq!(human, "Finish Assault to go on with Train.");
+
+        // 2. Paid Limited Assault (2nd Eligible after 26July Rally) before and after its 1 space.
+        let mut paid_limited = start.clone().game().unwrap();
+        for action in [
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+            "paid-rally:finish",
+            "directorio:pass",
+            "government:assault",
+        ] {
+            decide(&mut paid_limited, action);
+        }
+        let lim_before = paid_limited.observe();
+        let (human, agent) = assert_instruction_fits(&lim_before, "assault-map-line");
+        assert_eq!(human, super::super::execution::MAP_LINE);
+        assert_eq!(agent, super::super::execution::MAP_LINE_READING);
+
+        let lim_plan = lim_before
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space().is_some())
+            .expect("supported Limited Assault plan")
+            .action()
+            .to_owned();
+        decide(&mut paid_limited, &lim_plan);
+        let (human, _) = assert_instruction_fits(&paid_limited.observe(), "assault-map-line");
+        assert_eq!(
+            human,
+            "One space paid. Finish Assault to record the Limited Operation."
+        );
+
+        // 3. Ordinary paid Assault keeps MAP_LINE + Special Activity parity and assault_ahead.
+        let mut ordinary = with_cash.game().unwrap();
+        for action in ["pass", "directorio:pass", "government:assault"] {
+            decide(&mut ordinary, action);
+        }
+        let (human, agent) = assert_instruction_fits(&ordinary.observe(), "assault-map-line");
+        assert_eq!(
+            human,
+            format!(
+                "{} You may also use Transport, Air Strike or Reprisal.",
+                super::super::execution::MAP_LINE
+            )
+        );
+        assert_eq!(
+            agent,
+            format!(
+                "{} You may also use Transport, Air Strike or Reprisal.",
+                super::super::execution::MAP_LINE_READING
+            )
+        );
+
+        for action in ["launder:assault:havana", "launder:back"] {
+            decide(&mut ordinary, action);
+        }
+        let (human, _) = assert_instruction_fits(&ordinary.observe(), "assault-map-line");
+        assert_eq!(
+            human,
+            "Assault Havana on the map. It is paid for. You may also use Transport, Air Strike or Reprisal."
+        );
+    }
+
+    /// #898: Free Limited Attack after selecting its 1 free space (before rolling) does not say
+    /// "<Space> is paid", while paid Attack keeps its existing pre-roll wording.
+    #[test]
+    fn free_limited_attack_pre_roll_instruction_does_not_claim_space_is_paid() {
+        use crate::{CashHolder, Start, State as PieceState};
+
+        let mut start = Start::prepared(5);
+        start.resources[Faction::M26.index()] = 5;
+        start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "santiago")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state: PieceState::Underground,
+                cash: 1,
+            });
+
+        // 1. Free Limited Attack inside Rally: before space, before roll, and after roll.
+        let mut free_attack = start.clone().game().unwrap();
+        for action in [
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+            "launder",
+            "attack",
+        ] {
+            decide(&mut free_attack, action);
+        }
+        let (human, _) = assert_instruction_fits(&free_attack.observe(), "attack instruction");
+        assert_eq!(human, "Choose 1 Attack space on the map (free).");
+
+        decide(&mut free_attack, "attack:santiago");
+        let pre_roll = free_attack.observe();
+        assert_eq!(
+            pre_roll.attack.as_ref().unwrap().open_space().unwrap().paid,
+            0
+        );
+        let (human, _) = assert_instruction_fits(&pre_roll, "attack instruction");
+        assert_eq!(human, "Roll for the free Attack in Santiago de Cuba.");
+
+        decide(&mut free_attack, "attack:roll");
+        let (human, _) = assert_instruction_fits(&free_attack.observe(), "attack instruction");
+        assert_eq!(human, "Finish Attack to go on with Rally.");
+
+        // 2. Regression control: paid Attack keeps "<Space> is paid. Roll for Attack or choose Ambush."
+        let mut paid_attack = start.game().unwrap();
+        for action in ["attack", "attack:santiago"] {
+            decide(&mut paid_attack, action);
+        }
+        let (human, _) = assert_instruction_fits(&paid_attack.observe(), "attack instruction");
+        assert_eq!(
+            human,
+            "Santiago de Cuba is paid. Roll for Attack or choose Ambush."
         );
     }
 }
