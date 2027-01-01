@@ -1859,6 +1859,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 faction.name()
             )
         }
+        crate::game::actions::BACK_TO_CHOICE if previous.laundering_within().is_some() => "Back at the Launder. The free Operation had no effect, and the Cash stays where it is; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
         crate::game::actions::BACK_TO_CHOICE => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         // Card 17's texts have a step of their own next; the others' spaces are chosen on the map.
@@ -2603,6 +2604,47 @@ mod tests {
         let mut after = game.observe();
         tamper(&mut previous, &mut after);
         notice(&previous, &after, owner, &id)
+    }
+
+    /// Back from a Launder's free Operation says where it leads, and another faction's Back later
+    /// on the same card says what any other does (#806).
+    #[test]
+    fn only_a_launders_own_back_says_that_it_leads_to_the_launder() {
+        let mut start = crate::Start {
+            current_card: 6,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        };
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.cash.push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Troops,
+            state: crate::State::Ordinary,
+            cash: 1,
+        });
+        let mut game = start.game().unwrap();
+        let mut play = |actions: &[&str]| {
+            let notices = actions.iter().map(|act| noticed(&mut game, act, |_, _| {}));
+            notices.last().unwrap()
+        };
+        let back = play(&[
+            "government:assault",
+            "launder:assault:havana",
+            "government:train",
+            "back-to-choice",
+        ]);
+        assert!(back.starts_with("Back at the Launder."), "{back}");
+        let back = play(&[
+            "government:train",
+            "train:select:havana",
+            "train:place:confirm",
+            "train:finish",
+            "assault:havana:none",
+            "end-assault",
+            "directorio:march",
+            "back-to-choice",
+        ]);
+        assert!(back.starts_with("Back at the action choice."), "{back}");
     }
 
     /// Foundation 2, "Engine authority": the notices state the record the decision

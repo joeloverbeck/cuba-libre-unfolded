@@ -765,7 +765,7 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
     );
 }
 
-/// Only unbuilt Events and Launder have the inspection button (#799).
+/// Only unbuilt Events and the insurgents' Launder have the inspection button (#799).
 fn unbuilt(row: &Choice) -> bool {
     (row.action().starts_with("event") && row.explanation.contains("This build does not play"))
         || row.action().starts_with("paid-rally:launder:")
@@ -780,6 +780,20 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
     let unavailable = |name: &str| ("UNAVAILABLE", format!("{name} is unavailable"));
     let of_limited = row.explanation.contains("A Limited Operation takes no");
     Some(match row.action() {
+        // Nothing is paid for in a Launder's free Operation, and a space that is paid for before
+        // it comes first (#806).
+        "end-assault" | "train:finish"
+            if remedy().ends_with(" first") && !remedy().starts_with("Pay") =>
+        {
+            ("NOT YET", remedy())
+        }
+        "launder" if row.explanation.contains("has paid nothing for Garrison") => {
+            ("PAY FIRST", "Pay for Garrison first".into())
+        }
+        "launder" if row.explanation.contains("has paid nothing") => {
+            ("PAY FIRST", "Pay for one space first".into())
+        }
+        "launder" => unavailable("Launder"),
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
         _ if transfer => ("NEED FUNDS", remedy()),
@@ -1213,12 +1227,11 @@ fn a_refused_row_says_why_in_every_explored_decision_panel() {
 
 /// #821: in random games in which Syndicate places Cash three times in four that it can, the
 /// decision panel ends above the seat cards wherever it lists Cash transfers, with the human
-/// playing every faction and with an agent deciding. Nobody launders, which this build does not
-/// play yet.
+/// playing every faction and with an agent deciding.
 #[test]
 fn the_panel_ends_above_the_seat_cards_while_cash_builds_up() {
     // The last five reach 4 holders, which few games do.
-    let seeds: Vec<u64> = (0..64).chain([215, 248, 275, 319, 365]).collect();
+    let seeds: Vec<u64> = (0..64).chain([157, 320, 332, 373, 376]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let mut game = Start::standard(1000 + seed).game().unwrap();
         let mut picks = explore::Picks(seed);
@@ -3130,10 +3143,10 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    // What few random games reach: game 337 has Garrison carrying Cash, 905 a paid Rally whose Base
-    // exchange returns Cash, 925 Kidnap's ransom after an Infiltrate that takes Cash, and 1341 The
-    // Twelve returning a Guerrilla that holds Cash.
-    let seeds: Vec<u64> = (0..220).chain([337, 905, 925, 1341]).collect();
+    // What few random games reach: game 325 has Reprisal moving Cash, 337 Garrison carrying Cash,
+    // 905 a paid Rally whose Base exchange returns Cash, 925 Kidnap's ransom after an Infiltrate
+    // that takes Cash, and 1341 The Twelve returning a Guerrilla that holds Cash.
+    let seeds: Vec<u64> = (0..220).chain([325, 337, 905, 925, 1341]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3273,6 +3286,8 @@ fn drawn_results_are_what_changed_on_the_board() {
         "profit",
         "reprisal",
         "garrison",
+        // Train moves no Cash but the marker of a Launder that it is the free Operation of.
+        "train",
         "transport",
         "muscle",
         "assault",

@@ -36,14 +36,14 @@ const AFTER_EVENT: &str = "Operation after the Event";
 
 fn act_without_launder(session: &mut Session, action: &str) {
     act(session, action);
-    // No card-17 decision ever offers Launder (#521's derivation).
+    // No card-17 decision ever opens Launder (#521's derivation).
     assert!(
         session
             .game()
             .observe()
             .choices
             .iter()
-            .all(|c| !c.action().contains("launder")),
+            .all(|c| !c.supported || !c.action().contains("launder")),
         "card 17 offers no Launder after `{action}`"
     );
 }

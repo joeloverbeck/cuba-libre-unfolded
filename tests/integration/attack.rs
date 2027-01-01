@@ -591,7 +591,7 @@ fn an_open_attack_reopens_as_it_was_and_a_format_57_save_is_refused() {
     let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
-    let why = "in format 57; this build reads format 67";
+    let why = "in format 57; this build reads format 68";
     assert!(error.contains(why), "{error}");
     assert_eq!(files(), before);
 }

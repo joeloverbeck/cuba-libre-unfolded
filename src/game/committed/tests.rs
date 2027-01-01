@@ -77,8 +77,11 @@ fn air_strike_and_reprisal_only_enter_the_list_on_commit() {
                 (open, steps.as_slice()),
                 (
                     "air-strike",
-                    [AirStrike(_), GarrisonPaid { moved: false, .. }]
-                ) | ("reprisal", [Reprisal(_), GarrisonPaid { moved: false, .. }])
+                    [AirStrike(_), GarrisonPaid { moves: Some(0), .. }]
+                ) | (
+                    "reprisal",
+                    [Reprisal(_), GarrisonPaid { moves: Some(0), .. }]
+                )
             ),
             "{steps:?}"
         );
@@ -240,7 +243,9 @@ fn garrison_pays_once_for_both_moves_then_activates_each_center() {
     );
     let steps = game.observe().committed_steps;
     let [
-        GarrisonPaid { moved: true, .. },
+        GarrisonPaid {
+            moves: Some(1..), ..
+        },
         GarrisonMove(from_havana),
         GarrisonMove(from_santiago),
         GarrisonActivation(first),

@@ -623,7 +623,8 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     let Some(preview) = &choice.preview else {
         return vec![note(choice.explanation.clone())];
     };
-    if assault(view) {
+    let pays_ahead = choice.action().starts_with(crate::game::launder::ASSAULT);
+    if assault(view) && !pays_ahead {
         return assault_lines(choice, preview);
     }
     let mut lines: Vec<Line> = on_commit(choice).collect();
@@ -654,6 +655,10 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     }
     for u in &preview.unavailable {
         lines.push(note(format!("Then unavailable: {}.", u.label)));
+    }
+    if pays_ahead {
+        // The list above names only the payment.
+        lines.extend(choice.rule_notes.iter().map(note));
     }
     let terror = choice.action().starts_with("terror:");
     if choice.action().starts_with("rally:") {
@@ -805,8 +810,15 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             .iter()
             .find(|row| row.action == choice.action())
     };
+    // Whose Cash pays for a Launder, or the step that pays for a space and opens one.
+    let launder = |choice: &Choice| choice.action().starts_with("launder:");
     let head = |choice: &Choice| -> (String, String) {
-        if infiltrate {
+        if launder(choice) {
+            let (head, kind) = head_and_pick(choice, "Launder");
+            // The popover's title is the space.
+            let here = format!(" in {}", place.name);
+            (head.strip_suffix(&here).unwrap_or(&head).into(), kind)
+        } else if infiltrate {
             head_and_pick(choice, "Infiltrate")
         } else if subvert {
             (choice.label.clone(), "Subvert".into())
@@ -891,11 +903,15 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     // What the one button that pays reads (#169): the cost per space, and the space
     // or, for the plan that changes nothing there, that it removes nothing.
     let pay = |choice: &Choice| -> String {
-        let cost = view.alliance.coin_cost();
+        let cost = match view.operation_cost {
+            0 => "Free".to_owned(),
+            _ if view.assault_ahead.is_some() => "Paid".into(),
+            cost => format!("Pay {cost}"),
+        };
         if choice.site.as_ref().is_some_and(|site| site.effect) {
-            format!("Pay {cost} · Assault in {}", place.name)
+            format!("{cost} · Assault in {}", place.name)
         } else {
-            format!("Pay {cost} · Assault removes nothing")
+            format!("{cost} · Assault removes nothing")
         }
     };
     let mut rows = vec![];
@@ -912,7 +928,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 vec![]
             },
             button: is_chosen.then(|| {
-                if transport {
+                if choice.action().starts_with(crate::game::launder::CASH) {
+                    "Choose this Cash holder".into()
+                } else if launder(choice) {
+                    choice.label.clone()
+                } else if transport {
                     if choice
                         .action()
                         .starts_with(crate::game::transport::ORIGIN_PREFIX)
@@ -962,14 +982,19 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if view.train.is_some() {
                     let action = choice.action();
-                    let cost = view.alliance.coin_cost();
+                    let cost = match view.operation_cost {
+                        0 => "Free".to_owned(),
+                        cost => format!("Pay {cost}"),
+                    };
                     if action.starts_with("train:select:") {
                         if choice.label.contains("choose cubes") {
                             format!("Train in {} · choose cubes", place.name)
+                        } else if choice.label.ends_with("pay next") {
+                            choice.label.clone()
                         } else if choice.site.as_ref().is_some_and(|site| site.effect) {
-                            format!("Pay {cost} · Train in {} (0 cubes)", place.name)
+                            format!("{cost} · Train in {} (0 cubes)", place.name)
                         } else {
-                            format!("Pay {cost} · Train in {} (no effect)", place.name)
+                            format!("{cost} · Train in {} (no effect)", place.name)
                         }
                     } else if action.starts_with("train:base:space:") {
                         format!("Choose cubes for Base in {}", place.name)
@@ -1505,9 +1530,10 @@ fn removal_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
             .iter()
             .map(|u| match u.choice.as_str() {
                 "kidnap" => "Kidnap".to_owned(),
-                crate::game::actions::BACK_TO_CHOICE => {
-                    "going back to the action choice".to_owned()
-                }
+                crate::game::actions::BACK_TO_CHOICE => match view.laundering_within() {
+                    Some(_) => "going back to the Launder".to_owned(),
+                    None => "going back to the action choice".to_owned(),
+                },
                 terror if terror.starts_with(crate::game::terror::PREFIX) => {
                     site(terror).map_or(u.label.clone(), |at| format!("Terror in {}", name(at)))
                 }
@@ -4717,6 +4743,52 @@ mod tests {
             Some("Activate none here")
         );
         check_card("Limited Sweep Activate none Camagüey Province", &act_none);
+    }
+
+    /// #806: a Launder's rows in a space's popover. The one that pays for an Assault first says what
+    /// it opens, and each marker's row names its holder once, with the Cash beside it.
+    #[test]
+    fn launder_rows_say_what_they_do_and_name_each_holder_once() {
+        let mut start = crate::Start {
+            current_card: 6,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        };
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        for kind in [crate::Kind::Troops, crate::Kind::Police] {
+            havana.cash.push(crate::CashHolder {
+                faction: Faction::Government,
+                kind,
+                state: State::Ordinary,
+                cash: 1,
+            });
+        }
+        let mut game = start.game().unwrap();
+        choose(&mut game, "government:assault");
+        let view = game.observe();
+        let row = "launder:assault:havana".to_owned();
+        let card = content(&view, "havana", Some(&row)).unwrap();
+        assert_eq!(check_card_fit(&card), Vec::<String>::new());
+        let pays = card.rows.iter().find(|r| r.chosen).unwrap();
+        assert_eq!(pays.head, "Pay 2, then Launder");
+        let mut notes = pays.lines.iter().map(|(_, item)| item.text.as_str());
+        assert!(
+            notes.any(|text| text.contains("free Limited Operation")),
+            "the chosen row says what a Launder does"
+        );
+
+        choose(&mut game, &row);
+        let view = game.observe();
+        let card = content(&view, "havana", None).unwrap();
+        assert_eq!(check_card_fit(&card), Vec::<String>::new());
+        let heads = card.rows.iter().map(|r| (r.head.as_str(), r.kind.as_str()));
+        assert_eq!(
+            heads.collect::<Vec<_>>(),
+            [
+                ("Government Troops", "holding 1 Cash"),
+                ("Government Police", "holding 1 Cash"),
+            ]
+        );
     }
 
     /// #802: a March quantity popover with Cash holders labels bare and Cash-holding rows

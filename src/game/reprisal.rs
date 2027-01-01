@@ -375,6 +375,9 @@ impl Game {
         if !self.government_activity_phase() {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(OPEN, "Reprisal") {
+            return Some(refused);
+        }
         if let Some((rule, why)) = self.reprisal_refusal() {
             let mut choice = self.offer(OPEN, "Reprisal", false, rule, why);
             if !self.reprisal_after_back() {

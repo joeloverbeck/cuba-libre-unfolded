@@ -1013,6 +1013,7 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
             "transport",
             "air-strike",
             "reprisal",
+            "launder",
             "transfer",
             "remove",
             // Before its first effect an Assault may go back (local policy, #563).
@@ -1041,13 +1042,13 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
         assert_eq!(probe, game);
     }
     // The match stores no browse position: an open Assault records only its spaces, whether
-    // a side decision committed an effect (which ends a Limited Assault's Back, #524), and
-    // what every Operation does.
+    // a side decision committed an effect (which ends a Limited Assault's Back, #524), what a
+    // Launder paid for and uses (#806), and what every Operation does.
     let saved = serde_json::to_value(&game).unwrap();
     assert_eq!(
         saved["operations"].as_array().unwrap().last().unwrap(),
         &serde_json::json!({
-            "steps": { "Assault": { "paid": [], "pending": null } },
+            "steps": { "Assault": { "ahead": null, "paid": [], "pending": null } },
             "limited": false,
             "free": false,
             "paid": 0,
@@ -1055,6 +1056,7 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
             "side_effect": false,
             "activity": null,
             "activity_after": null,
+            "launder": null,
         })
     );
 }

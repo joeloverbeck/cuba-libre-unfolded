@@ -619,7 +619,7 @@ fn taken(choice: &Choice) -> Vec<(Faction, &'static str)> {
             | "authorize" | "decline" | "wait" | "reopen" | "back" | "back-to-choice"
             | "remove" | "done-removal" | "terror:finish" | "end-assault" | "end-construct"
             | "advance-card" | "manifesto" | "the-twelve" | "fangio" | "cash-transfer"
-            | "withdraw-request" => vec![],
+            | "withdraw-request" | "launder" => vec![],
             _ => panic!("{action}"),
         },
     }

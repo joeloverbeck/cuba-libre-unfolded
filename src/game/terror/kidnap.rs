@@ -556,7 +556,7 @@ impl Game {
         let mut after = self.clone();
         after.finish_with(Some(SpecialActivity::Kidnap));
         let finish = after.finished_by(M26);
-        let record = finish.box_taken.name();
+        let record = finish.box_taken().name();
         let Some(next) = finish.next else {
             return Note::of(
                 NoteKind::NoEvent,

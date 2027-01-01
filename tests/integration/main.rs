@@ -98,6 +98,7 @@ mod fangio_side;
 mod fangio_unshaded;
 mod focus_mark;
 mod gltf;
+mod government_launder;
 mod highlights;
 mod honest_hints;
 mod insurgent_cash;

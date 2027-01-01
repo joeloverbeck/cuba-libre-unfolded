@@ -261,7 +261,7 @@ impl Game {
 
     /// The box that Finish Construct takes now, on any card (R 2.3.4).
     pub(super) fn construct_box(&self) -> SequenceBox {
-        self.finishing().box_taken
+        self.finishing().box_taken()
     }
 
     fn construct_space_requirement(&self, space: &Space) -> Result<(), ConstructSpaceRefusal> {

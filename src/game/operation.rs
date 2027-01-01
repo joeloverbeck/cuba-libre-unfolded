@@ -8,6 +8,7 @@
 use super::*;
 use air_strike::AirStrike;
 use infiltrate::Infiltrate;
+use launder::{Launder, LaunderedCash};
 use reprisal::Reprisal;
 use subvert::Subvert;
 use transport::Transport;
@@ -41,9 +42,13 @@ pub(super) struct OperationInProgress {
     activity: Option<Activity>,
     /// How far it had gone when its Special Activity committed: Government's Transport, Air
     /// Strike or Reprisal (#656), 26July's Infiltrate (#791) or Kidnap, or Directorio's
-    /// Subvert or Assassinate (#813).
+    /// Subvert or Assassinate (#813). Or when its Launder had its first effect (#806): an
+    /// Operation takes one or the other (R 2.3.6).
     #[serde(deserialize_with = "Option::deserialize")]
     activity_after: Option<OperationProgress>,
+    /// Its Launder, from its opening (R 2.3.6).
+    #[serde(deserialize_with = "Option::deserialize")]
+    launder: Option<Launder>,
 }
 
 /// How far an Operation has gone, in its own terms.
@@ -134,6 +139,24 @@ impl OperationInProgress {
         self.free
     }
 
+    /// Whether it is the free Limited Operation of a Launder (R 2.3.6). An Event grants the
+    /// other free ones.
+    pub(super) fn laundered(&self) -> bool {
+        self.free && !matches!(self.steps, Steps::EventRally(_))
+    }
+
+    /// Its own Launder, open or done.
+    pub(super) fn launder(&self) -> Option<&Launder> {
+        self.launder.as_ref()
+    }
+
+    /// Records that the free Operation of its Launder has had its first effect, with the marker
+    /// that left and how far this Operation had gone by then.
+    pub(super) fn spend_launder(&mut self, cash: LaunderedCash, progress: OperationProgress) {
+        self.launder = Some(Launder::Spent(cash));
+        self.activity_after = Some(progress);
+    }
+
     pub(super) fn paid(&self) -> u8 {
         self.paid
     }
@@ -148,6 +171,42 @@ impl OperationInProgress {
 
     pub(super) fn activity_after(&self) -> Option<OperationProgress> {
         self.activity_after
+    }
+
+    /// The Cash of the cubes of this `kind` that its planned moves take from `space`.
+    pub(super) fn planned_cash(
+        &mut self,
+        space: &str,
+        kind: Kind,
+    ) -> impl Iterator<Item = &mut Vec<u8>> {
+        let (garrison, sweep) = match &mut self.steps {
+            Steps::Garrison(garrison) => (garrison.moves.as_mut_slice(), Default::default()),
+            // Only Troops move in a Sweep (R 3.2.3).
+            Steps::Sweep(sweep) if kind == Kind::Troops => {
+                (Default::default(), sweep.moves.as_mut_slice())
+            }
+            _ => Default::default(),
+        };
+        let garrison = garrison
+            .iter_mut()
+            .filter(move |group| group.origin == space);
+        let sweep = sweep.iter_mut().filter(move |group| group.origin == space);
+        let carried = garrison.map(move |group| match kind {
+            Kind::Police => &mut group.police_cash,
+            _ => &mut group.troops_cash,
+        });
+        carried.chain(sweep.map(|group| &mut group.troops_cash))
+    }
+
+    /// Withdraws its planned moves out of these `spaces`.
+    pub(super) fn clear_plans_in(&mut self, spaces: &[String]) {
+        for space in spaces {
+            match &mut self.steps {
+                Steps::Garrison(garrison) if !garrison.moved => garrison.clear_plan_in(space),
+                Steps::Sweep(sweep) if !sweep.moved => sweep.clear_plan_in(space),
+                _ => {}
+            }
+        }
     }
 
     /// Whether it has had a first effect. Its faction may go back to the action choice until
@@ -169,7 +228,7 @@ impl OperationInProgress {
     pub(super) fn launder_pending(&self) -> bool {
         match &self.steps {
             Steps::Rally(rally) => rally.launder_pending,
-            // This build offers the decision after a Rally only.
+            // This build lists the insurgents' decision after a Rally only, and refuses it.
             Steps::Construct(_)
             | Steps::Terror(_)
             | Steps::Attack(_)
@@ -260,6 +319,7 @@ impl Operations {
             steps,
             activity: None,
             activity_after: None,
+            launder: None,
         };
         debug_assert!(
             self.waiting().is_none()
@@ -282,7 +342,7 @@ impl Operations {
         self.unfinished().next_back()
     }
 
-    fn current_mut(&mut self) -> Option<&mut OperationInProgress> {
+    pub(super) fn current_mut(&mut self) -> Option<&mut OperationInProgress> {
         self.0
             .iter_mut()
             .rev()
@@ -294,13 +354,33 @@ impl Operations {
         self.unfinished().rev().nth(1)
     }
 
-    /// The card's Operations: the one in progress first, then the others from the last opened.
+    /// The Operation that waits, changed.
+    pub(super) fn waiting_mut(&mut self) -> Option<&mut OperationInProgress> {
+        let unfinished = self.0.iter_mut().rev();
+        unfinished.filter(|operation| !operation.finished).nth(1)
+    }
+
+    /// The card's Operations: the one in progress first, then the others from the last opened,
+    /// the free one of a Launder after the one that it interrupted.
     pub(super) fn newest_first(&self) -> impl Iterator<Item = &OperationInProgress> {
         let current = self.0.iter().rposition(|operation| !operation.finished);
-        let others = (0..self.0.len())
-            .rev()
-            .filter(move |at| Some(*at) != current);
+        let mut others: Vec<usize> = (0..self.0.len()).rev().collect();
+        for later in 1..others.len() {
+            if self.0[others[later - 1]].laundered() {
+                others.swap(later - 1, later);
+            }
+        }
+        let others = others.into_iter().filter(move |at| Some(*at) != current);
         current.into_iter().chain(others).map(|at| &self.0[at])
+    }
+
+    /// The free Operation that the Launder of `operation` played, if it has had one.
+    pub(super) fn laundered_by(
+        &self,
+        operation: &OperationInProgress,
+    ) -> Option<&OperationInProgress> {
+        let at = self.0.iter().position(|one| std::ptr::eq(one, operation))?;
+        self.0.get(at + 1).filter(|next| next.laundered())
     }
 
     /// What `read` finds in the steps of the first of [`Self::newest_first`] that has it.
@@ -389,6 +469,21 @@ impl Operations {
         resources[operation.faction().index()] -= cost;
     }
 
+    /// Pays `cost` of the added Resources that Civic Action takes, "even if Training was free"
+    /// (R 3.2.1).
+    pub(super) fn pay_added(&mut self, cost: u8, resources: &mut [u8; 4]) {
+        let operation = self.current_mut().expect("an Operation pays");
+        operation.paid += cost;
+        resources[operation.faction().index()] -= cost;
+    }
+
+    /// Opens, changes or closes the Launder of the Operation in progress.
+    pub(super) fn set_launder(&mut self, launder: Option<Launder>) {
+        self.current_mut()
+            .expect("an Operation is in progress")
+            .launder = launder;
+    }
+
     /// Ends the Operation in progress. One that waited goes on where it stopped.
     pub(super) fn finish(&mut self) {
         self.current_mut().expect("an Operation finishes").finished = true;
@@ -473,7 +568,7 @@ mod tests {
     use super::*;
 
     /// R 2.3.6: a faction that has paid for an Operation may execute an additional, free,
-    /// Limited Operation at once, and the first then goes on. No player can do so yet.
+    /// Limited Operation at once, and the first then goes on.
     #[test]
     fn an_operation_waits_while_a_second_by_its_faction_runs_to_its_end() {
         let mut resources = [10; 4];

@@ -907,7 +907,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "67", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "68", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1504,7 +1504,7 @@ fn a_save_written_in_the_middle_of_an_assault_resumes_with_its_paid_spaces() {
     let stored = &record(&path)["payload"]["position"]["operations"][0]["steps"]["Assault"];
     assert_eq!(
         stored.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["paid", "pending"]
+        ["ahead", "paid", "pending"]
     );
 
     let mut session = Session::open(&path, None).unwrap();
@@ -1587,7 +1587,7 @@ fn a_save_an_earlier_build_wrote_in_an_assault_is_refused_with_every_file_unchan
     let previous = std::fs::read(previous_path(&path)).unwrap();
     assert_eq!(
         valid["payload"]["position"]["operations"][0]["steps"]["Assault"],
-        serde_json::json!({ "paid": [], "pending": null })
+        serde_json::json!({ "ahead": null, "paid": [], "pending": null })
     );
 
     // The earlier build's open Assault: the paid spaces' ids, the latest result and

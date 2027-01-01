@@ -1,5 +1,6 @@
 //! What an Operation has done, step by step in the order it happened: what the panels list
 //! under DONE while it is open and once it has ended (#813).
+use super::launder::Launder;
 use super::*;
 
 /// One committed step of an Operation, including its Special Activity. The panels list
@@ -11,7 +12,8 @@ pub(crate) enum CommittedStep {
     CivicAction(CivicActionOutcome),
     GarrisonPaid {
         paid: u8,
-        moved: bool,
+        /// How many groups have moved, or `None` while they are still plans.
+        moves: Option<usize>,
     },
     GarrisonMove(GarrisonMove),
     GarrisonActivation(GarrisonActivation),
@@ -19,7 +21,8 @@ pub(crate) enum CommittedStep {
     SweepPaid {
         paid: u8,
         destinations: Vec<String>,
-        moved: bool,
+        /// The same for its Troops.
+        moves: Option<usize>,
     },
     SweepMove(SweepMove),
     SweepActivation(SweepActivation),
@@ -39,6 +42,12 @@ pub(crate) enum CommittedStep {
     Assassinate(Assassination),
     Kidnap(Kidnap),
     Ransom(Ransom),
+    /// The Cash marker that a Launder removed (R 2.3.6).
+    Launder(LaunderedCash),
+    /// A step of the free Operation that a Launder played.
+    Laundered(Box<CommittedStep>),
+    /// A space that Assault or Train has paid for and not resolved yet, and its cost.
+    PaidAhead(String, u8),
 }
 
 impl OperationInProgress {
@@ -83,6 +92,17 @@ impl OperationInProgress {
                         steps.push(CommittedStep::CivicAction(civic.clone()))
                     }
                 }
+                // What it has paid besides the spaces it has Trained in.
+                if let train::TrainPhase::PlacingCubes {
+                    space, paid: true, ..
+                } = &train.phase
+                {
+                    let trained: u8 = train.paid.iter().map(|paid| paid.paid).sum();
+                    steps.push(CommittedStep::PaidAhead(
+                        space.clone(),
+                        self.paid() - trained,
+                    ));
+                }
                 steps
             }
             Steps::Garrison(garrison) => {
@@ -91,8 +111,11 @@ impl OperationInProgress {
                 };
                 let mut steps = vec![CommittedStep::GarrisonPaid {
                     paid,
-                    moved: !garrison.moves.is_empty(),
+                    moves: garrison.moved.then_some(garrison.moves.len()),
                 }];
+                if !garrison.moved {
+                    return steps; // Moves are still plans.
+                }
                 steps.extend(
                     garrison
                         .moves
@@ -122,8 +145,11 @@ impl OperationInProgress {
                 let mut steps = vec![CommittedStep::SweepPaid {
                     paid,
                     destinations: sweep.destinations.clone(),
-                    moved: !sweep.moves.is_empty(),
+                    moves: sweep.moved.then_some(sweep.moves.len()),
                 }];
+                if !sweep.moved {
+                    return steps;
+                }
                 steps.extend(sweep.moves.iter().cloned().map(CommittedStep::SweepMove));
                 steps.extend(
                     sweep
@@ -134,12 +160,14 @@ impl OperationInProgress {
                 );
                 steps
             }
-            Steps::Assault(assault) => assault
-                .paid
-                .iter()
-                .cloned()
-                .map(CommittedStep::Assault)
-                .collect(),
+            Steps::Assault(assault) => {
+                let resolved = assault.paid.iter().cloned().map(CommittedStep::Assault);
+                let ahead = assault.ahead.iter().map(|space| {
+                    let resolved: u8 = assault.paid.iter().map(|paid| paid.paid).sum();
+                    CommittedStep::PaidAhead(space.clone(), self.paid() - resolved)
+                });
+                resolved.chain(ahead).collect()
+            }
             Steps::EventRally(_) | Steps::Construct(_) => vec![],
         }
     }
@@ -189,10 +217,24 @@ impl OperationInProgress {
         }
     }
 
-    /// Its steps so far, in the order it took them. What March has paid for all its
-    /// destinations stands before its first group.
-    fn committed_steps(&self) -> Vec<CommittedStep> {
+    /// Its steps so far, in the order it took them, with those of the `free` Operation that its
+    /// Launder played. What March has paid for all its destinations stands before its first group.
+    fn committed_steps(&self, free: Option<&OperationInProgress>) -> Vec<CommittedStep> {
         let mut steps = self.own_steps();
+        if let Some(Launder::Spent(cash)) = self.launder() {
+            let after = self.activity_after().expect("a spent Launder");
+            let at = after.step_count(self.steps());
+            let played = free.map_or_else(Vec::new, |free| free.committed_steps(None));
+            let played = played
+                .into_iter()
+                .map(Box::new)
+                .map(CommittedStep::Laundered);
+            let laundered = [CommittedStep::Launder(cash.clone())]
+                .into_iter()
+                .chain(played);
+            steps.splice(at..at, laundered);
+            return steps;
+        }
         if let Some(activity) = self.activity_step() {
             let after = self.activity_after().expect("a committed Special Activity");
             steps.insert(after.step_count(self.steps()), activity);
@@ -214,6 +256,8 @@ impl OperationProgress {
         let after_moves = |moves: usize| {
             if self.paid == 0 {
                 0
+            } else if self.before_moves {
+                1
             } else {
                 1 + moves + self.activations
             }
@@ -252,19 +296,21 @@ impl Game {
         }
         let mut items: Vec<ResultItem> = went.iter().map(CashDisposition::done).collect();
         let returned = |item: &CashDisposition| item.destination == CashDestination::Available;
-        if went.iter().any(returned) {
+        if went.iter().any(returned) || !self.launder_items(after).is_empty() {
             let [from, to] = [self.cash_available(), after.cash_available()];
             items.push(results::cash_available_item(from, to));
         }
         items
     }
 
-    /// The steps of the card's newest Operation, open or finished.
+    /// The steps of the card's newest Operation, open or finished. While a Launder's free one is
+    /// open, they are those of the Operation that it interrupts, with its own among them.
     pub(super) fn committed_steps(&self) -> Vec<CommittedStep> {
-        self.operations
-            .newest_first()
-            .next()
-            .map_or_else(Vec::new, OperationInProgress::committed_steps)
+        let newest = self.operations.newest_first().next();
+        let first = self.operations.waiting().or(newest);
+        first.map_or_else(Vec::new, |first| {
+            first.committed_steps(self.operations.laundered_by(first))
+        })
     }
 }
 
@@ -281,6 +327,7 @@ impl CommittedStep {
                 Some(result) => &result.cash,
                 None => &[],
             },
+            Self::Laundered(step) => step.removed_cash(),
             _ => &[],
         }
     }
@@ -301,9 +348,13 @@ impl CommittedStep {
             Self::Train(paid) => paid.done(name(&paid.space)),
             Self::TrainBase(base) => base.done(name(&base.space)),
             Self::CivicAction(civic) => civic.done(name(&civic.space)),
-            Self::GarrisonPaid { paid, moved } => {
-                let effect = if *moved { "total" } else { "· moved 0 cubes" };
-                ResultItem::new(format!("Paid {} {effect}", resources(*paid)))
+            Self::GarrisonPaid { paid, moves } => {
+                let opening = payment::paid_opening(*paid);
+                ResultItem::new(match (moves, paid) {
+                    (Some(0), _) => format!("{opening} · moved 0 cubes"),
+                    (_, 0) => "Free Garrison".into(),
+                    _ => format!("{opening} total"),
+                })
             }
             Self::GarrisonMove(group) => group.done(name(&group.origin), name(&group.destination)),
             Self::GarrisonActivation(act) => act.done(name(&act.space)),
@@ -311,15 +362,19 @@ impl CommittedStep {
             Self::SweepPaid {
                 paid,
                 destinations,
-                moved,
+                moves,
             } => {
                 let names: Vec<_> = destinations.iter().map(|id| name(id)).collect();
-                let effect = if *moved { "" } else { " · moved 0 Troops" };
-                ResultItem::new(format!(
-                    "Paid {} ({}){effect}",
-                    resources(*paid),
-                    names.join(", ")
-                ))
+                let effect = if *moves == Some(0) {
+                    " · moved 0 Troops"
+                } else {
+                    ""
+                };
+                let paid = match paid {
+                    0 => "Free Sweep".into(),
+                    paid => payment::paid_opening(*paid),
+                };
+                ResultItem::new(format!("{paid} ({}){effect}", names.join(", ")))
             }
             Self::SweepMove(group) => group.done(name(&group.origin), name(&group.destination)),
             Self::SweepActivation(act) => act.done(name(&act.space)),
@@ -352,6 +407,13 @@ impl CommittedStep {
             Self::Assassinate(done) => done.done(space(&done.space)),
             Self::Kidnap(roll) => roll.done(&space(&roll.space).name),
             Self::Ransom(ransom) => ransom.done(&space(ransom.space()).name),
+            Self::Launder(cash) => cash.item(name(&cash.from.space)),
+            Self::Laundered(step) => step.done(spaces),
+            Self::PaidAhead(id, paid) => ResultItem::new(format!(
+                "{} · paid {} · not resolved yet",
+                name(id),
+                resources(*paid)
+            )),
         }
     }
 }

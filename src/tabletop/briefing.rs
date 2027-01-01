@@ -481,6 +481,10 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
         _ => None,
     };
     if let Some((finish, label)) = government {
+        let label = match view.launder_menu() {
+            Some(_) => "LAUNDER",
+            None => label,
+        };
         return Some(operation_briefing(
             view,
             option,

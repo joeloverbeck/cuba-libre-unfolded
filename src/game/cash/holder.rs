@@ -164,7 +164,7 @@ pub(in crate::game) fn holding(piece: String, cash: u8) -> String {
 }
 
 /// The name of a piece kind that can hold Cash, as Profit's rows and records say it.
-pub(in crate::game) fn holder_kind(kind: Kind) -> &'static str {
+pub(crate) fn holder_kind(kind: Kind) -> &'static str {
     match kind {
         Kind::Troops | Kind::Police => super::super::muscle::kind_name(kind),
         _ => "Guerrilla",

@@ -1329,15 +1329,16 @@ pub(super) mod tests {
         }
     }
 
-    /// Beside the tallest lines of Cash transfers a page keeps 5 groups, and the panel still ends
-    /// above the seat cards (#821). A person has the most below the plan where both the faction
+    /// Beside the tallest lines of Cash transfers a page keeps 5 groups, or 4 in Syndicate's March
+    /// and 3 in Garrison and Sweep, which list 8 rows, and the panel still ends above the seat
+    /// cards (#821). A person has the most below the plan where both the faction
     /// that decides and another one hold Cash, and an agent where only other factions do.
     /// From the first heading, those lines are as tall as the design's calculation, 227.4 and
     /// 178.5 px, less the 8.9 px between it and the last row. While Government decides, an agent's
     /// panel lists only Guerrillas' lines. Those are narrower, so that a name stands above them
     /// (14.8 px) only in a space with three of the holders.
     #[test]
-    fn a_page_keeps_five_groups_beside_the_cash_transfers() {
+    fn a_page_keeps_its_groups_beside_the_cash_transfers() {
         use crate::State::{Ordinary, Underground};
         use Faction::{Directorio, Government, M26, Syndicate};
         let troops = (Government, Kind::Troops, Ordinary);
@@ -1352,15 +1353,16 @@ pub(super) mod tests {
         let cubes = &[troops, police][..];
         let mut wrong = vec![];
         for (operation, held, seating, tall, min_shown) in [
-            ("garrison", [both, both], person, 218.5, 5),
-            ("garrison", others, agent, 154.8, 5),
-            ("sweep", [both, both], person, 218.5, 5),
-            ("sweep", others, agent, 154.8, 5),
+            // Garrison and Sweep list 8 rows, Launder among them (#806), so a page line leaves one
+            // group fewer.
+            ("garrison", [both, both], person, 218.5, 3),
+            ("garrison", others, agent, 154.8, 4),
+            ("sweep", [both, both], person, 218.5, 3),
+            ("sweep", others, agent, 154.8, 4),
             ("march", [both, both], person, 218.5, 5),
             ("march", [cubes, cubes], agent, 169.6, 5),
-            // Syndicate holds 6 Guerrillas total (R 1.4.1) and ordinary March lists 8 rows (one
-            // more than Garrison's 7 because Profit, Muscle, Bribe and Move before Special Activity
-            // stand together). Beside the tallest Cash transfers every layout still ends above the
+            // Syndicate holds 6 Guerrillas total (R 1.4.1) and ordinary March lists 8 rows, as
+            // Profit, Muscle, Bribe and Move before Special Activity stand together. Beside the tallest Cash transfers every layout still ends above the
             // seat cards: 4 of 4 bare groups with 2 Syndicate Cash holders (person), 4 of 5 with 1
             // Syndicate Cash holder (person), and 4 of 6 on page 1 when an agent decides.
             ("syndicate:march", [both_syn, both_syn], person, 218.5, 4),

@@ -364,6 +364,7 @@ const TOLD: &[&str] = &[
     "InsurgentCapability",
     "LimitedOperation",
     "Muscle",
+    "OneText",
     "Open",
     "OperationAfterEvent",
     "OperationOnly",
@@ -392,6 +393,7 @@ const TOLD: &[&str] = &[
     "articles",
     "assault",
     // Construct funding and held Cash, first explored on card 17 (#525).
+    "assault_ahead",
     "available",
     "balance",
     "before",
@@ -461,6 +463,7 @@ const TOLD: &[&str] = &[
     "label",
     "lasting",
     "latest",
+    "launder",
     "limit",
     "lines",
     "m26_action_recorded",
@@ -472,6 +475,7 @@ const TOLD: &[&str] = &[
     "marker_supply",
     "minimum",
     "momentum",
+    "moved",
     "moves",
     "name",
     "next",
@@ -534,6 +538,7 @@ const TOLD: &[&str] = &[
     "space_reasons",
     "spaces",
     "special_activity",
+    "spent",
     "standings",
     "stands",
     "state",
@@ -1371,6 +1376,10 @@ pub fn later_positions() -> Vec<History> {
             "terror:finish",
         ],
     ));
+    // Government's Launder, which no position of card 17 offers (#806).
+    for positions in super::government_launder::positions() {
+        found.extend((1..=positions.len()).map(|made| positions[..made].to_vec()));
+    }
     found
 }
 

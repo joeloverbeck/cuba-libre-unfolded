@@ -19,6 +19,7 @@
 use super::cash::{
     CASH_MOVES, CashMoved, Exchange, Piece, Replaced, cash_words, destinations, exchange_follows,
 };
+use super::payment::{Price, paid_brief, paid_words};
 use super::*;
 use crate::game::pile_facts::ordinal;
 
@@ -67,15 +68,9 @@ impl TrainResolution {
     pub fn summary(&self, space_name: &str) -> String {
         let placed = cube_mix_words(self.troops, self.police);
         if self.troops + self.police == 0 {
-            format!(
-                "{space_name} · paid {} · placed no cubes",
-                resources(self.paid)
-            )
+            format!("{space_name} · {} · placed no cubes", paid_words(self.paid))
         } else {
-            format!(
-                "{space_name} · paid {} · placed {placed}",
-                resources(self.paid)
-            )
+            format!("{space_name} · {} · placed {placed}", paid_words(self.paid))
         }
     }
 
@@ -86,7 +81,7 @@ impl TrainResolution {
         if line.pieces.is_empty() {
             return item;
         }
-        item.drawn(line.say("placed").say(format!("paid {}", self.paid)))
+        item.drawn(line.say("placed").say(paid_brief(self.paid)))
     }
 }
 
@@ -209,6 +204,9 @@ pub(crate) enum TrainPhase {
         space: String,
         troops: u8,
         police: u8,
+        /// Whether the space is paid for already, so that a Launder may come before its cubes
+        /// (R 2.3.6).
+        paid: bool,
     },
     ChoosingBaseSpace,
     ChoosingBaseCubes {
@@ -270,11 +268,14 @@ pub struct TrainPlacing {
     pub space: String,
     pub troops: u8,
     pub police: u8,
+    /// Whether the space is paid for already.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paid: bool,
 }
 
 impl Train {
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty()
+        !self.paid.is_empty() || matches!(self.phase, TrainPhase::PlacingCubes { paid: true, .. })
     }
 
     pub(super) fn follow_up_used(&self) -> bool {
@@ -288,12 +289,14 @@ impl Train {
                 space,
                 troops,
                 police,
+                paid,
             } => (
                 TrainPhaseView::PlacingCubes,
                 Some(TrainPlacing {
                     space: space.clone(),
                     troops: *troops,
                     police: *police,
+                    paid: *paid,
                 }),
                 None,
             ),
@@ -556,6 +559,9 @@ impl Game {
     }
 
     pub(super) fn train_back_choice(&self) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice(BACK);
+        }
         let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
@@ -589,8 +595,20 @@ impl Game {
         let Some(space) = self.spaces.iter().find(|s| s.id == space_id) else {
             return false;
         };
-        !(can_place_cubes_in(space)
-            && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0))
+        !self.train_select_asks(space)
+    }
+
+    /// Whether choosing `space` asks for more before it is paid for and resolved: which cubes
+    /// it places, or whether a Launder comes between the two (R 2.3.6), which could give a
+    /// Province its Base.
+    fn train_select_asks(&self, space: &Space) -> bool {
+        self.train_places_cubes(space) || self.launder_possible()
+    }
+
+    /// Whether Train may place cubes in `space`, and some are Available (R 3.2.1).
+    fn train_places_cubes(&self, space: &Space) -> bool {
+        let available = [Kind::Troops, Kind::Police].map(|kind| self.available_govt(kind));
+        can_place_cubes_in(space) && available != [0, 0]
     }
 
     pub(super) fn base_mix_commits_immediately(action: &str) -> bool {
@@ -601,6 +619,11 @@ impl Game {
         if action == PLACE_CONFIRM || self.train_select_commits_immediately(action) {
             let cost = after.coin_cost();
             let balance = after.resources[FACTION.index()];
+            if after.operations.free() {
+                return Some(vec![
+                    "The free Train takes 1 space (R 2.3.5); Government may still take 1 follow-up in that space or Finish Train.".into(),
+                ]);
+            }
             let mut notes = vec![format!(
                 "R 3.2.1, 6.3.1: {} US Alliance costs {} per space.",
                 after.alliance.name(),
@@ -648,7 +671,7 @@ impl Game {
     }
 
     pub(super) fn train_payment_owed(&self) -> bool {
-        self.operations.train().is_some_and(|op| op.paid.is_empty())
+        self.operations.train().is_some_and(|op| !op.committed())
     }
 
     fn train_policy(&self) -> &'static str {
@@ -668,6 +691,14 @@ impl Game {
     }
 
     pub(super) fn train_opening(&self, limited: bool) -> Choice {
+        if self.operations.open_launder().is_some() {
+            return self.launder_opening(
+                Operation::Train,
+                OPEN,
+                "R 2.3.5, 2.3.6, 3.2.1",
+                "Train in 1 City or Province, and then replace 2 cubes there with a Base or conduct Civic Action there, which still costs 4 Resources per step (R 6.3.2).",
+            );
+        }
         let alliance = self.alliance;
         let balance = self.resources[FACTION.index()];
         let cost = alliance.coin_cost();
@@ -723,7 +754,8 @@ impl Game {
                 space,
                 troops,
                 police,
-            } => self.train_placing_choices(space, *troops, *police),
+                paid,
+            } => self.train_placing_choices(space, *troops, *police, *paid),
             TrainPhase::ChoosingBaseSpace => self.train_base_space_choices(train),
             TrainPhase::ChoosingBaseCubes { space } => self.train_base_cube_choices(space),
             TrainPhase::AssigningBaseCash(pending) => self.train_base_cash_choices(pending),
@@ -738,7 +770,8 @@ impl Game {
             return vec![];
         }
         let balance = self.resources[FACTION.index()];
-        let cost = self.coin_cost();
+        let price = self.price(false);
+        let cost = price.due();
         let funded = balance >= cost;
         let transfer_helps = !funded && self.balance_after_transfers(FACTION) >= cost;
         let avail_t = self.available_govt(Kind::Troops);
@@ -752,9 +785,11 @@ impl Game {
             })
             .map(|space| {
                 let effective = self.train_space_is_effective(space);
-                let places = can_place_cubes_in(space) && (avail_t > 0 || avail_p > 0);
+                let places = self.train_places_cubes(space);
                 let label = if places {
                     format!("Train in {} · choose cubes", space.name)
+                } else if self.train_select_asks(space) {
+                    format!("Train in {} · pay next", space.name)
                 } else if effective {
                     format!("Train in {} · place 0 cubes", space.name)
                 } else {
@@ -772,7 +807,9 @@ impl Game {
                 } else {
                     "Province has no Government Base and no legal follow-up here; selecting it pays the US Alliance cost with no map effect (R 3.2.1).".into()
                 };
-                let explanation = if funded {
+                let explanation = if price == Price::Free {
+                    format!("{} {place_note}", price.sentence(balance))
+                } else if funded {
                     format!(
                         "{} US Alliance: {} per space ({balance} → {}). {place_note}",
                         self.alliance.name(),
@@ -805,11 +842,20 @@ impl Game {
             .collect()
     }
 
-    fn train_placing_choices(&self, space_id: &str, troops: u8, police: u8) -> Vec<Choice> {
+    fn train_placing_choices(
+        &self,
+        space_id: &str,
+        troops: u8,
+        police: u8,
+        paid: bool,
+    ) -> Vec<Choice> {
         let space = self.space_named(space_id);
-        let avail_t = self.available_govt(Kind::Troops);
-        let avail_p = self.available_govt(Kind::Police);
-        let cost = self.coin_cost();
+        // A Province without a Base takes no cubes (R 3.2.1).
+        let places = can_place_cubes_in(space);
+        let available = |kind| if places { self.available_govt(kind) } else { 0 };
+        let [avail_t, avail_p] = [Kind::Troops, Kind::Police].map(available);
+        let price = self.price(paid);
+        let cost = price.due();
         let balance = self.resources[FACTION.index()];
         let total = troops + police;
         let can_add_t = total < MAX_CUBES && troops < avail_t;
@@ -874,18 +920,30 @@ impl Game {
         choices.push(
             self.offer(
                 PLACE_CONFIRM,
-                format!("Pay {cost} · Place {short_mix}"),
+                match price {
+                    Price::Pays(cost) => format!("Pay {cost} · Place {short_mix}"),
+                    Price::Paid => format!("Place {short_mix} · already paid"),
+                    Price::Free => format!("Place {short_mix} · free"),
+                },
                 balance >= cost,
                 "R 3.1, 3.2.1, 6.3.1",
-                format!(
-                    "Pay {} ({balance} → {}) and place {mix} in {}.",
-                    resources(cost),
-                    balance.saturating_sub(cost),
-                    space.name
-                ),
+                match price {
+                    Price::Pays(cost) => format!(
+                        "Pay {} ({balance} → {}) and place {mix} in {}.",
+                        resources(cost),
+                        balance.saturating_sub(cost),
+                        space.name
+                    ),
+                    price => format!("{} Place {mix} in {}.", price.sentence(balance), space.name),
+                },
             )
             .refused_as(Refusal::Rules),
         );
+        choices.extend(self.launder_offer());
+        // A paid space stays selected: what is left is to place its cubes, if any.
+        if paid {
+            return choices;
+        }
         choices.push(self.offer(
             PLACE_CANCEL,
             "Cancel space selection",
@@ -1163,7 +1221,7 @@ impl Game {
         let limited = self.operations.limited();
         let owed = train.paid.is_empty();
         let policy = self.train_policy();
-        let cost = self.coin_cost();
+        let cost = self.operation_cost();
         let fundable = self.balance_after_transfers(FACTION) >= cost;
 
         let mut steps = vec![];
@@ -1257,7 +1315,9 @@ impl Game {
         // Finish Train
         let finishing = self.finishing();
         let handoff = finishing.to_record();
-        let result = if owed && limited {
+        let result = if owed && self.operations.free() {
+            "Train in 1 space on the map before finishing (R 2.3.5).".to_owned()
+        } else if owed && limited {
             "Pay for one space on the map before finishing Limited Train (R 2.3.5).".to_owned()
         } else if owed {
             format!("Pay for a space on the map before finishing Train ({NEEDS_A_SPACE_SOURCE}).")
@@ -1296,12 +1356,15 @@ impl Game {
                 if owed && !limited {
                     NEEDS_A_SPACE_RULE
                 } else {
-                    finishing.box_taken.rule()
+                    finishing.rule()
                 },
                 format!("{result} {handoff}"),
             )
             .refused_as(Refusal::PayFirst);
-        if owed && (balance >= cost || fundable) {
+        if owed && self.operations.free() {
+            finish.refusal = Some(Refusal::EarlierStep);
+            finish.remedies.push("Train in 1 space first".to_owned());
+        } else if owed && (balance >= cost || fundable) {
             finish.remedies.push("Pay for one space".to_owned());
         }
         steps.push(finish);
@@ -1312,6 +1375,7 @@ impl Game {
         steps.extend(self.air_strike_offer());
         // Reprisal never accompanies Train: listed disabled (R 4.1.1, 4.2.3)
         steps.extend(self.reprisal_offer());
+        steps.extend(self.launder_offer());
 
         // Resource transfer
         steps.push(self.offer(
@@ -1351,7 +1415,7 @@ impl Game {
         if unpaid && fundable {
             remove.needs_transfer();
         }
-        steps.push(remove);
+        steps.push(self.laundered_removal_refusal().unwrap_or(remove));
 
         // Back to action choice before first committed effect
         if self.operation_may_go_back() {
@@ -1396,7 +1460,7 @@ impl Game {
             _ => {}
         }
         if let Some(paid) = train.paid.iter().find(|p| p.space == space.id) {
-            return Some(format!("Trained · paid {}", resources(paid.paid)));
+            return Some(format!("Trained · {}", paid_words(paid.paid)));
         }
         if space.terrain == Terrain::EconomicCenter {
             return Some("Economic center · excluded".into());
@@ -1408,10 +1472,11 @@ impl Game {
             return Some("Follow-up used · Finish Train".into());
         }
         let choice = here.first()?;
+        if choice.supported && self.operations.free() {
+            return Some("Train · free".into());
+        }
         if choice.supported {
-            if can_place_cubes_in(space)
-                && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0)
-            {
+            if self.train_places_cubes(space) {
                 return Some(format!("Train · pay {}", resources(self.coin_cost())));
             }
             if choice.site.as_ref().is_some_and(|site| site.effect) {
@@ -1503,8 +1568,40 @@ impl Game {
         }
     }
 
+    /// Pays for the space whose cubes are being chosen, which are placed later (R 2.3.6).
+    pub(super) fn pay_for_train(&mut self) -> Result<(), String> {
+        let cost = self.operation_cost();
+        let train = self.operations.train_mut().ok_or("Train is not open.")?;
+        let TrainPhase::PlacingCubes { paid, .. } = &mut train.phase else {
+            return Err("Not choosing cubes to place.".into());
+        };
+        *paid = true;
+        self.operations.pay(cost, &mut self.resources);
+        Ok(())
+    }
+
+    /// Keeps the cubes chosen for a paid space within what is Available now and what the space
+    /// takes: a Province that has lost its Base takes none (R 3.2.1).
+    pub(super) fn train_within_available(&mut self) {
+        let Some(train) = self.operations.train() else {
+            return;
+        };
+        let TrainPhase::PlacingCubes { space, .. } = &train.phase else {
+            return;
+        };
+        let places = can_place_cubes_in(self.space_named(space));
+        let most = |kind| if places { self.available_govt(kind) } else { 0 };
+        let [max_t, max_p] = [Kind::Troops, Kind::Police].map(most);
+        if let Some(train) = self.operations.train_mut()
+            && let TrainPhase::PlacingCubes { troops, police, .. } = &mut train.phase
+        {
+            *troops = (*troops).min(max_t);
+            *police = (*police).min(max_p);
+        }
+    }
+
     fn apply_train_select(&mut self, space_id: &str) -> Result<(), String> {
-        let cost = self.coin_cost();
+        let cost = self.operation_cost();
         if self.resources[FACTION.index()] < cost {
             return Err(format!("Needs {} for Train (R 6.3.1).", resources(cost)));
         }
@@ -1518,14 +1615,13 @@ impl Game {
                 "Train selects Provinces or Cities, not economic centers (R 3.2.1).".into(),
             );
         }
-        let places = can_place_cubes_in(space)
-            && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0);
-        if places {
+        if self.train_select_asks(space) {
             let train = self.operations.train_mut().ok_or("Train is not open.")?;
             train.phase = TrainPhase::PlacingCubes {
                 space: space_id.to_owned(),
                 troops: 0,
                 police: 0,
+                paid: false,
             };
         } else {
             self.operations.pay(cost, &mut self.resources);
@@ -1561,22 +1657,24 @@ impl Game {
     }
 
     fn apply_train_place_confirm(&mut self) -> Result<(), String> {
-        let cost = self.coin_cost();
-        if self.resources[FACTION.index()] < cost {
-            return Err(format!("Needs {} for Train (R 6.3.1).", resources(cost)));
-        }
-        let (space_id, troops, police) = {
+        let (space_id, troops, police, paid_before) = {
             let train = self.operations.train().ok_or("Train is not open.")?;
             let TrainPhase::PlacingCubes {
                 space,
                 troops,
                 police,
+                paid,
             } = &train.phase
             else {
                 return Err("Not choosing cubes to place.".into());
             };
-            (space.clone(), *troops, *police)
+            (space.clone(), *troops, *police, *paid)
         };
+        // What the space costs, whether it is paid now or was before.
+        let cost = self.operation_cost();
+        if !paid_before && self.resources[FACTION.index()] < cost {
+            return Err(format!("Needs {} for Train (R 6.3.1).", resources(cost)));
+        }
         if troops + police > MAX_CUBES
             || troops > self.available_govt(Kind::Troops)
             || police > self.available_govt(Kind::Police)
@@ -1585,7 +1683,14 @@ impl Game {
                 "Requested cubes exceed Available Forces or 4-cube limit (R 1.4.1, 3.2.1).".into(),
             );
         }
-        self.operations.pay(cost, &mut self.resources);
+        if troops + police > 0 && !can_place_cubes_in(self.space_named(&space_id)) {
+            return Err(
+                "A Province without a Government Base takes no cubes from Train (R 3.2.1).".into(),
+            );
+        }
+        if !paid_before {
+            self.operations.pay(cost, &mut self.resources);
+        }
         self.place_govt_cubes(&space_id, Kind::Troops, troops);
         self.place_govt_cubes(&space_id, Kind::Police, police);
         let train = self.operations.train_mut().ok_or("Train is not open.")?;
@@ -1815,7 +1920,8 @@ impl Game {
         if let Some(block) = civic_action_block(space) {
             return Err(block.into());
         }
-        self.operations.pay(CIVIC_COST, &mut self.resources);
+        // "Even if Training was free" (R 3.2.1).
+        self.operations.pay_added(CIVIC_COST, &mut self.resources);
         let target = self
             .spaces
             .iter_mut()

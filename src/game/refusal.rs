@@ -7,7 +7,7 @@ use super::{Choice, TRANSFER_REMEDY};
 /// supported choice states none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Refusal {
-    /// An unimplemented Event text or Launder.
+    /// An unimplemented Event text, or an insurgent's Launder.
     NotBuilt,
     /// A Resource transfer would pay for it. Stated only together with that remedy
     /// (`Choice::needs_transfer`).

@@ -24,6 +24,8 @@
 //! - Which pieces a successful Attack takes, and when it may stop (R 1.4.1, 3.1, 3.3.3).
 //! - The space of each Special Activity, and its button before, between and after the
 //!   Operation's spaces (R 4.1); where Transport and Reprisal move which pieces.
+//! - Where Government may Launder, the markers and free Operations that it chooses from, and what
+//!   the interrupted Operation has left afterwards (R 2.3.6).
 //! - The Resources that each decision leaves, and the cube that Infiltrate takes.
 //! - Which factions may open a removal or a Resource transfer while the Event is open, and which
 //!   pieces each may return or close (R 1.4.1, 1.4.5, 1.5.1).
@@ -36,7 +38,7 @@
 //! their own.
 use super::card_17_whole::{Side, Turn, is_ec, on_map, pieces, space};
 use cuba_libre_unfolded::{
-    Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
+    Choice, Faction, GarrisonPhaseView, Kind, Observation, Space, State, SweepPhaseView, Terrain,
     TrainPhaseView,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -474,6 +476,84 @@ pub(super) fn asks_for_cash(view: &Observation) -> bool {
         })
 }
 
+/// Government may Launder in an Operation that has paid Resources and used no Special Activity,
+/// for 1 Cash marker on a card, and the free one that it gets leads to no other (R 2.3.6).
+fn may_launder(turn: &Turn, view: &Observation) -> bool {
+    let mut held = view.spaces.iter().flat_map(|s| &s.cash);
+    let cash = held.any(|holder| holder.faction == Government);
+    turn.actor == Government && cash && turn.activity.is_none() && !turn.free && !turn.laundered
+}
+
+/// Whether Training in the space `id` is a step after its selection: where cubes can be placed
+/// (R 3.2.1), and where a Launder can come between its payment and what it pays for (#806).
+pub(super) fn train_waits(turn: &Turn, view: &Observation, id: &str) -> bool {
+    let there = space(view, id);
+    let takes_cubes = there.terrain == Terrain::City || all(there, Government, Base) > 0;
+    let cubes = available(view, Government, Troops) + available(view, Government, Police);
+    takes_cubes && cubes > 0 || may_launder(turn, view)
+}
+
+/// What the open step of Government's Operation has chosen, and neither paid for nor resolved:
+/// Garrison (R 3.2.2), Sweep's spaces (R 3.2.3) or the space that Train places cubes in. An Assault
+/// space is paid for where it is chosen.
+pub(super) fn unresolved(turn: &Turn, view: &Observation) -> Option<String> {
+    let none = turn.ahead.is_none();
+    match turn.name.trim_start_matches("Limited ") {
+        "Garrison" => (none && turn.paid == 0).then(|| "Garrison".into()),
+        "Sweep" => {
+            let chosen = &view.sweep.as_ref()?.destinations;
+            (none && turn.paid == 0 && !chosen.is_empty()).then(|| "Sweep".into())
+        }
+        "Train" => {
+            let placing = view.train.as_ref()?.placing.as_ref()?;
+            none.then(|| placing.space.clone())
+        }
+        _ => None,
+    }
+}
+
+/// What [`unresolved`] costs.
+fn unresolved_price(turn: &Turn, view: &Observation) -> u32 {
+    let spaces = match unresolved(turn, view).as_deref() {
+        None => 0,
+        Some("Sweep") => view.sweep.as_ref().unwrap().destinations.len(),
+        Some(_) => 1,
+    };
+    spaces as u32 * u32::from(view.alliance.coin_cost())
+}
+
+/// The choices of an open Launder: each Cash marker that Government owns (R 4.5.2), or the free
+/// Limited Operation of any type (R 2.3.5, 3.1.2), and no Launder after all (#806).
+pub(super) fn launder_menu(view: &Observation) -> Compared {
+    let markers = offered(view, "launder:cash:", 3);
+    let (offered, legal) = if markers.is_empty() {
+        let choices = view.choices.iter().filter(|c| c.supported);
+        let named = choices.map(Choice::action).map(str::to_owned);
+        let operations = ["train", "garrison", "sweep", "assault"];
+        let operations = operations.map(|name| format!("government:{name}"));
+        let legal = operations.into_iter().chain(["launder:back".to_owned()]);
+        let offered = named.filter(|id| !id.starts_with("cash-transfer:"));
+        (offered.collect(), legal.collect())
+    } else {
+        let owned = view.spaces.iter().flat_map(|s| {
+            let held = s.cash.iter().filter(|holder| holder.faction == Government);
+            held.map(|holder| {
+                let kind = match holder.kind {
+                    Troops => "troops",
+                    _ => "police",
+                };
+                format!("{}:government:{kind}", s.id)
+            })
+        });
+        (markers, owned.collect())
+    };
+    Compared {
+        what: "Government's Launder".into(),
+        offered,
+        legal,
+    }
+}
+
 /// What the decision `action` does at once by the rules, `before` and `after` it: the
 /// Resources it leaves, and the cube Infiltrate takes. `card_17_whole` checks what a Resource
 /// transfer moves.
@@ -487,7 +567,13 @@ pub(super) fn follows(
     if matches!(words[0], "give" | "authorize") {
         return vec![];
     }
-    let cost = i32::from(before.alliance.coin_cost());
+    // R 3.1.2: a free Operation costs nothing. What was paid for before a Launder is paid.
+    let free = turn.is_some_and(|turn| turn.free || turn.ahead.is_some());
+    let cost = if free {
+        0
+    } else {
+        i32::from(before.alliance.coin_cost())
+    };
     let entry = |id: &str| i32::from(!is_ec(id));
     let actor = turn.map_or(before.owner, |turn| turn.actor);
     let name = turn.map_or_else(|| actor.name(), |turn| &turn.name);
@@ -496,6 +582,11 @@ pub(super) fn follows(
     let (what, change) = match (turn, words.as_slice()) {
         // R 2.3.3.
         (None, [.., "pass"]) => ("a Pass", if actor == Government { 3 } else { 1 }),
+        (Some(_), ["launder", "assault", _]) => ("an Assault space before a Launder", -cost),
+        (Some(turn), ["launder"]) => (
+            "what a Launder comes before",
+            -(unresolved_price(turn, before) as i32),
+        ),
         (None, _) => ("a decision without a price", 0),
         // R 3.3.1–3.3.5.
         // A Base exchange that asks where its Cash goes pays once that is answered.
@@ -516,13 +607,10 @@ pub(super) fn follows(
         (Some(_), ["terror", id, ..]) if *id != "finish" => ("a Terror space", -entry(id)),
         (Some(_), ["construct", _, _]) => ("a Construct space", -5),
         // R 3.2.1–3.2.4 and the US Alliance track (R 6.3.1). This build takes a Train space's
-        // payment once its cubes are placed, or at once where it takes none.
-        (Some(_), ["train", "select", id]) => {
-            let there = space(before, id);
-            let takes_cubes = there.terrain == Terrain::City || all(there, Government, Base) > 0;
-            let cubes =
-                available(before, Government, Troops) + available(before, Government, Police);
-            let waits = takes_cubes && cubes > 0;
+        // payment once its cubes are placed, or at once where it takes none. Where a Launder is
+        // possible it always waits, and the Launder's row may take it first (R 2.3.6).
+        (Some(turn), ["train", "select", id]) => {
+            let waits = train_waits(turn, before, id);
             ("a Train space", if waits { 0 } else { -cost })
         }
         (Some(_), ["train", "place", "confirm"]) => ("a Train space", -cost),
@@ -717,7 +805,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         "sweep:cancel-move",
     ];
     let top = open && !half.into_iter().any(has) && !asks_for_cash(view);
-    let cost = u32::from(view.alliance.coin_cost());
+    let cost = match turn.free {
+        true => 0,
+        false => u32::from(view.alliance.coin_cost()),
+    };
     // What a Kidnap before its space's Terror still owes it: local policy, "Owed Terror after an
     // early Kidnap" (`docs/local-rule-policies.md`), not R 4.3.3.
     // The same policy holds Resources for the Terror space that Assassinate chose first.
@@ -871,7 +962,10 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             "Assault" => add(
                 "Assault",
                 offered(view, "assault:", 1),
-                spaces(view, |s| open_spaces && unselected(s) && balance >= cost),
+                spaces(view, |s| match &turn.ahead {
+                    Some(paid) => s.id == *paid,
+                    None => open_spaces && unselected(s) && balance >= cost,
+                }),
             ),
             "Construct" => {
                 let paid = open_spaces && balance >= 5;
@@ -892,9 +986,26 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             _ => {}
         }
     }
-    if let Some(sweep) = view.sweep.as_ref().filter(|s| s.paid.is_none()) {
+    // R 2.3.6: where a Launder is open, and for an Assault the space that is paid for first.
+    if top && turn.actor == Government {
+        let yes = |open: bool| BTreeSet::from([open.to_string()]);
+        let may = may_launder(turn, view);
+        let price = unresolved_price(turn, view);
+        let pays = price > 0 && balance >= price;
+        let open = may && (turn.paid > 0 || pays);
+        add("Launder", yes(allowed("launder")), yes(open));
+        if operation == "Assault" {
+            let ahead = may && open_spaces && turn.ahead.is_none() && balance >= cost;
+            add(
+                "a space to pay for and then Launder",
+                offered(view, "launder:assault:", 1),
+                spaces(view, |s| ahead && unselected(s)),
+            );
+        }
+    }
+    if let Some(sweep) = view.sweep.as_ref().filter(|s| !s.moved) {
         let chosen = &sweep.destinations;
-        if top {
+        if top && sweep.paid.is_none() {
             add(
                 "Sweep",
                 offered(view, "sweep:dest:add:", 1),
@@ -917,7 +1028,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
             );
         }
     }
-    if let Some(garrison) = view.garrison.as_ref().filter(|g| g.paid.is_none())
+    if let Some(garrison) = view.garrison.as_ref().filter(|g| !g.moved)
         && garrison.moves.is_empty()
     {
         if let Some(from) = &garrison.origin {
@@ -1351,6 +1462,8 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
         // Open whenever it has a legal space, at any one time around the Operation's (R 4.1).
         let open = turn.activity.is_none()
             && !limited
+            // R 2.3.6: Launder needs an Operation without one.
+            && !turn.laundered
             && affordable
             && !legal.is_empty()
             && !closed.contains(name);

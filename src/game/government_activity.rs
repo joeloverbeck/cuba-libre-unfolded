@@ -9,15 +9,20 @@ use reprisal::Reprisal;
 use transport::Transport;
 
 /// How far an Operation had gone when its Special Activity committed, which R 4.1
-/// lets come "at any one time immediately before, during, or immediately after" it (#656).
-/// Each count only grows while the Operation is open, so a step committed before the
-/// Special Activity counts within these.
+/// lets come "at any one time immediately before, during, or immediately after" it (#656), or
+/// when the free Operation of its Launder had its first effect (#806).
+/// Each count only grows while the Operation is open, so a step committed before then
+/// counts within these.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OperationProgress {
     /// Train's, Assault's or Rally's paid spaces, March's moved groups, the spaces where Terror
     /// resolved, or 1 once Garrison or Sweep has paid for its moves.
     pub paid: usize,
+    /// Whether Garrison or Sweep had paid and its cubes had not moved yet: a payment can come
+    /// apart from the moves where a Launder may follow it (R 2.3.6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_moves: bool,
     /// Garrison's or Sweep's resolved Activations.
     pub activations: usize,
     /// Train's Base or Civic Action had begun, or Garrison's free Assault was done.
@@ -43,14 +48,15 @@ pub struct FinishedOperationView {
     pub air_strike: Option<AirStrikeOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalOutcome>,
-    /// How far the Operation had gone when its Special Activity committed.
+    /// How far the Operation had gone when its Special Activity committed, or its Launder's free
+    /// Operation had its first effect.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity_after: Option<OperationProgress>,
 }
 
 impl OperationInProgress {
     /// What [`FinishedOperationView`] says of it: `None` unless it is one of Government's.
-    fn finished_view(&self) -> Option<FinishedOperationView> {
+    pub(super) fn finished_view(&self) -> Option<FinishedOperationView> {
         let (train, garrison, sweep) = match self.steps() {
             Steps::Train(train) => (Some(train.view()), None, None),
             Steps::Garrison(garrison) => (None, Some(garrison.view()), None),
@@ -78,54 +84,59 @@ impl OperationInProgress {
     }
 }
 
+impl OperationInProgress {
+    /// How far this Government Operation has gone ([`OperationProgress`]).
+    pub(super) fn progress(&self) -> OperationProgress {
+        let of = OperationProgress::default();
+        match self.steps() {
+            Steps::Train(train) => OperationProgress {
+                paid: train.paid.len(),
+                follow_up: !matches!(train.follow_up, train::TrainFollowUp::None),
+                ..of
+            },
+            Steps::Garrison(garrison) => OperationProgress {
+                paid: usize::from(garrison.paid.is_some()),
+                before_moves: garrison.paid.is_some() && !garrison.moved,
+                activations: garrison.activations.len(),
+                follow_up: garrison.assault_outcome.is_some(),
+            },
+            Steps::Sweep(sweep) => OperationProgress {
+                paid: usize::from(sweep.paid.is_some()),
+                before_moves: sweep.paid.is_some() && !sweep.moved,
+                activations: sweep.activations.len(),
+                ..of
+            },
+            Steps::Assault(assault) => OperationProgress {
+                paid: assault.paid.len(),
+                ..of
+            },
+            _ => unreachable!("one of Government's Operations"),
+        }
+    }
+}
+
 impl Game {
-    /// Government's finished Operation for the seat, even if another faction acted later.
+    /// Government's finished Operation for the seat, even if another faction acted later. The
+    /// free one of a Launder is in `Observation::launder`.
     pub(super) fn finished_operation_view(&self) -> Option<FinishedOperationView> {
         self.operations
             .finished()
+            .filter(|operation| !operation.laundered())
             .find_map(OperationInProgress::finished_view)
-    }
-
-    /// How far the open Government Operation has gone ([`OperationProgress`]).
-    fn government_operation_progress(&self) -> OperationProgress {
-        if let Some(train) = self.operations.train() {
-            return OperationProgress {
-                paid: train.paid.len(),
-                activations: 0,
-                follow_up: !matches!(train.follow_up, train::TrainFollowUp::None),
-            };
-        }
-        if let Some(garrison) = self.operations.garrison() {
-            return OperationProgress {
-                paid: usize::from(garrison.paid.is_some()),
-                activations: garrison.activations.len(),
-                follow_up: garrison.assault_outcome.is_some(),
-            };
-        }
-        if let Some(sweep) = self.operations.sweep() {
-            return OperationProgress {
-                paid: usize::from(sweep.paid.is_some()),
-                activations: sweep.activations.len(),
-                follow_up: false,
-            };
-        }
-        OperationProgress {
-            paid: self.assault_paid().len(),
-            ..OperationProgress::default()
-        }
     }
 
     /// Whether the open Government Operation is in a phase where a Special
     /// Activity's row belongs on its step list and none is open or used (R 4.1): once
     /// Transport, Air Strike or Reprisal is open or committed, none is offered again.
     pub(super) fn government_activity_phase(&self) -> bool {
-        if self.transfer.is_some()
-            || self.removal.is_some()
-            || self
-                .operations
-                .current()
-                .is_some_and(|operation| operation.activity().is_some())
-        {
+        let activity = (self.operations.current()).and_then(OperationInProgress::activity);
+        activity.is_none() && self.government_steps_open()
+    }
+
+    /// Whether the open Government Operation shows its step list, and no half-made choice: the
+    /// rows of its Special Activities and of Launder belong there.
+    pub(super) fn government_steps_open(&self) -> bool {
+        if self.transfer.is_some() || self.removal.is_some() {
             return false;
         }
         if let Some(train) = self.operations.train() {
@@ -133,8 +144,8 @@ impl Game {
                 train::TrainPhase::SelectingSpace
                 | train::TrainPhase::CivicActionActive
                 | train::TrainPhase::FollowUpDone => true,
-                train::TrainPhase::PlacingCubes { .. }
-                | train::TrainPhase::ChoosingBaseSpace
+                train::TrainPhase::PlacingCubes { paid, .. } => *paid,
+                train::TrainPhase::ChoosingBaseSpace
                 | train::TrainPhase::ChoosingBaseCubes { .. }
                 | train::TrainPhase::AssigningBaseCash(_)
                 | train::TrainPhase::ChoosingCivicSpace => false,
@@ -185,7 +196,8 @@ impl Game {
     /// removal or a Reprisal's relocation re-evaluates their targets without further
     /// bookkeeping.
     pub(super) fn after_government_activity_commit(&mut self, moved_troops: bool) {
-        let progress = self.government_operation_progress();
+        let operation = self.operations.current();
+        let progress = operation.expect("its Operation is open").progress();
         self.operations.set_activity_after(progress);
         self.operations.mark_side_effect();
         self.update_garrison_after_activity(moved_troops);
