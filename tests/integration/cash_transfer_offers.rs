@@ -388,7 +388,21 @@ fn each_result_once(game: &Game) -> usize {
             results.push(one_by_one(&after.observe().spaces[at]));
         }
         results.sort();
-        let expected: Vec<Pieces> = within_the_rule(space).into_iter().collect();
+        let paused = view
+            .cash_question
+            .as_ref()
+            .is_some_and(|q| q.space == space.id)
+            || view
+                .launder
+                .as_ref()
+                .filter(|l| !l.spent)
+                .and_then(|l| l.cash.as_ref())
+                .is_some_and(|c| c.from.space == space.id);
+        let expected: Vec<Pieces> = if paused {
+            vec![]
+        } else {
+            within_the_rule(space).into_iter().collect()
+        };
         assert_eq!(results, expected, "{}: {:?}", space.name, space.cash);
     }
     let labels: BTreeSet<&str> = offered.iter().map(|c| c.label.as_str()).collect();
@@ -467,11 +481,48 @@ fn every_result_the_rule_allows_is_offered_once_wherever_the_cash_lies() {
 }
 
 /// The same in played games, whatever the card and the decision. These short games gather
-/// little Cash; the drawn boards above have the rest.
+/// little Cash (especially once all four factions can Launder it back to Available), so a few
+/// short played games starting with Cash join `explore::shuffled()`; the drawn boards above have
+/// the rest.
 #[test]
 fn every_result_is_offered_once_in_played_games() {
     let mut boards = BTreeSet::new();
-    let mut games: Vec<&Game> = explore::shuffled().iter().collect();
+    let mut extra: Vec<Game> = super::government_launder::positions()
+        .into_iter()
+        .chain(super::insurgent_launder::positions())
+        .flatten()
+        .collect();
+    for seed in 0..8u64 {
+        let mut start = explore::shuffled_start(1000 + seed);
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.cash.push(CashHolder {
+            faction: Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 2,
+        });
+        let santiago = start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "santiago")
+            .unwrap();
+        santiago.cash.push(CashHolder {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        let mut game = start.game().unwrap();
+        let mut picks = Picks(1000 + seed);
+        for _ in 0..80 {
+            extra.push(game.clone());
+            let Some(action) = explore::pick_any(&game.observe(), &mut picks) else {
+                break;
+            };
+            explore::choose(&mut game, &action);
+        }
+    }
+    let mut games: Vec<&Game> = explore::shuffled().iter().chain(&extra).collect();
     games.retain(|game| {
         let view = game.observe();
         let cash = view.spaces.iter().filter(|space| !space.cash.is_empty());
@@ -479,7 +530,12 @@ fn every_result_is_offered_once_in_played_games() {
         !transfers(&view).is_empty() && boards.insert(board)
     });
     let offered = explore::parallel(&games, |_, game| each_result_once(game));
-    assert!(offered.iter().filter(|n| **n > 1).count() > 20);
+    let many = offered.iter().filter(|n| **n > 1).count();
+    assert!(
+        many > 20,
+        "only {many} of {} boards offered > 1 transfer",
+        offered.len()
+    );
 }
 
 /// #801 (AC 5): A choice the acting faction is considering is worked out again if a full or

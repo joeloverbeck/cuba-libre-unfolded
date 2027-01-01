@@ -82,7 +82,7 @@ fn operation_spaces(items: &[Item]) -> Vec<String> {
             Item::March { destinations, .. }
             | Item::GarrisonMoves { destinations, .. }
             | Item::SweepMoves { destinations, .. } => destinations.clone(),
-            Item::AttackPayment { space }
+            Item::AttackPayment { space, .. }
             | Item::Terror { space, .. }
             | Item::TrainPlace { space, .. }
             | Item::GarrisonActivate { space, .. }
@@ -439,7 +439,14 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                     }
                 )],
             )),
-            Item::AttackPayment { space } => Some(article(format!("Attack in {space}"), vec![format!("{} paid 1 Resource.", faction.name())])),
+            Item::AttackPayment { space, paid } => Some(article(
+                format!("Attack in {space}"),
+                vec![if *paid == 0 {
+                    "Free (R 3.1.2).".into()
+                } else {
+                    format!("{} paid {}.", faction.name(), resources(*paid))
+                }],
+            )),
             Item::AttackResolution { space, face, strength, activated } => {
                 let (title, outcome) = match face {
                     None => ("Ambush", "Succeeded without rolling.".into()),
@@ -496,10 +503,17 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 sabotage,
                 support,
             } => {
-                let mut lines = vec![
-                    pays(faction, *paid, *balance),
-                    format!("{}.", turned(*activated, "Underground", "Active")),
-                ];
+                let payment = if *paid > 0 && balance.from == balance.to {
+                    format!("{} had paid {} before.", faction.name(), resources(*paid))
+                } else {
+                    pays(faction, *paid, *balance)
+                };
+                let mut lines = vec![payment];
+                if *activated == 0 {
+                    lines.push("No Underground Guerrilla remained there.".into());
+                } else {
+                    lines.push(format!("{}.", turned(*activated, "Underground", "Active")));
+                }
                 if *markers > 0 {
                     lines.push(format!(
                         "{markers} Terror {} placed.",
@@ -719,7 +733,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 effects,
             } => {
                 let mut lines = vec![
-                    pays(faction, *paid, *balance),
+                    settles(faction, *paid, *balance),
                     format!("{} {}.", faction.name(), plan.result()),
                 ];
                 lines.extend(casino_effects(space, effects));
@@ -836,7 +850,11 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
             } => {
                 let mut lines = vec![rally(*action)];
                 if let Some(payment) = payment {
-                    lines.push(pays(*faction, payment.from - payment.to, *payment));
+                    if payment.from > payment.to {
+                        lines.push(pays(*faction, payment.from - payment.to, *payment));
+                    } else {
+                        lines.push(format!("{} had paid 1 Resource before.", faction.name()));
+                    }
                 }
                 if *carried_cash > 0 {
                     let flipped = match action {
@@ -878,11 +896,15 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
 fn laundered(faction: Faction, action: Action, step: &Item) -> Option<Article> {
     let step = std::slice::from_ref(step);
     let told = articles(faction, action, step).pop();
-    told.map(|told| article(format!("Launder · {}", told.title), told.lines))
+    told.map(|told| Article {
+        title: format!("Launder · {}", told.title),
+        lines: told.lines,
+        die: told.die,
+    })
 }
 
-/// What Government paid for a step: now, by an earlier decision, or nothing in a Launder's free
-/// Operation. No Government Operation costs 0 otherwise (R 6.3.1).
+/// What a faction paid for a step: now, by an earlier decision, or nothing in a Launder's free
+/// Operation.
 fn settles(faction: Faction, paid: u8, balance: Balance) -> String {
     if paid == 0 {
         return "Free (R 3.1.2).".into();

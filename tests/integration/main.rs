@@ -102,6 +102,7 @@ mod government_launder;
 mod highlights;
 mod honest_hints;
 mod insurgent_cash;
+mod insurgent_launder;
 mod kidnap;
 mod kidnap_die;
 mod launched_agent;

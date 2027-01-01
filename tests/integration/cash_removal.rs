@@ -1072,7 +1072,6 @@ fn limited_garrison_free_assault_seizes_and_format_65_save_is_refused_intact() {
         "rally",
         "paid-rally:sierra-maestra:place:1",
         "paid-rally:finish",
-        "paid-rally:decline-launder",
         "directorio:pass",
         "government:garrison",
         "garrison:origin:havana",
@@ -1118,7 +1117,7 @@ fn limited_garrison_free_assault_seizes_and_format_65_save_is_refused_intact() {
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 65; this build reads format 68"),
+        error.contains("in format 65; this build reads format 69"),
         "{error}"
     );
     assert_eq!(files(), before);

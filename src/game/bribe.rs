@@ -708,6 +708,9 @@ impl Game {
         if !self.syndicate_may_use(SpecialActivity::Bribe) {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(USE, "Use Bribe") {
+            return Some(refused);
+        }
         let refusal = self.bribe_refusal();
         let mut choice = self.offer(
             USE,

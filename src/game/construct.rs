@@ -39,6 +39,9 @@ pub(super) const LIMITED_POLICY: &str = "local policy, #215, #530";
 #[serde(deny_unknown_fields)]
 pub(super) struct Construct {
     paid: Vec<ConstructResolution>,
+    /// A space paid ahead for before a Launder, to be resolved before any other (R 2.3.6).
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(super) ahead: Option<String>,
     /// The Special Activity this Construct may take, or `None` for a Construct without
     /// one (R 2.3.4–5, 4.1).
     #[serde(deserialize_with = "Option::deserialize")]
@@ -51,12 +54,21 @@ impl Construct {
     fn opened_as(id: &str) -> Self {
         Self {
             paid: vec![],
+            ahead: None,
             activity: (id == OPEN).then_some(SyndicateActivity::Unused),
         }
     }
 
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty()
+        !self.paid.is_empty() || self.ahead.is_some()
+    }
+
+    pub(super) fn paid(&self) -> &[ConstructResolution] {
+        &self.paid
+    }
+
+    pub(super) fn paid_count(&self) -> usize {
+        self.paid.len()
     }
 }
 
@@ -64,6 +76,9 @@ impl Construct {
 pub enum ConstructPlan {
     Open,
     Place,
+    /// A space paid ahead before a Launder whose Control or Casino capacity was lost during the
+    /// free Operation (local policy, #807).
+    None,
 }
 
 impl ConstructPlan {
@@ -73,6 +88,7 @@ impl ConstructPlan {
         match self {
             Self::Open => "open",
             Self::Place => "place",
+            Self::None => "none",
         }
     }
 
@@ -80,6 +96,7 @@ impl ConstructPlan {
         match self {
             Self::Open => "Open 1 closed Casino",
             Self::Place => "Place 1 closed Casino",
+            Self::None => "Resolve · no Casino can open or place",
         }
     }
 
@@ -87,6 +104,7 @@ impl ConstructPlan {
         match self {
             Self::Open => "opened 1 closed Casino",
             Self::Place => "placed 1 closed Casino",
+            Self::None => "placed or opened no Casino",
         }
     }
 
@@ -125,6 +143,7 @@ impl ConstructResolution {
                 let casino = Shown::pieces(SYNDICATE, Kind::Casino, State::Closed, 1);
                 PieceLine::new(space, [casino]).say("placed")
             }
+            ConstructPlan::None => return ResultItem::new(self.summary(space)),
         };
         ResultItem::new(self.summary(space)).drawn(line.say(format!("paid {}", self.paid)))
     }
@@ -166,7 +185,13 @@ fn payment(action: &str) -> Option<(&str, ConstructPlan)> {
     let (space, plan) = action.strip_prefix("construct:")?.split_once(':')?;
     Some((
         space,
-        ConstructPlan::ALL.into_iter().find(|p| p.id() == plan)?,
+        [
+            ConstructPlan::Open,
+            ConstructPlan::Place,
+            ConstructPlan::None,
+        ]
+        .into_iter()
+        .find(|p| p.id() == plan)?,
     ))
 }
 
@@ -174,6 +199,10 @@ impl Game {
     /// Syndicate's Construct is open until Syndicate's action is recorded.
     pub(super) fn construct_is_open(&self) -> bool {
         self.operations.construct().is_some()
+    }
+
+    pub(super) fn construct_ahead(&self) -> Option<String> {
+        self.operations.construct()?.ahead.clone()
     }
 
     pub(super) fn construct_paid(&self) -> &[ConstructResolution] {
@@ -189,7 +218,9 @@ impl Game {
     /// space (R 2.3.5), an ordinary one at least one, since executing nothing in any
     /// space is no Operation (R 2.3.4, 3.1, 4.1; #563).
     pub(super) fn construct_payment_owed(&self) -> bool {
-        self.construct_is_open() && self.construct_paid().is_empty()
+        self.construct_is_open()
+            && self.construct_paid().is_empty()
+            && self.construct_ahead().is_none()
     }
 
     /// The local policy an open Construct's Back and piece-management wait cite.
@@ -265,6 +296,15 @@ impl Game {
     }
 
     fn construct_space_requirement(&self, space: &Space) -> Result<(), ConstructSpaceRefusal> {
+        let ahead = self.construct_ahead();
+        if let Some(ref ahead_id) = ahead
+            && *ahead_id != space.id
+        {
+            return Err(ConstructSpaceRefusal {
+                explanation: "Resolve the already paid Construct space first (R 3.1).",
+                tag: "Resolve the paid space first",
+            });
+        }
         let paid = self.construct_paid();
         if !paid.is_empty() && self.operations.limited() {
             return Err(ConstructSpaceRefusal {
@@ -295,10 +335,17 @@ impl Game {
         plan: ConstructPlan,
         balance: u8,
     ) -> Result<(), &'static str> {
+        let paid_before = self.construct_ahead().as_deref() == Some(space.id.as_str());
+        if plan == ConstructPlan::None {
+            if !paid_before {
+                return Err("Unsupported Construct decision.");
+            }
+            return Ok(());
+        }
         self.construct_space_requirement(space)
             .map_err(|refusal| refusal.explanation)?;
         plan.requirement(space, self.casino_inventory())?;
-        if balance < CONSTRUCT_COST {
+        if !paid_before && balance < CONSTRUCT_COST {
             return Err("Syndicate needs 5 Resources to pay for Construct.");
         }
         Ok(())
@@ -331,6 +378,14 @@ impl Game {
     }
 
     pub(super) fn construct_reason(&self, space: &Space, here: &[&Choice]) -> String {
+        if let Some(ahead) = self.construct_ahead() {
+            return if ahead == space.id {
+                "Paid · resolve Construct"
+            } else {
+                "Resolve the paid space first"
+            }
+            .into();
+        }
         if let Err(refusal) = self.construct_space_requirement(space) {
             return refusal.tag.into();
         }
@@ -371,46 +426,81 @@ impl Game {
         let mut choices = vec![];
         let available = self.casino_inventory();
         let balance = self.construct_balance();
-        let transfer_helps =
-            balance < CONSTRUCT_COST && self.balance_after_transfers(SYNDICATE) >= CONSTRUCT_COST;
-        for space in self
-            .spaces
-            .iter()
-            .filter(|space| self.construct_space_requirement(space).is_ok())
-        {
-            for plan in ConstructPlan::ALL
-                .into_iter()
-                .filter(|plan| plan.requirement(space, available).is_ok())
-            {
-                let refusal = self
-                    .construct_payment_requirement(space, plan, balance)
-                    .err();
-                let explanation = refusal.map_or_else(
-                    || {
-                        format!(
-                            "Pay {} ({balance} → {}). {} in {} (R 3.3.5).",
-                            resources(CONSTRUCT_COST),
-                            balance - CONSTRUCT_COST,
+        let ahead = self.construct_ahead();
+        let transfer_helps = ahead.is_none()
+            && balance < CONSTRUCT_COST
+            && self.balance_after_transfers(SYNDICATE) >= CONSTRUCT_COST;
+        for space in &self.spaces {
+            let is_ahead = ahead.as_deref() == Some(space.id.as_str());
+            if ahead.is_some() && !is_ahead {
+                continue;
+            }
+            let space_start = choices.len();
+            if self.construct_space_requirement(space).is_ok() {
+                for plan in ConstructPlan::ALL
+                    .into_iter()
+                    .filter(|plan| plan.requirement(space, available).is_ok())
+                {
+                    let refusal = self
+                        .construct_payment_requirement(space, plan, balance)
+                        .err();
+                    let explanation = refusal.map_or_else(
+                        || {
+                            if is_ahead {
+                                format!(
+                                    "Already paid. {} in {} (R 3.3.5).",
+                                    plan.label(),
+                                    space.name
+                                )
+                            } else {
+                                format!(
+                                    "Pay {} ({balance} → {}). {} in {} (R 3.3.5).",
+                                    resources(CONSTRUCT_COST),
+                                    balance - CONSTRUCT_COST,
+                                    plan.label(),
+                                    space.name
+                                )
+                            }
+                        },
+                        str::to_owned,
+                    );
+                    let mut choice = self
+                        .offer(
+                            &format!("construct:{}:{}", space.id, plan.id()),
                             plan.label(),
-                            space.name
+                            refusal.is_none(),
+                            "R 3.3.5",
+                            explanation,
                         )
-                    },
-                    str::to_owned,
-                );
-                let mut choice = self
-                    .offer(
-                        &format!("construct:{}:{}", space.id, plan.id()),
-                        plan.label(),
-                        refusal.is_none(),
-                        "R 3.3.5",
-                        explanation,
-                    )
-                    .at(&space.id, true)
-                    .stopped_by_cost(refusal.is_some() && !transfer_helps);
-                if refusal.is_some() && transfer_helps {
-                    choice.needs_transfer();
+                        .at(&space.id, true)
+                        .stopped_by_cost(refusal.is_some() && !transfer_helps);
+                    if refusal.is_some() && transfer_helps {
+                        choice.needs_transfer();
+                    }
+                    choices.push(choice);
                 }
-                choices.push(choice);
+            }
+            if is_ahead && choices.len() == space_start {
+                choices.push(
+                    self.offer(
+                        &format!("construct:{}:none", space.id),
+                        ConstructPlan::None.label(),
+                        true,
+                        "R 3.3.5",
+                        format!(
+                            "{} was paid for before Launder, and no Casino can be opened or placed there now (local policy, #807).",
+                            space.name
+                        ),
+                    )
+                    .at(&space.id, false),
+                );
+            }
+            if !is_ahead && choices.len() > space_start {
+                choices.extend(self.launder_before_space(
+                    launder::CONSTRUCT,
+                    space,
+                    CONSTRUCT_COST,
+                ));
             }
         }
         let paid = self.construct_paid();
@@ -418,39 +508,47 @@ impl Game {
         let next = self.for_preview_card();
         let record = self.construct_box().record_words();
         let activity = self.syndicate_activity_committed();
-        let explanation = match (limited, paid.last()) {
-            (false, None) if let Some(activity) = activity => format!(
-                "{} needs Construct in at least one space: pay for a space on the map first (R 4.1). {}",
-                activity.name(),
-                syndicate_activity::owed_policy(activity, Operation::Construct)
-            ),
-            (false, Some(_)) if let Some(activity) = activity => {
-                let count = paid.len();
-                let unit = if count == 1 { "space" } else { "spaces" };
-                format!(
-                    "Record {record} after paying in {count} {unit} and using {}. Syndicate becomes Ineligible{next} (R 2.3.4, 2.3.7).",
-                    activity.name()
-                )
-            }
-            (false, None) => format!(
-                "Pay for a space on the map before finishing Construct ({NEEDS_A_SPACE_SOURCE}). Finish then records {record}, and Syndicate becomes Ineligible{next}."
-            ),
-            (false, Some(_)) => {
-                let count = paid.len();
-                let unit = if count == 1 { "space" } else { "spaces" };
-                format!(
-                    "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible{next} (R 2.3.4, 2.3.7)."
-                )
-            }
-            (true, Some(result)) => {
-                let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
-                format!(
-                    "{}. Syndicate becomes Ineligible{next} (R 2.3.7).",
-                    result.summary(&space.name)
-                )
-            }
-            (true, None) => {
-                "Pay for one space on the map before finishing Limited Construct (R 2.3.5).".into()
+        let ahead_name = ahead.as_deref().map(|id| &self.space_named(id).name);
+        let explanation = if let Some(ahead_name) = ahead_name {
+            format!(
+                "Resolve Construct in {ahead_name}, which Syndicate has paid for, before finishing."
+            )
+        } else {
+            match (limited, paid.last()) {
+                (false, None) if let Some(activity) = activity => format!(
+                    "{} needs Construct in at least one space: pay for a space on the map first (R 4.1). {}",
+                    activity.name(),
+                    syndicate_activity::owed_policy(activity, Operation::Construct)
+                ),
+                (false, Some(_)) if let Some(activity) = activity => {
+                    let count = paid.len();
+                    let unit = if count == 1 { "space" } else { "spaces" };
+                    format!(
+                        "Record {record} after paying in {count} {unit} and using {}. Syndicate becomes Ineligible{next} (R 2.3.4, 2.3.7).",
+                        activity.name()
+                    )
+                }
+                (false, None) => format!(
+                    "Pay for a space on the map before finishing Construct ({NEEDS_A_SPACE_SOURCE}). Finish then records {record}, and Syndicate becomes Ineligible{next}."
+                ),
+                (false, Some(_)) => {
+                    let count = paid.len();
+                    let unit = if count == 1 { "space" } else { "spaces" };
+                    format!(
+                        "Record {record} after paying in {count} {unit}. Syndicate becomes Ineligible{next} (R 2.3.4, 2.3.7)."
+                    )
+                }
+                (true, Some(result)) => {
+                    let space = self.spaces.iter().find(|s| s.id == result.space).unwrap();
+                    format!(
+                        "{}. Syndicate becomes Ineligible{next} (R 2.3.7).",
+                        result.summary(&space.name)
+                    )
+                }
+                (true, None) => {
+                    "Pay for one space on the map before finishing Limited Construct (R 2.3.5)."
+                        .into()
+                }
             }
         };
         choices.extend(self.use_profit_choice());
@@ -461,11 +559,13 @@ impl Game {
             choices.push(self.limited_muscle_choice());
             choices.push(self.limited_bribe_choice());
         }
+        choices.extend(self.launder_offer());
         // A Finish that waits for a payment names it when some space can be paid now
         // or after a Resource transfer (honest hints, #525; as Assault's, #524).
         // Every Construct owes a paid space: a Limited one its one space (R 2.3.5), an
         // ordinary one at least one (R 2.3.4, 3.1, 4.1; #563), with a Special Activity too.
         let owes = paid.is_empty();
+        let blocked = owes || ahead_name.is_some();
         let payable = choices.iter().any(|c| {
             c.action().starts_with("construct:") && (c.supported || !c.remedies.is_empty())
         });
@@ -473,9 +573,11 @@ impl Game {
             .offer(
                 FINISH,
                 "Finish Construct",
-                !owes,
+                !blocked,
                 // Finish ends the Construct a Limited Operation (2.3.5) or an Operation (2.3.4) is.
-                if owes && !limited && activity.is_none() {
+                if ahead_name.is_some() {
+                    "R 3.1, 3.3.5"
+                } else if owes && !limited && activity.is_none() {
                     NEEDS_A_SPACE_RULE
                 } else if limited {
                     "R 2.3.5, 3.3.5"
@@ -484,8 +586,16 @@ impl Game {
                 },
                 explanation,
             )
-            .refused_as(Refusal::PayFirst);
-        if owes && payable {
+            .refused_as(if ahead_name.is_some() {
+                Refusal::EarlierStep
+            } else {
+                Refusal::PayFirst
+            });
+        if let Some(ahead_name) = ahead_name {
+            finish
+                .remedies
+                .push(format!("Construct in {ahead_name} first"));
+        } else if owes && payable {
             finish.remedies.push("Pay for one space".to_owned());
         }
         choices.push(finish);
@@ -547,6 +657,7 @@ impl Game {
             match plan {
                 ConstructPlan::Place => "Control stays as it is: a closed Casino counts for neither Control nor Syndicate's open Casinos until it opens (R 1.4.4, 1.7).",
                 ConstructPlan::Open => "Once open, this Casino counts for Control and among Syndicate's open Casinos (R 1.4.4, 1.7).",
+                ConstructPlan::None => "No Casino is opened or placed here (local policy, #807).",
             }
             .to_owned(),
         ];
@@ -601,6 +712,7 @@ impl Game {
                     plan,
                     self.construct_balance(),
                 )?;
+                let paid_before = self.construct_ahead().as_deref() == Some(id);
                 let space = &mut self.spaces[index];
                 match plan {
                     ConstructPlan::Open => {
@@ -627,17 +739,18 @@ impl Game {
                             });
                         }
                     }
+                    ConstructPlan::None => {}
                 }
-                self.operations.pay(CONSTRUCT_COST, &mut self.resources);
-                self.operations
-                    .construct_mut()
-                    .unwrap()
-                    .paid
-                    .push(ConstructResolution {
-                        space: id.into(),
-                        paid: CONSTRUCT_COST,
-                        plan,
-                    });
+                if !paid_before {
+                    self.operations.pay(CONSTRUCT_COST, &mut self.resources);
+                }
+                let construct = self.operations.construct_mut().unwrap();
+                construct.ahead = None;
+                construct.paid.push(ConstructResolution {
+                    space: id.into(),
+                    paid: CONSTRUCT_COST,
+                    plan,
+                });
             }
         }
         Ok(())

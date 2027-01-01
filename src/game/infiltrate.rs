@@ -148,6 +148,9 @@ impl Game {
         if !self.may_use_infiltrate() {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(OPEN, "Infiltrate") {
+            return Some(refused);
+        }
         if self.operations.limited() {
             return Some(
                 self.offer(

@@ -700,6 +700,9 @@ impl Game {
         if !self.syndicate_may_use(SpecialActivity::Profit) {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(USE, "Use Profit") {
+            return Some(refused);
+        }
         let place = self.side_refusal(ProfitSide::Place);
         let close = self.side_refusal(ProfitSide::Close);
         let refusal: Option<Said> = if self.transfer.is_some() {

@@ -491,7 +491,6 @@ mod tests {
             "paid-rally:camaguey-province:place:2",
             "paid-rally:matanzas:place:1",
             "paid-rally:finish",
-            "paid-rally:decline-launder",
         ] {
             step(&mut fangio_holder, "fangio-holder", action, &mut out);
         }
@@ -506,7 +505,6 @@ mod tests {
             "authorize:1",
             "paid-rally:sierra-maestra:place:0",
             "paid-rally:finish",
-            "paid-rally:decline-launder",
             "syndicate:limited-operation",
             "construct:havana:place",
             "end-construct",

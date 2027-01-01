@@ -30,13 +30,18 @@ pub(crate) enum CommittedStep {
     Transport(TransportOutcome),
     AirStrike(AirStrikeOutcome),
     Reprisal(ReprisalOutcome),
-    /// What March has paid for all its destinations so far (R 3.3.2).
-    MarchPaid(u8),
+    /// What March has paid for all its destinations so far (R 3.3.2), and whether the March is
+    /// free (R 3.1.2).
+    MarchPaid {
+        paid: u8,
+        free: bool,
+    },
     MarchMove(Faction, march::MovingGroup),
     Terror(Faction, Resolved),
     /// A space that Attack has paid for, and what it has done there so far.
     Attack(Faction, AttackedSpace),
     Rally(Faction, RallyResolution),
+    Construct(ConstructResolution),
     Infiltrate(infiltrate::Infiltrated),
     Subvert(subvert::Subverted),
     Assassinate(Assassination),
@@ -46,8 +51,11 @@ pub(crate) enum CommittedStep {
     Launder(LaunderedCash),
     /// A step of the free Operation that a Launder played.
     Laundered(Box<CommittedStep>),
-    /// A space that Assault or Train has paid for and not resolved yet, and its cost.
+    /// A space that an Operation has paid for ahead of a Launder and not resolved yet, and its
+    /// cost.
     PaidAhead(String, u8),
+    /// A March destination paid for ahead of a Launder that no Guerrilla entered before Finish.
+    PaidUnused(String, u8),
 }
 
 impl OperationInProgress {
@@ -55,26 +63,61 @@ impl OperationInProgress {
     fn own_steps(&self) -> Vec<CommittedStep> {
         match self.steps() {
             Steps::Rally(rally) => {
-                let paid = rally.resolutions.iter().cloned();
-                paid.map(|paid| CommittedStep::Rally(rally.faction, paid))
-                    .collect()
+                let resolved = rally
+                    .resolutions
+                    .iter()
+                    .cloned()
+                    .map(|paid| CommittedStep::Rally(rally.faction, paid));
+                let ahead = rally
+                    .ahead
+                    .iter()
+                    .map(|space| CommittedStep::PaidAhead(space.clone(), paid_rally::COST));
+                resolved.chain(ahead).collect()
             }
-            Steps::March(march) => march
-                .moved()
-                .cloned()
-                .map(|group| CommittedStep::MarchMove(march.faction(), group))
-                .collect(),
+            Steps::March(march) => {
+                let moved = march
+                    .moved()
+                    .cloned()
+                    .map(|group| CommittedStep::MarchMove(march.faction(), group));
+                let finished = self.is_finished();
+                let ahead = march.paid_ahead_unmoved().map(|space| {
+                    if finished {
+                        CommittedStep::PaidUnused(space.to_owned(), 1)
+                    } else {
+                        CommittedStep::PaidAhead(space.to_owned(), 1)
+                    }
+                });
+                moved.chain(ahead).collect()
+            }
             Steps::Terror(terror) => {
-                let resolved = terror.resolved().iter().cloned();
-                resolved
-                    .map(|resolved| CommittedStep::Terror(terror.faction(), resolved))
-                    .collect()
+                let resolved = terror
+                    .resolved()
+                    .iter()
+                    .cloned()
+                    .map(|resolved| CommittedStep::Terror(terror.faction(), resolved));
+                let ahead = terror
+                    .ahead
+                    .iter()
+                    .map(|space| CommittedStep::PaidAhead(space.clone(), 1));
+                resolved.chain(ahead).collect()
             }
             Steps::Attack(attack) => {
                 let spaces = attack.spaces().iter().cloned();
                 spaces
                     .map(|space| CommittedStep::Attack(attack.faction(), space))
                     .collect()
+            }
+            Steps::Construct(construct) => {
+                let paid = construct
+                    .paid()
+                    .iter()
+                    .cloned()
+                    .map(CommittedStep::Construct);
+                let ahead = construct
+                    .ahead
+                    .iter()
+                    .map(|space| CommittedStep::PaidAhead(space.clone(), CONSTRUCT_COST));
+                paid.chain(ahead).collect()
             }
             Steps::Train(train) => {
                 let mut steps: Vec<_> = train
@@ -168,7 +211,7 @@ impl OperationInProgress {
                 });
                 resolved.chain(ahead).collect()
             }
-            Steps::EventRally(_) | Steps::Construct(_) => vec![],
+            Steps::EventRally(_) => vec![],
         }
     }
 
@@ -223,7 +266,7 @@ impl OperationInProgress {
         let mut steps = self.own_steps();
         if let Some(Launder::Spent(cash)) = self.launder() {
             let after = self.activity_after().expect("a spent Launder");
-            let at = after.step_count(self.steps());
+            let at = after.step_count(self.steps()).min(steps.len());
             let played = free.map_or_else(Vec::new, |free| free.committed_steps(None));
             let played = played
                 .into_iter()
@@ -233,24 +276,29 @@ impl OperationInProgress {
                 .into_iter()
                 .chain(played);
             steps.splice(at..at, laundered);
-            return steps;
-        }
-        if let Some(activity) = self.activity_step() {
+        } else if let Some(activity) = self.activity_step() {
             let after = self.activity_after().expect("a committed Special Activity");
-            steps.insert(after.step_count(self.steps()), activity);
+            let at = after.step_count(self.steps()).min(steps.len());
+            steps.insert(at, activity);
         }
         if let Some(first) = steps
             .iter()
             .position(|step| matches!(step, CommittedStep::MarchMove(..)))
         {
-            steps.insert(first, CommittedStep::MarchPaid(self.paid()));
+            steps.insert(
+                first,
+                CommittedStep::MarchPaid {
+                    paid: self.paid(),
+                    free: self.free(),
+                },
+            );
         }
         steps
     }
 }
 
 impl OperationProgress {
-    /// Number of committed steps before the Special Activity (R 4.1).
+    /// Number of committed steps before the Special Activity or Launder (R 2.3.6, 4.1).
     fn step_count(self, steps: &Steps) -> usize {
         // Garrison and Sweep commit all moves with their one payment (R 3.2.2–3).
         let after_moves = |moves: usize| {
@@ -267,9 +315,20 @@ impl OperationProgress {
             Steps::Train(_) => self.paid + usize::from(self.follow_up),
             Steps::Garrison(g) => after_moves(g.moves.len()) + usize::from(self.follow_up),
             Steps::Sweep(s) => after_moves(s.moves.len()),
-            Steps::Assault(_) | Steps::Rally(_) | Steps::March(_) | Steps::Terror(_) => self.paid,
-            Steps::Attack(_) | Steps::EventRally(_) | Steps::Construct(_) => {
-                unreachable!("no separate activity step")
+            Steps::March(m) => {
+                if self.before_moves && !m.has_moved() {
+                    m.paid_ahead_unmoved().count()
+                } else {
+                    self.paid
+                }
+            }
+            Steps::Assault(_)
+            | Steps::Rally(_)
+            | Steps::Terror(_)
+            | Steps::Attack(_)
+            | Steps::Construct(_) => self.paid,
+            Steps::EventRally(_) => {
+                unreachable!("no separate activity or Launder step")
             }
         }
     }
@@ -388,7 +447,11 @@ impl CommittedStep {
                     .map(|moved| name(&moved.destination));
                 reprisal.done(name(&reprisal.space), destination)
             }
-            Self::MarchPaid(paid) => ResultItem::new(format!("Paid {} total", resources(*paid))),
+            Self::MarchPaid { paid, free } => ResultItem::new(if *free {
+                "Free March".into()
+            } else {
+                format!("Paid {} total", resources(*paid))
+            }),
             Self::MarchMove(faction, group) => {
                 let [origin, destination] = [space(&group.origin), space(&group.destination)];
                 march::group_item(*faction, origin, destination, group.count, &group.cash)
@@ -398,6 +461,7 @@ impl CommittedStep {
                 attacked.done(*faction, &space(&attacked.space).name)
             }
             Self::Rally(faction, paid) => paid.paid_done(&space(&paid.space).name, *faction),
+            Self::Construct(paid) => paid.done(&space(&paid.space).name),
             Self::Infiltrate(done) => done.done(space(&done.space)),
             Self::Subvert(done) => ResultItem::new(format!(
                 "Subvert in {} · gained {} · now Neutral",
@@ -414,18 +478,35 @@ impl CommittedStep {
                 name(id),
                 resources(*paid)
             )),
+            Self::PaidUnused(id, paid) => ResultItem::new(format!(
+                "{} · paid {} · no Guerrilla moved in",
+                name(id),
+                resources(*paid)
+            )),
         }
     }
 }
 
 /// `faction`'s Terror in `space`, worded to take one drawn line (the owner's choice for #813,
-/// 2026-12-27): what it paid, that it Activated 1 Guerrilla, its marker and the level now, such as
-/// "Sierra Maestra · paid 1 · 1 Activated · marker · Passive Opposition", or in an economic center
-/// what became of Sabotage: "Las Villas–Camagüey EC · paid 0 · 1 Activated · Sabotage marker"
-/// (R 3.3.4). Nothing after a Terror in its Operation moves the level or the Sabotage there.
+/// 2026-12-27): what it paid, that it Activated 1 Guerrilla, its marker and the level recorded
+/// immediately after that Terror, such as "Sierra Maestra · paid 1 · 1 Activated · marker ·
+/// Passive Opposition", or in an economic center what became of Sabotage: "Las Villas–Camagüey EC ·
+/// paid 0 · 1 Activated · Sabotage marker" (R 3.3.4). `terror.support` preserves this step's level
+/// even if a Launder's free Terror later shifts the same space again (R 2.3.6).
 #[cfg(feature = "tabletop")]
 fn terror_done(faction: Faction, terror: &Resolved, space: &Space) -> ResultItem {
     let center = space.terrain == Terrain::EconomicCenter;
+    let paid_words = if !center && terror.paid == 0 {
+        "free".to_owned()
+    } else {
+        format!("paid {}", terror.paid)
+    };
+    if terror.activated == 0 {
+        return ResultItem::new(format!(
+            "{} · {paid_words} · no Underground Guerrilla left",
+            space.name
+        ));
+    }
     let marker = match terror.marker {
         true if center => "Sabotage marker",
         true => "marker",
@@ -433,17 +514,18 @@ fn terror_done(faction: Faction, terror: &Resolved, space: &Space) -> ResultItem
         false if center && space.sabotage => "already Sabotaged",
         false => "no marker",
     };
-    let level = (!center).then(|| support_level(space.support));
+    let level = (!center).then(|| support_level(terror.support));
     let guerrilla = (faction, Kind::Guerrilla);
     let turned = [State::Underground, State::Active];
-    let mut line = PieceLine::turned(&space.name, guerrilla, turned, 1).say(marker);
+    let mut line = PieceLine::turned(&space.name, guerrilla, turned, terror.activated).say(marker);
     line.words.extend(level.map(str::to_owned));
     let level = level.map_or_else(String::new, |level| format!(" · {level}"));
-    let (name, paid) = (&space.name, terror.paid);
+    let name = &space.name;
     ResultItem::new(format!(
-        "{name} · paid {paid} · 1 Activated · {marker}{level}"
+        "{name} · {paid_words} · {} Activated · {marker}{level}",
+        terror.activated
     ))
-    .drawn(line.say(format!("paid {paid}")))
+    .drawn(line.say(paid_words))
 }
 
 #[cfg(test)]

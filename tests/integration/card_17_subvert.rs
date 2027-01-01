@@ -596,7 +596,7 @@ fn a_committed_subvert_reopens_as_it_was_and_a_format_54_save_is_refused() {
     };
     let error = error.to_string();
     assert!(
-        error.contains("in format 54; this build reads format 68"),
+        error.contains("in format 54; this build reads format 69"),
         "{error}"
     );
     assert_eq!(files(), before);

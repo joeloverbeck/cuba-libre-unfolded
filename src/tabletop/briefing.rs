@@ -373,6 +373,7 @@ fn construct_content(view: &Observation, option: &str) -> Option<Briefing> {
     if option == "end-construct" && !choice.on_commit().is_empty() {
         // Finish repeats what Construct has done, as the panel lists it.
         let done: Vec<ResultItem> = super::choice::construct_done(view)
+            .into_iter()
             .map(|(_, item)| item)
             .collect();
         if !done.is_empty() {
@@ -446,6 +447,29 @@ pub(super) fn content(view: &Observation, option: &str) -> Option<Briefing> {
 
 /// A briefing's entries, each in the place its builder gives it.
 fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
+    if let Some(briefing) = super::choice::activity_menu_briefing(view, option) {
+        return Some(briefing);
+    }
+    if view.launder_menu().is_some()
+        && !crate::game::cash_transfer::is_transfer(option)
+        && let Some(choice) = listed(view, option)
+    {
+        let label = match option {
+            crate::game::actions::TRANSFER => "GIVER'S DECISION",
+            crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => {
+                "VOLUNTARY REMOVAL"
+            }
+            _ => "LAUNDER",
+        };
+        let (entries, rules) = option_entries(choice, label);
+        return Some(Briefing {
+            option: option.into(),
+            title: choice.label.clone(),
+            rule: choice.rule,
+            entries,
+            rules,
+        });
+    }
     if !crate::game::cash_transfer::is_transfer(option) && view.syndicate_activity_mode() {
         return construct_content(view, option);
     }

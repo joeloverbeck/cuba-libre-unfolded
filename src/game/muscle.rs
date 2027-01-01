@@ -408,6 +408,9 @@ impl Game {
         if !self.syndicate_may_use(SpecialActivity::Muscle) {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(USE, "Use Muscle") {
+            return Some(refused);
+        }
         let refusal = self.muscle_refusal();
         let mut choice = self.offer(
             USE,

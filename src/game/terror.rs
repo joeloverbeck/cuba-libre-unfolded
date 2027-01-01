@@ -8,8 +8,9 @@ use super::{
 
 mod assassinate;
 mod kidnap;
+pub(crate) use assassinate::OPEN as ASSASSINATE;
+pub(super) use assassinate::PREFIX as ASSASSINATE_PREFIX;
 pub(crate) use assassinate::{AssassinatePhase, Assassination};
-pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
 pub use kidnap::Ransom;
 #[cfg(feature = "tabletop")]
 pub(crate) use kidnap::ransom_commit;
@@ -25,6 +26,9 @@ pub(crate) const PREFIX: &str = "terror:";
 pub(crate) const FINISH: &str = "terror:finish";
 const OPPOSITION: &str = ":opposition";
 const NEUTRAL: &str = ":neutral";
+/// Resolves a Terror space paid ahead before a Launder when no Underground Guerrilla remains
+/// there after the free Operation (local policy, #807).
+const NO_GUERRILLA_LEFT: &str = ":none";
 
 const RULE: &str = "R 3.3.4";
 
@@ -36,6 +40,10 @@ pub(super) struct Terror {
     /// The spaces in which it resolved, in the order that the faction chose. Markers already on
     /// the map do not record whether this Operation visited a space.
     resolved: Vec<Resolved>,
+    /// A City or Province paid ahead for before a Launder, to be resolved before any other
+    /// (R 2.3.6).
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(super) ahead: Option<String>,
     activity: TerrorActivity,
 }
 
@@ -53,6 +61,8 @@ pub struct TerrorView {
     pub faction: Faction,
     /// The spaces in which it resolved, in that order.
     pub resolved: Vec<Resolved>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<String>,
 }
 
 /// Which way a Terror shifts its City or Province. An economic center has no level to shift.
@@ -83,6 +93,7 @@ impl Terror {
         Self {
             faction,
             resolved: vec![],
+            ahead: None,
             activity: match faction {
                 Faction::M26 => TerrorActivity::Kidnap(Default::default()),
                 Faction::Directorio => TerrorActivity::Assassinate(Default::default()),
@@ -96,6 +107,7 @@ impl Terror {
         Self {
             faction: Faction::Syndicate,
             resolved: vec![],
+            ahead: None,
             activity: TerrorActivity::Syndicate((!limited).then_some(SyndicateActivity::Unused)),
         }
     }
@@ -106,6 +118,16 @@ impl Terror {
 
     pub(super) fn resolved(&self) -> &[Resolved] {
         &self.resolved
+    }
+
+    pub(super) fn assassinate_open(&self) -> bool {
+        matches!(
+            self.activity,
+            TerrorActivity::Assassinate(
+                assassinate::Assassinate::ChoosingSpace
+                    | assassinate::Assassinate::ChoosingTarget(_)
+            )
+        )
     }
 
     pub(super) fn syndicate_activity(&self) -> Option<&SyndicateActivity> {
@@ -139,7 +161,7 @@ impl Terror {
     }
 
     pub(super) fn committed(&self) -> bool {
-        !self.resolved.is_empty() || self.special_activity().is_some()
+        !self.resolved.is_empty() || self.ahead.is_some() || self.special_activity().is_some()
     }
 
     /// The space whose Terror is still to come, because its Kidnap or Assassinate came first.
@@ -208,6 +230,7 @@ impl Game {
         Some(TerrorView {
             faction: terror.faction,
             resolved: terror.resolved.clone(),
+            ahead: terror.ahead.clone(),
         })
     }
 
@@ -228,14 +251,25 @@ impl Game {
         if terror.owed() == Some(space.id.as_str()) {
             return Some("Terror is owed here".into());
         }
+        if let Some(ahead) = terror.ahead.as_deref() {
+            return Some(
+                if ahead == space.id {
+                    "Paid · resolve Terror here"
+                } else {
+                    "Resolve the paid space first"
+                }
+                .into(),
+            );
+        }
         let supported = |action: &str| {
             let mut offered = here.iter().filter(|choice| choice.supported);
             offered.any(|choice| choice.action().starts_with(action))
         };
+        let free = self.operations.free();
         let label = match (supported(PREFIX), supported(KIDNAP)) {
-            (true, true) if cost(space) == 0 => "Terror · Free, or Kidnap",
+            (true, true) if free || cost(space) == 0 => "Terror · Free, or Kidnap",
             (true, true) => "Terror · 1 Resource, or Kidnap",
-            (true, false) if cost(space) == 0 => "Terror · Free",
+            (true, false) if free || cost(space) == 0 => "Terror · Free",
             (true, false) => "Terror · 1 Resource",
             (false, true) => "Kidnap can start here",
             (false, false) if first.supported => "Choose for Assassinate",
@@ -338,6 +372,9 @@ impl Game {
     }
 
     pub(super) fn terror_back_choice(&self, terror: &Terror) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice("back-to-choice");
+        }
         let mut back = self.offer(
             "back-to-choice",
             "Back to the action choice",
@@ -368,6 +405,7 @@ impl Game {
             }
             TerrorActivity::Kidnap(_) => {}
         }
+        choices.extend(self.launder_offer());
         let offers = self.kidnap_offers(terror);
         for space in &self.spaces {
             let can_kidnap = offers
@@ -385,6 +423,38 @@ impl Game {
     /// choice. `kidnap` could pay for it.
     fn terror_space_choices(&self, terror: &Terror, space: &Space, kidnap: bool) -> Vec<Choice> {
         let faction = terror.faction;
+        let free = self.operations.free();
+        let is_ahead = terror.ahead.as_deref() == Some(space.id.as_str());
+        if terror.ahead.is_some() && !is_ahead {
+            let paid = self.space_named(terror.ahead.as_deref().unwrap());
+            return vec![
+                self.offer(
+                    &format!("{PREFIX}{}", space.id),
+                    format!("Terror · {}", space.name),
+                    false,
+                    RULE,
+                    format!("Resolve Terror in {} first.", paid.name),
+                )
+                .refused_as(Refusal::Rules)
+                .at(&space.id, true),
+            ];
+        }
+        if is_ahead && underground(space, faction) == 0 {
+            return vec![
+                self.offer(
+                    &format!("{PREFIX}{}{NO_GUERRILLA_LEFT}", space.id),
+                    "Resolve · no Underground Guerrilla left",
+                    true,
+                    RULE,
+                    format!(
+                        "{} was paid for before Launder, and no Underground {} Guerrilla remains there now (local policy, #807).",
+                        space.name,
+                        faction.name()
+                    ),
+                )
+                .at(&space.id, false),
+            ];
+        }
         let closed = if terror.used(&space.id) {
             Some("Terror resolved here (R 3.1)".to_owned())
         } else if self.operations.limited() && !terror.resolved.is_empty() {
@@ -394,20 +464,27 @@ impl Game {
         } else {
             None
         };
-        let price = cost(space);
+        let price = if free || is_ahead { 0 } else { cost(space) };
         let owed = self.terror_reserve(terror);
         let owed = owed.filter(|(owed, _)| owed.id != space.id);
         let needs = price + owed.map_or(0, |(_, reserve)| reserve);
         let balance = self.resources[faction.index()];
         if closed.is_none() && balance >= needs {
-            let picks = Pick::one(space, activated(faction));
-            return ways(space, faction)
+            let eff = self.effective_space(space);
+            let picks = Pick::one(&eff, activated(faction));
+            let mut here: Vec<Choice> = ways(space, faction)
                 .iter()
                 .flat_map(|(way, toward)| {
-                    let pick = |pick| self.terror_way(space, way, *toward, pick);
+                    let pick = |pick| self.terror_way(space, way, *toward, pick, is_ahead);
                     picks.iter().map(pick).collect::<Vec<_>>()
                 })
                 .collect();
+            // Paying ahead is offered only for Cities and Provinces (cost > 0), never for 0-cost
+            // economic centers (R 2.3.6).
+            if !is_ahead && price > 0 {
+                here.extend(self.launder_before_space(launder::TERROR, space, price));
+            }
+            return here;
         }
         let short = closed.is_none();
         let reason = closed.unwrap_or_else(|| match owed {
@@ -439,7 +516,14 @@ impl Game {
 
     /// Terror in `space` by the Guerrilla of `pick`, which shifts it `toward` where it is a City or
     /// Province.
-    fn terror_way(&self, space: &Space, way: &str, toward: Toward, pick: &Way) -> Choice {
+    fn terror_way(
+        &self,
+        space: &Space,
+        way: &str,
+        toward: Toward,
+        pick: &Way,
+        paid_before: bool,
+    ) -> Choice {
         let populated = space.terrain != Terrain::EconomicCenter;
         let direction = toward.words();
         let name = &space.name;
@@ -447,8 +531,16 @@ impl Game {
         if !way.is_empty() {
             label += &format!(" · {direction}");
         }
-        let pay = if populated { "1 Resource" } else { "nothing" };
-        let mut does = format!("Pay {pay}. Activate 1 Underground Guerrilla");
+        let pay = if self.operations.free() {
+            "Free (R 3.1.2)."
+        } else if paid_before {
+            "Already paid."
+        } else if populated {
+            "Pay 1 Resource."
+        } else {
+            "Pay nothing."
+        };
+        let mut does = format!("{pay} Activate 1 Underground Guerrilla");
         if let Some(words) = &pick.words {
             does += &format!(" ({words})");
         }
@@ -497,58 +589,80 @@ impl Game {
 
     fn finish_terror_choice(&self, terror: &Terror, choices: &[Choice]) -> Choice {
         let owed = self.terror_reserve(terror).map(|(space, _)| space);
-        if owed.is_none() && !terror.resolved.is_empty() {
-            let explanation = self.finishing().to_record();
-            return self.offer(FINISH, "Finish Terror", true, "R 2.3.4, 2.3.7", explanation);
+        let ahead = terror.ahead.as_deref().map(|id| self.space_named(id));
+        if owed.is_none() && ahead.is_none() && !terror.resolved.is_empty() {
+            let finishing = self.finishing();
+            return self.offer(
+                FINISH,
+                "Finish Terror",
+                true,
+                finishing.rule(),
+                finishing.to_record(),
+            );
         }
         let finish = self
             .offer(
                 FINISH,
                 "Finish Terror",
                 false,
-                NEEDS_A_SPACE_RULE,
-                match owed {
-                    Some(space) => resolve_first(space),
-                    None if terror.faction == Faction::Syndicate
-                        && self.terror_minimum(Faction::Syndicate, None).is_none() =>
+                if ahead.is_some() {
+                    "R 3.1, 3.3.4"
+                } else {
+                    NEEDS_A_SPACE_RULE
+                },
+                match (ahead, owed) {
+                    (Some(space), _) => format!(
+                        "Resolve Terror in {}, which is already paid for, before finishing.",
+                        space.name
+                    ),
+                    (None, Some(space)) => resolve_first(space),
+                    (None, None)
+                        if terror.faction == Faction::Syndicate
+                            && self.terror_minimum(Faction::Syndicate, None).is_none() =>
                     {
                         format!(
                             "No space has an Underground Syndicate Guerrilla yet. Use Bribe to flip one Underground, then resolve Terror in a space ({NEEDS_A_SPACE_SOURCE})."
                         )
                     }
-                    None => format!(
+                    (None, None) => format!(
                         "Resolve Terror in a space before finishing ({NEEDS_A_SPACE_SOURCE})."
                     ),
                 },
             )
             .refused_as(Refusal::Rules);
+        let must = ahead.or(owed);
         let reachable = choices.iter().any(|choice| {
             choice.action().starts_with(PREFIX)
-                && owed.is_none_or(|space| choice.space() == Some(space.id.as_str()))
+                && must.is_none_or(|space| choice.space() == Some(space.id.as_str()))
                 && (choice.supported || !choice.remedies.is_empty())
         });
         if !reachable {
             return finish;
         }
-        finish.after_step(match owed {
+        finish.after_step(match must {
             Some(space) => format!("Resolve Terror in {}", space.name),
             None => TERROR_SPACE_REMEDY.to_owned(),
         })
     }
 
-    /// The space whose Terror is owed, and what it will cost.
+    /// The space whose Terror is owed, and what it will still cost (0 if already paid ahead).
     fn terror_reserve(&self, terror: &Terror) -> Option<(&Space, u8)> {
         let space = self.space_named(terror.owed()?);
-        Some((space, cost(space)))
+        let needed = if terror.ahead.as_deref() == Some(space.id.as_str()) {
+            0
+        } else {
+            cost(space)
+        };
+        Some((space, needed))
     }
 
     /// What the open Terror keeps of its faction's Resources: the cost of the space that it owes,
     /// or after a removal or early Bribe that committed it, of its cheapest first space (local policy, #563).
     pub(super) fn terror_resource_reserve(&self, terror: &Terror) -> Option<(u8, Bound)> {
         if let Some((_, cost)) = self.terror_reserve(terror) {
-            return Some((cost, Bound::Reserve));
+            return (cost > 0).then_some((cost, Bound::Reserve));
         }
-        if !self.operations.committed() || !terror.resolved.is_empty() {
+        if !self.operations.committed() || !terror.resolved.is_empty() || terror.ahead.is_some() {
             return None;
         }
         let cost = self.terror_minimum(terror.faction, None)?;
@@ -608,6 +722,7 @@ impl Game {
         }
         let affordable = |cost: u8| cost <= self.resources[faction.index()];
         let needed = terror.resolved.is_empty()
+            && terror.ahead.is_none()
             && terror.owed().is_none()
             && !(self.terror_minimum(faction, Some((space, group)))).is_some_and(affordable);
         needed.then(|| {
@@ -620,6 +735,9 @@ impl Game {
     /// Why the faction of `terror` may not remove its pieces yet: that would commit a Terror
     /// without a space that it can pay for. `None` where it may.
     pub(super) fn terror_removal_refusal(&self, terror: &Terror) -> Option<Choice> {
+        if let Some(refused) = self.laundered_removal_refusal() {
+            return Some(refused);
+        }
         let label = if terror.faction == Faction::Syndicate {
             "Manage own pieces"
         } else {
@@ -627,6 +745,7 @@ impl Game {
         };
         if terror.faction == Faction::Syndicate
             && terror.resolved.is_empty()
+            && terror.ahead.is_none()
             && self.terror_minimum(Faction::Syndicate, None).is_none()
         {
             let mut choice = self
@@ -646,6 +765,9 @@ impl Game {
             return Some(choice);
         }
         let affordable = |balance: u8| {
+            if self.operations.free() {
+                return self.terror_minimum(terror.faction, None).is_some();
+            }
             let minimum = self.terror_minimum(terror.faction, None);
             minimum.is_some_and(|cost| cost <= balance)
         };
@@ -675,18 +797,41 @@ impl Game {
             self.finish_operation();
             return Ok(());
         }
+        if let Some(id) = action
+            .strip_prefix(PREFIX)
+            .and_then(|rest| rest.strip_suffix(NO_GUERRILLA_LEFT))
+        {
+            let support = self.space_named(id).support;
+            let terror = self.operations.terror_mut().ok_or("No Terror is open.")?;
+            if terror.ahead.as_deref() != Some(id) {
+                return Err("Unknown Terror choice.".into());
+            }
+            terror.ahead = None;
+            terror.resolved.push(Resolved {
+                space: id.into(),
+                paid: 1,
+                marker: false,
+                activated: 0,
+                support,
+            });
+            return Ok(());
+        }
         let (id, toward, holder) = target(action).ok_or("Unknown Terror choice.")?;
         let marker_available = self.marker_supply().available > 0;
         let terror = self.operations.terror().ok_or("No Terror is open.")?;
         let faction = terror.faction;
+        let paid_before = terror.ahead.as_deref() == Some(id);
+        let free = self.operations.free();
         let mut spaces = self.spaces.iter_mut();
         let space = spaces
             .find(|space| space.id == id)
             .ok_or("Unknown Terror space.")?;
         let turned = Pick::named(space, activated(faction), holder);
         space.turn(&turned.ok_or("Unknown Terror choice.")?, State::Active)?;
-        let paid = cost(space);
-        self.operations.pay(paid, &mut self.resources);
+        let paid = if free { 0 } else { cost(space) };
+        if !paid_before {
+            self.operations.pay(paid, &mut self.resources);
+        }
         // An economic center has at most 1 Sabotage marker, and never a level (R 1.6.1, 3.3.4).
         let marker = marker_available && !space.sabotage;
         if space.terrain == Terrain::EconomicCenter {
@@ -695,11 +840,15 @@ impl Game {
             space.terror += u8::from(marker);
             space.support = toward.shifts(space);
         }
+        let support = space.support;
         let terror = self.operations.terror_mut().expect("it is open");
+        terror.ahead = None;
         terror.resolved.push(Resolved {
             space: id.into(),
             paid,
             marker,
+            activated: 1,
+            support,
         });
         Ok(())
     }

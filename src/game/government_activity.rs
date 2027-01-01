@@ -10,17 +10,17 @@ use transport::Transport;
 
 /// How far an Operation had gone when its Special Activity committed, which R 4.1
 /// lets come "at any one time immediately before, during, or immediately after" it (#656), or
-/// when the free Operation of its Launder had its first effect (#806).
+/// when the free Operation of its Launder had its first effect (#806, #807).
 /// Each count only grows while the Operation is open, so a step committed before then
 /// counts within these.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OperationProgress {
-    /// Train's, Assault's or Rally's paid spaces, March's moved groups, the spaces where Terror
-    /// resolved, or 1 once Garrison or Sweep has paid for its moves.
+    /// Train's, Assault's, Rally's, Attack's or Construct's paid spaces, March's moved groups,
+    /// the spaces where Terror resolved, or 1 once Garrison or Sweep has paid for its moves.
     pub paid: usize,
-    /// Whether Garrison or Sweep had paid and its cubes had not moved yet: a payment can come
-    /// apart from the moves where a Launder may follow it (R 2.3.6).
+    /// Whether Garrison, Sweep or March had paid ahead and its pieces had not moved yet: a
+    /// payment can come apart from the moves where a Launder may follow it (R 2.3.6).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub before_moves: bool,
     /// Garrison's or Sweep's resolved Activations.
@@ -85,7 +85,7 @@ impl OperationInProgress {
 }
 
 impl OperationInProgress {
-    /// How far this Government Operation has gone ([`OperationProgress`]).
+    /// How far this Operation has gone ([`OperationProgress`]).
     pub(super) fn progress(&self) -> OperationProgress {
         let of = OperationProgress::default();
         match self.steps() {
@@ -110,7 +110,32 @@ impl OperationInProgress {
                 paid: assault.paid.len(),
                 ..of
             },
-            _ => unreachable!("one of Government's Operations"),
+            Steps::Rally(rally) => OperationProgress {
+                paid: rally.resolutions.len(),
+                ..of
+            },
+            Steps::March(march) => OperationProgress {
+                paid: march.resolved_group_count(),
+                before_moves: march.has_paid_ahead() && !march.has_moved(),
+                ..of
+            },
+            Steps::Attack(attack) => OperationProgress {
+                paid: attack
+                    .spaces()
+                    .iter()
+                    .filter(|s| s.result.is_some())
+                    .count(),
+                ..of
+            },
+            Steps::Terror(terror) => OperationProgress {
+                paid: terror.resolved().len(),
+                ..of
+            },
+            Steps::Construct(construct) => OperationProgress {
+                paid: construct.paid_count(),
+                ..of
+            },
+            Steps::EventRally(_) => unreachable!("an Event Rally cannot Launder"),
         }
     }
 }

@@ -342,6 +342,8 @@ enum Action {
     Commit(Faction, u64),
     /// An option row of the panel: pins (or unpins) its briefing.
     Pin(String),
+    /// Opens (`true`) or closes (`false`) Layout E's Special Activity submenu in the panel.
+    ActivityMenu(bool),
     /// A Cash icon beside a giving piece on the panel: sets how many Cash markers it transfers.
     CashAmount(String, u8),
     /// Shows a page of a list that is longer than its panel has room for ([`pages`]).
@@ -1318,6 +1320,7 @@ fn hover_disclosures(
                 Action::Decision(..)
                 | Action::Unsupported(_)
                 | Action::Pin(_)
+                | Action::ActivityMenu(_)
                 | Action::CashAmount(..)
                     if !rested =>
                 {
@@ -1504,7 +1507,9 @@ fn click(
         Action::Decision(owner, rev) | Action::Commit(owner, rev) => {
             decide(&mut play, &mut ui, *owner, *rev, &control.name);
         }
-        Action::Pin(_) | Action::Page(_) => choice::activate(&mut ui, &control.action),
+        Action::Pin(_) | Action::Page(_) | Action::ActivityMenu(_) => {
+            choice::activate(&mut ui, &control.action)
+        }
         Action::CashAmount(holder, amount) => {
             cash_transfers::choose_amount(&view, &mut ui, holder, *amount);
         }

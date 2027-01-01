@@ -99,7 +99,7 @@ impl Steps {
         match self {
             Steps::Terror(terror) => terror.committed(),
             Steps::Attack(attack) => !attack.spaces().is_empty(),
-            Steps::March(march) => march.has_moved(),
+            Steps::March(march) => march.committed(),
             Steps::Rally(rally) => rally.committed(),
             // Choosing the Event is not taken back (`event:unshaded`).
             Steps::EventRally(_) => true,
@@ -173,29 +173,45 @@ impl OperationInProgress {
         self.activity_after
     }
 
-    /// The Cash of the cubes of this `kind` that its planned moves take from `space`.
+    /// The Cash of the pieces of `piece` that its planned moves take from `space`.
     pub(super) fn planned_cash(
         &mut self,
         space: &str,
-        kind: Kind,
+        piece: cash::Piece,
     ) -> impl Iterator<Item = &mut Vec<u8>> {
-        let (garrison, sweep) = match &mut self.steps {
-            Steps::Garrison(garrison) => (garrison.moves.as_mut_slice(), Default::default()),
+        let (faction, kind, state) = piece;
+        let (garrison, sweep, march) = match &mut self.steps {
+            Steps::Garrison(garrison) => (
+                garrison.moves.as_mut_slice(),
+                Default::default(),
+                Default::default(),
+            ),
             // Only Troops move in a Sweep (R 3.2.3).
-            Steps::Sweep(sweep) if kind == Kind::Troops => {
-                (Default::default(), sweep.moves.as_mut_slice())
-            }
+            Steps::Sweep(sweep) if kind == Kind::Troops => (
+                Default::default(),
+                sweep.moves.as_mut_slice(),
+                Default::default(),
+            ),
+            Steps::March(march) if march.faction == faction && kind == Kind::Guerrilla => (
+                Default::default(),
+                Default::default(),
+                march.planned_groups_mut(),
+            ),
             _ => Default::default(),
         };
         let garrison = garrison
             .iter_mut()
             .filter(move |group| group.origin == space);
         let sweep = sweep.iter_mut().filter(move |group| group.origin == space);
+        let march = march.iter_mut().filter(move |group| group.origin == space);
+        let face = usize::from(state == State::Active);
         let carried = garrison.map(move |group| match kind {
             Kind::Police => &mut group.police_cash,
             _ => &mut group.troops_cash,
         });
-        carried.chain(sweep.map(|group| &mut group.troops_cash))
+        carried
+            .chain(sweep.map(|group| &mut group.troops_cash))
+            .chain(march.map(move |group| &mut group.cash[face]))
     }
 
     /// Withdraws its planned moves out of these `spaces`.
@@ -204,8 +220,22 @@ impl OperationInProgress {
             match &mut self.steps {
                 Steps::Garrison(garrison) if !garrison.moved => garrison.clear_plan_in(space),
                 Steps::Sweep(sweep) if !sweep.moved => sweep.clear_plan_in(space),
+                Steps::March(march) => march.clear_plan_in(space),
                 _ => {}
             }
+        }
+    }
+
+    /// Keeps waiting steps consistent after a Launder's free Operation changed `before` into
+    /// `after`.
+    pub(super) fn reconcile_waiting(
+        &mut self,
+        free_op: Operation,
+        before: &[Space],
+        after: &[Space],
+    ) {
+        if let Steps::March(march) = &mut self.steps {
+            march.reconcile_spaces(free_op, before, after);
         }
     }
 
@@ -221,24 +251,6 @@ impl OperationInProgress {
 
     pub(super) fn is_finished(&self) -> bool {
         self.finished
-    }
-
-    /// Whether its payments are over and its faction decides whether to Launder Cash
-    /// (R 2.3.6).
-    pub(super) fn launder_pending(&self) -> bool {
-        match &self.steps {
-            Steps::Rally(rally) => rally.launder_pending,
-            // This build lists the insurgents' decision after a Rally only, and refuses it.
-            Steps::Construct(_)
-            | Steps::Terror(_)
-            | Steps::Attack(_)
-            | Steps::March(_)
-            | Steps::EventRally(_)
-            | Steps::Train(_)
-            | Steps::Garrison(_)
-            | Steps::Sweep(_)
-            | Steps::Assault(_) => false,
-        }
     }
 
     /// The Special Activity committed in it (R 4.1). The match has an arm for each Operation,
@@ -335,6 +347,19 @@ impl Operations {
 
     fn unfinished(&self) -> impl DoubleEndedIterator<Item = &OperationInProgress> {
         self.0.iter().filter(|operation| !operation.finished)
+    }
+
+    /// The index of the Operation in progress, if any.
+    pub(super) fn current_index(&self) -> Option<usize> {
+        self.0.iter().rposition(|operation| !operation.finished)
+    }
+
+    /// Whether the Operation at `index` is still present, is a Launder's free Operation, and has
+    /// committed an effect (including finishing with that effect, as March does).
+    pub(super) fn is_committed_laundered_at(&self, index: usize) -> bool {
+        self.0
+            .get(index)
+            .is_some_and(|op| op.laundered() && op.committed())
     }
 
     /// The Operation in progress.
@@ -609,7 +634,6 @@ mod tests {
         operations.open_free(true, Steps::Rally(PaidRally::new(Faction::Directorio)));
         assert!(!operations.committed());
         operations.pay(1, &mut resources);
-        operations.rally_mut().unwrap().launder_pending = true;
         let free = operations.current().unwrap().clone();
         assert_eq!(
             known(&free),

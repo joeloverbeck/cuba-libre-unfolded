@@ -42,15 +42,6 @@ impl Game {
         }
     }
 
-    /// What follows the current card's end, as a clause after it: the card that stays in
-    /// preview, or that the game ends.
-    pub(super) fn after_card(&self) -> String {
-        match self.preview_card() {
-            Some(next) => format!("{} remains in preview", titles::title(next)),
-            None => "no card is left to play, so the game ends".to_owned(),
-        }
-    }
-
     /// " for card 9", or nothing where no card follows the current one.
     pub(super) fn for_preview_card(&self) -> String {
         self.preview_card()
@@ -177,12 +168,6 @@ impl Game {
 
     fn operation_status(&self, operation: &OperationInProgress) -> String {
         let name = operation.faction().name();
-        if operation.launder_pending() {
-            return format!(
-                "{name} decides whether to Launder Cash after {}",
-                operation.operation().name()
-            );
-        }
         let limited = if operation.limited() { "Limited " } else { "" };
         let site = match operation.steps() {
             Steps::EventRally(_) => return format!("{name} executes the Event's free Rally"),

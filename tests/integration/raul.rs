@@ -41,19 +41,6 @@ fn finish_rally_placing_nothing(session: &mut Session) {
     }
     act(session, "paid-rally:sierra-maestra:place:0");
     act(session, "paid-rally:finish");
-    if session
-        .observe()
-        .choices
-        .iter()
-        .any(|c| c.action() == "paid-rally:decline-launder")
-    {
-        decline_launder(session);
-    }
-}
-
-/// Finishes without laundering (#801: Finish settles directly with no Cash question).
-fn decline_launder(session: &mut Session) {
-    act(session, "paid-rally:decline-launder");
 }
 
 fn open_cash_rally(path: &Path) -> Session {
@@ -71,7 +58,6 @@ fn open_cash_rally(path: &Path) -> Session {
         "directorio:rally",
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
-        "paid-rally:decline-launder",
         "advance-card",
         "rally",
     ] {
@@ -145,44 +131,25 @@ fn raul_cash_rally_recruits_four_and_reopens_before_declining_launder() {
     assert_eq!(sierra_after.control(), sierra_before.control());
     assert_eq!(HeldCash::on(&paid.spaces), cash);
 
-    act(&mut session, "paid-rally:finish");
-    let pending = session.observe();
-    assert_eq!(pending.owner, Faction::M26);
-    assert_eq!(
-        pending.operation,
-        "26July decides whether to Launder Cash after Rally"
-    );
-    assert!(pending.eligibility.next_card.is_none());
+    // Only Government and Directorio hold Cash here, so 26July's inline Launder is refused
+    // (#807; asking another faction for its Cash stays in #808), and Finish hands off directly.
+    let launder = paid
+        .choices
+        .iter()
+        .find(|choice| choice.action() == "launder")
+        .unwrap();
+    assert!(!launder.supported);
     assert!(
-        !pending
-            .choices
-            .iter()
-            .any(|choice| choice.action() == "paid-rally:launder:own")
+        launder
+            .explanation
+            .contains("No 26July Guerrilla holds Cash"),
+        "{}",
+        launder.explanation
     );
-    let other = pending
-        .choices
-        .iter()
-        .find(|choice| choice.action() == "paid-rally:launder:other")
-        .unwrap();
-    assert!(!other.supported);
-    for words in [
-        "Government holds 1 Cash in Havana",
-        "Directorio holds 1 Cash in Havana",
-        "enable 26July",
-    ] {
-        assert!(other.explanation.contains(words), "{}", other.explanation);
-    }
-    let decline = pending
-        .choices
-        .iter()
-        .find(|choice| choice.action() == "paid-rally:decline-launder")
-        .unwrap();
-    assert!(decline.explanation.contains("Raúl remains open"));
     let mut session = Session::open(&path, None).unwrap();
-    assert_eq!(session.observe(), pending);
-    let launder = "paid-rally:launder:other";
-    refused_action(&mut session, &path, Faction::M26, pending.revision, launder);
-    decline_launder(&mut session);
+    assert_eq!(session.observe(), paid);
+    refused_action(&mut session, &path, Faction::M26, paid.revision, "launder");
+    act(&mut session, "paid-rally:finish");
     let handoff = session.observe();
     assert_eq!(handoff.current_card, 22);
     assert_eq!(handoff.owner, Faction::Syndicate);
@@ -230,25 +197,12 @@ fn raul_launder_requires_a_payment_but_the_payment_can_move_nothing() {
             continue;
         }
         act(&mut session, "paid-rally:sierra-maestra:place:0");
+        let after_pay = session.observe();
+        assert_eq!(after_pay.spaces, before.spaces);
+        assert_eq!(after_pay.resources[Faction::M26.index()], 2);
+        assert_eq!(after_pay.owner, Faction::M26);
+        assert_eq!(after_pay.paid_rally.as_ref().unwrap().resolutions.len(), 1);
         act(&mut session, "paid-rally:finish");
-        let after = session.observe();
-        assert_eq!(after.spaces, before.spaces);
-        assert_eq!(
-            after.resources[Faction::M26.index()],
-            if paid { 2 } else { 3 }
-        );
-        assert_eq!(
-            after
-                .choices
-                .iter()
-                .any(|c| c.action() == "paid-rally:decline-launder" && c.supported),
-            paid
-        );
-        if paid {
-            assert_eq!(after.owner, Faction::M26);
-            assert_eq!(after.paid_rally.as_ref().unwrap().resolutions.len(), 1);
-            decline_launder(&mut session);
-        }
         let handoff = session.observe();
         assert_eq!(handoff.owner, Faction::Syndicate);
         assert_eq!(handoff.current_card, 22);
@@ -647,7 +601,6 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
                 "directorio:rally",
                 "paid-rally:camaguey-province:place:2",
                 "paid-rally:finish",
-                "paid-rally:decline-launder",
             ] {
                 act(&mut session, action);
             }
@@ -822,49 +775,25 @@ fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_laund
     }));
     assert_eq!(HeldCash::on(&paid.spaces), cash);
 
-    act(&mut session, "paid-rally:finish");
-    let pending = session.observe();
-    assert_eq!(pending.owner, Faction::M26);
-    assert!(
-        pending
-            .paid_rally
-            .as_ref()
-            .is_some_and(|r| r.launder_pending)
-    );
-    assert!(
-        !pending
-            .choices
-            .iter()
-            .any(|c| c.action() == "paid-rally:launder:own")
-    );
-    let other = pending
+    let launder = paid
         .choices
         .iter()
-        .find(|c| c.action() == "paid-rally:launder:other")
+        .find(|c| c.action() == "launder")
         .unwrap();
-    assert!(!other.supported);
-    assert_eq!(other.label, "Launder · Government Cash");
+    assert!(!launder.supported);
     assert!(
-        other
+        launder
             .explanation
-            .contains("Government holds 1 Cash in Havana")
-            && !other.explanation.contains("Directorio holds")
-            && other.explanation.contains("enable 26July"),
+            .contains("No 26July Guerrilla holds Cash"),
         "{}",
-        other.explanation
+        launder.explanation
     );
 
     let mut session = Session::open(&path, None).unwrap();
-    assert_eq!(session.observe(), pending);
-    refused_action(
-        &mut session,
-        &path,
-        Faction::M26,
-        pending.revision,
-        "paid-rally:launder:other",
-    );
+    assert_eq!(session.observe(), paid);
+    refused_action(&mut session, &path, Faction::M26, paid.revision, "launder");
 
-    decline_launder(&mut session);
+    act(&mut session, "paid-rally:finish");
     let handoff = session.observe();
     assert_eq!(handoff.current_card, 22);
     assert_eq!(handoff.owner, Faction::Syndicate);
@@ -1064,7 +993,7 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
     let (_, human_pass_editions) = run_editions(&pass_setup, &["pass"], true);
     assert!(human_pass_editions.is_empty());
 
-    // Route 2: Cash-bearing paid Rally + decline Launder on card 22.
+    // Route 2: Cash-bearing paid Rally on card 22.
     let rally_setup = [
         "event:shaded",
         "fangio:shaded:open:las-villas",
@@ -1073,14 +1002,12 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         "directorio:rally",
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
-        "paid-rally:decline-launder",
         "advance-card",
     ];
     let rally_actions = [
         "rally",
         "paid-rally:sierra-maestra:place:4",
         "paid-rally:finish",
-        "paid-rally:decline-launder",
     ];
     let (obs_agent_rally, agent_rally_editions) = run_editions(&rally_setup, &rally_actions, false);
     // One Edition for the completed Rally (#801: no separate Cash question at Finish).
@@ -1330,13 +1257,13 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
         handoff
     );
 
-    // 2. Cash-bearing Rally: Finish opens Launder with 26July keeping decision and no handoff;
-    // Finish without laundering preview and commit agree on the same Syndicate 2nd Eligible handoff.
+    // 2. Cash-bearing Rally: Finish preview and commit agree on the same Syndicate 2nd Eligible
+    // handoff (inline Launder stays available until Finish, #807).
     let cash_path = dir.path().join("raul-cash-handoff.json");
     let mut cash = open_cash_rally(&cash_path);
     act(&mut cash, "paid-rally:sierra-maestra:place:4");
     let before_finish = cash.observe();
-    let launder_preview = before_finish
+    let finish_preview = before_finish
         .choices
         .iter()
         .find(|choice| choice.action() == "paid-rally:finish")
@@ -1344,25 +1271,9 @@ fn raul_operation_only_handoff_preview_settlement_and_pass_routes() {
         .preview
         .as_ref()
         .unwrap();
-    assert_eq!(launder_preview.records, None);
-    assert!(launder_preview.next.is_none());
+    assert_eq!(finish_preview.records, Some(SequenceBox::OperationOnly));
+    assert_eq!(finish_preview.next.as_ref(), Some(expected_next));
     act(&mut cash, "paid-rally:finish");
-    let pending = cash.observe();
-    assert_eq!(pending.owner, Faction::M26);
-    assert_eq!(pending.eligibility.m26_box, None);
-    assert!(pending.next.is_none());
-    let decline_preview = pending
-        .choices
-        .iter()
-        .find(|choice| choice.action() == "paid-rally:decline-launder")
-        .unwrap()
-        .preview
-        .as_ref()
-        .unwrap();
-    // Declining Launder ends the Rally directly (#801: no separate Cash question at Finish).
-    assert_eq!(decline_preview.records, Some(SequenceBox::OperationOnly));
-    assert_eq!(decline_preview.next.as_ref(), Some(expected_next));
-    act(&mut cash, "paid-rally:decline-launder");
     let cash_handoff = cash.observe();
     assert_eq!(cash_handoff.current_card, 22);
     assert_eq!(cash_handoff.owner, Faction::Syndicate);
@@ -1471,8 +1382,8 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
     let dir = tempfile::tempdir().unwrap();
 
     // Test a funded Rally that places nothing, paid Rally (no Cash), and Cash-bearing paid Rally
-    // after declining Launder, all from played Fangio histories where Directorio Passed.
-    for route in ["paid-nothing", "paid-no-cash", "paid-cash-decline-launder"] {
+    // finished directly without laundering, all from played Fangio histories where Directorio Passed.
+    for route in ["paid-nothing", "paid-no-cash", "paid-cash-no-launder"] {
         let path = dir.path().join(format!("raul-dir-handoff-{route}.json"));
         let mut session = match route {
             "paid-nothing" => {
@@ -1493,7 +1404,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
                 }
                 s
             }
-            "paid-cash-decline-launder" => {
+            "paid-cash-no-launder" => {
                 let mut s = Session::create_seeded(&path, 6_976_242_631_109_477_033).unwrap();
                 for action in HAVANA_TIE_DECISIONS {
                     act(&mut s, action);
@@ -1507,7 +1418,6 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
                     "rally",
                     "paid-rally:sierra-maestra:place:4",
                     "paid-rally:finish",
-                    "paid-rally:decline-launder",
                 ] {
                     act(&mut s, action);
                 }
@@ -1517,7 +1427,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
         };
 
         let before = session.observe();
-        let has_cash = route == "paid-cash-decline-launder";
+        let has_cash = route == "paid-cash-no-launder";
         let syn_before = before.resources[Faction::Syndicate.index()];
         assert_eq!(before.current_card, 22);
         assert_eq!(before.preview_card, Some(23));
@@ -1737,7 +1647,6 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         if paid {
             act(&mut session, "paid-rally:sierra-maestra:place:4");
             act(&mut session, "paid-rally:finish");
-            decline_launder(&mut session);
         } else {
             finish_rally_placing_nothing(&mut session);
         }
@@ -2294,11 +2203,7 @@ fn played_syndicate_cash_raul_handoff(
     act(&mut session, "advance-card");
     act(&mut session, "rally");
     if m26_paid_rally {
-        for action in [
-            "paid-rally:sierra-maestra:place:4",
-            "paid-rally:finish",
-            "paid-rally:decline-launder",
-        ] {
+        for action in ["paid-rally:sierra-maestra:place:4", "paid-rally:finish"] {
             act(&mut session, action);
         }
     } else {

@@ -50,7 +50,9 @@ fn act(session: &mut Session, action: &str) {
     super::session::act(session, action);
     let view = session.game().observe();
     assert!(
-        view.choices.iter().all(|c| !c.action().contains("launder")),
+        view.choices
+            .iter()
+            .all(|c| !c.supported || !c.action().contains("launder")),
         "Launder after `{action}`"
     );
 }

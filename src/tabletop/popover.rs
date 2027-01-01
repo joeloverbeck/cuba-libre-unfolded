@@ -623,7 +623,7 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     let Some(preview) = &choice.preview else {
         return vec![note(choice.explanation.clone())];
     };
-    let pays_ahead = choice.action().starts_with(crate::game::launder::ASSAULT);
+    let pays_ahead = crate::game::launder::pays_ahead(choice.action());
     if assault(view) && !pays_ahead {
         return assault_lines(choice, preview);
     }
@@ -755,6 +755,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         && !air_strike
         && !reprisal
         && !view.syndicate_activity_mode()
+        && view.launder_menu().is_none()
         && view
             .paid_rally
             .as_ref()
@@ -1064,7 +1065,15 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 } else if assault {
                     pay(choice)
                 } else if construct {
-                    format!("Pay {} · {}", crate::CONSTRUCT_COST, choice.label)
+                    if view.construct_ahead.is_some() {
+                        if choice.action().ends_with(":none") {
+                            "Paid · Resolve (no Casino)".into()
+                        } else {
+                            format!("Paid · {}", choice.label)
+                        }
+                    } else {
+                        format!("Pay {} · {}", crate::CONSTRUCT_COST, choice.label)
+                    }
                 } else if manifesto.is_some() {
                     if choice.preview.as_ref().is_some_and(|p| {
                         p.placement_available_forces
@@ -1105,7 +1114,11 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 } else if subvert || assassinate || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
-                    format!("Pay 1 · Attack in {}", place.name)
+                    if view.laundering_within().is_some() {
+                        format!("Free · Attack in {}", place.name)
+                    } else {
+                        format!("Pay 1 · Attack in {}", place.name)
+                    }
                 } else if choice.opens_kidnap() {
                     if (choice.preview.iter())
                         .filter_map(|preview| preview.kidnap.as_ref())
@@ -1116,11 +1129,18 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                         "Open Kidnap · nothing rolled yet".into()
                     }
                 } else if view.terror.is_some() {
-                    // What its preview pays: Terror in an economic center is free.
+                    // What its preview pays: Terror in an economic center, in a free Operation,
+                    // or in an already-paid space spends 0 Resources here.
                     let paid = (choice.preview.iter().flat_map(|preview| &preview.resources))
                         .find(|change| change.faction == choice.owner)
                         .map_or(0, |change| change.from - change.to);
-                    if paid == 0 {
+                    if view.terror.as_ref().is_some_and(|t| t.ahead.is_some()) {
+                        if choice.action().ends_with(":none") {
+                            "Paid · Terror (no effect)".into()
+                        } else {
+                            format!("Paid · Terror in {}", place.name)
+                        }
+                    } else if paid == 0 {
                         format!("Free · Terror in {}", place.name)
                     } else {
                         format!("Terror in {} · pay {}", place.name, crate::resources(paid))

@@ -25,17 +25,26 @@ const BOTTOM_MARGIN: f32 = 16.;
 /// The Exchange row's height, its separator included.
 const EXCHANGE_ROW: f32 = 50.;
 
+/// The Launder pay-ahead row's height, its separator included.
+const LAUNDER_ROW: f32 = 50.;
+
 /// The most exchanges that name their Guerrillas on one line, as many as have room for their names,
 /// and how far below it the next line starts.
 const CHIPS: usize = 6;
 const CHIP_LINE: f32 = 41.;
 
 /// Where the payment preview starts: below `faction`'s procedure rows.
-fn effect_top(faction: Faction) -> f32 {
-    if Procedure::rows(faction).any(|(procedure, _)| procedure == Procedure::Exchange) {
-        EFFECT_TOP
+fn effect_top(faction: Faction, has_launder: bool) -> f32 {
+    let base =
+        if Procedure::rows(faction, false).any(|(procedure, _)| procedure == Procedure::Exchange) {
+            EFFECT_TOP
+        } else {
+            EFFECT_TOP - EXCHANGE_ROW
+        };
+    if has_launder {
+        base + LAUNDER_ROW
     } else {
-        EFFECT_TOP - EXCHANGE_ROW
+        base
     }
 }
 
@@ -87,19 +96,22 @@ enum Procedure {
     Recruit,
     Exchange,
     Recover,
+    Launder,
 }
 
 impl Procedure {
-    const ALL: [Self; 3] = [Self::Recruit, Self::Exchange, Self::Recover];
+    const ALL: [Self; 4] = [Self::Recruit, Self::Exchange, Self::Recover, Self::Launder];
 
     /// The rows `faction`'s popover draws, each with its height while not selected.
     /// Syndicate exchanges no Guerrillas for a Base (R 3.3.1), so it has no such row.
-    fn rows(faction: Faction) -> impl Iterator<Item = (Self, f32)> {
+    /// `Launder` stands last only where the space offers pay-ahead Launder (R 2.3.6).
+    fn rows(faction: Faction, has_launder: bool) -> impl Iterator<Item = (Self, f32)> {
         Self::ALL
             .into_iter()
-            .zip([49., EXCHANGE_ROW - 1., 60.])
+            .zip([49., EXCHANGE_ROW - 1., 60., LAUNDER_ROW - 1.])
             .filter(move |(procedure, _)| {
-                *procedure != Self::Exchange || faction != Faction::Syndicate
+                (*procedure != Self::Exchange || faction != Faction::Syndicate)
+                    && (*procedure != Self::Launder || has_launder)
             })
     }
 
@@ -116,6 +128,7 @@ impl Procedure {
             Self::Recruit => "popover:row:recruit",
             Self::Exchange => "popover:row:exchange",
             Self::Recover => "popover:row:recover",
+            Self::Launder => "popover:row:launder",
         }
     }
 
@@ -124,6 +137,7 @@ impl Procedure {
             Self::Recruit => "Recruit Guerrillas",
             Self::Exchange => "Exchange 2 Guerrillas for 1 Base",
             Self::Recover => "Turn all Guerrillas Underground",
+            Self::Launder => "Pay 1, then Launder",
         }
     }
 
@@ -134,9 +148,15 @@ impl Procedure {
             (Self::Recruit, Faction::Syndicate) => Some("atlas-available-syndicate-guerrilla.png"),
             (Self::Recruit, _) => Some("atlas-available-directorio-guerrilla.png"),
             (Self::Exchange, _) => Some("atlas-available-directorio-base.png"),
-            (Self::Recover, _) => None,
+            (Self::Recover | Self::Launder, _) => None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct LaunderRow {
+    action: String,
+    summary: String,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -184,6 +204,12 @@ pub(super) struct Procedures {
     selected: RallyAction,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected_action: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launder: Option<LaunderRow>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    selected_launder: bool,
+    #[serde(skip)]
+    zero_cost: bool,
     arithmetic: String,
     recovery: String,
     preview: Option<Payment>,
@@ -492,6 +518,8 @@ fn pending_commit_card(
     } else {
         "Pending Base exchange is obsolete.".into()
     };
+    let cost = cost_word(view);
+    let zero_cost = cost != "Pay 1";
     Some(Card {
         kind: CardKind::PaidRally,
         space: place.id.clone(),
@@ -509,7 +537,7 @@ fn pending_commit_card(
             head: Procedure::Exchange.title().into(),
             button: commit
                 .supported
-                .then(|| "Pay 1  ·  Exchange for 1 Base".into()),
+                .then(|| format!("{cost}  ·  Exchange for 1 Base")),
             ..Row::of(commit)
         }],
         stepper: None,
@@ -528,6 +556,9 @@ fn pending_commit_card(
             }],
             selected: effect,
             selected_action: Some(commit.action().into()),
+            launder: None,
+            selected_launder: false,
+            zero_cost,
             arithmetic: "Cancel pending exchange to recruit.".into(),
             recovery: "Cancel pending exchange to flip.".into(),
             preview,
@@ -540,6 +571,16 @@ fn pending_commit_card(
             }),
         }),
     })
+}
+
+fn cost_word(view: &Observation) -> &'static str {
+    if view.laundering_within().is_some() {
+        "Free"
+    } else if view.paid_rally.as_ref().is_some_and(|r| r.ahead.is_some()) {
+        "Paid"
+    } else {
+        "Pay 1"
+    }
 }
 
 /// The button that opens a Base exchange which returns `holders` Guerrillas that hold Cash.
@@ -568,6 +609,10 @@ pub(super) fn content(
         return pending_commit_card(view, place, pending, here);
     }
 
+    let launder_choice = here
+        .iter()
+        .copied()
+        .find(|choice| choice.action().starts_with(crate::game::launder::RALLY));
     let choices: Vec<_> = here
         .iter()
         .filter_map(|choice| Some((choice.paid_rally_action()?, *choice)))
@@ -585,14 +630,24 @@ pub(super) fn content(
                 .find(|(effect, _)| *effect == RallyAction::Place(1))
         })
         .or_else(|| choices.first())?;
-    let &(effect, choice) = choices
+    let selected_launder = launder_choice.is_some_and(|launder| selected == Some(launder.action()));
+    let &(effect, rally_choice) = choices
         .iter()
         .find(|(_, choice)| Some(choice.action()) == selected)
         .unwrap_or(initial);
+    let choice = if selected_launder {
+        launder_choice.expect("selected launder choice exists")
+    } else {
+        rally_choice
+    };
     let faction = choice.owner;
 
     let exchange_has_holders = choices.iter().any(|(_, c)| c.exchange_holders().is_some());
-    let opens_cash = choice.exchange_holders();
+    let opens_cash = if selected_launder {
+        None
+    } else {
+        choice.exchange_holders()
+    };
 
     let arithmetic = recruit
         .map(|(_, choice)| choice.first_line())
@@ -614,14 +669,24 @@ pub(super) fn content(
         Some(_) => "Turn all Active Guerrillas Underground.".into(),
     };
 
-    let button = choice.supported.then(|| match effect {
-        RallyAction::Place(0) => "Pay 1  ·  Place 0 Guerrillas".into(),
-        RallyAction::Place(_) => format!("Pay 1  ·  {}", choice.label),
-        RallyAction::ReplaceWithBase { .. } => match opens_cash.as_ref().map(Vec::len) {
-            Some(holders) => asks_where_cash_goes(holders).into(),
-            None => "Pay 1  ·  Exchange for 1 Base".into(),
-        },
-        RallyAction::FlipUnderground(_) => "Pay 1  ·  Turn Guerrillas Underground".into(),
+    let cost = cost_word(view);
+    let zero_cost = !selected_launder && cost != "Pay 1";
+    let button = choice.supported.then(|| {
+        if selected_launder {
+            choice.label.clone()
+        } else {
+            match effect {
+                RallyAction::Place(0) => format!("{cost}  ·  Place 0 Guerrillas"),
+                RallyAction::Place(_) => format!("{cost}  ·  {}", choice.label),
+                RallyAction::ReplaceWithBase { .. } => match opens_cash.as_ref().map(Vec::len) {
+                    Some(holders) => asks_where_cash_goes(holders).into(),
+                    None => format!("{cost}  ·  Exchange for 1 Base"),
+                },
+                RallyAction::FlipUnderground(_) => {
+                    format!("{cost}  ·  Turn Guerrillas Underground")
+                }
+            }
+        }
     });
 
     let options: Vec<OptionRow> = choices
@@ -656,6 +721,15 @@ pub(super) fn content(
         .collect();
 
     let cash_step_note = (opens_cash.is_some() && choice.supported).then(|| choice.first_line());
+    let launder = launder_choice.map(|l| LaunderRow {
+        action: l.action().into(),
+        summary: "Pay now, Launder, then resolve Rally here.".into(),
+    });
+    let head = if selected_launder {
+        Procedure::Launder.title().into()
+    } else {
+        Procedure::of(effect).title().into()
+    };
 
     Some(Card {
         kind: CardKind::PaidRally,
@@ -671,7 +745,7 @@ pub(super) fn content(
         ),
         rows: vec![Row {
             chosen: true,
-            head: Procedure::of(effect).title().into(),
+            head,
             button,
             ..Row::of(choice)
         }],
@@ -684,6 +758,9 @@ pub(super) fn content(
             options,
             selected: effect,
             selected_action: Some(choice.action().into()),
+            launder,
+            selected_launder,
+            zero_cost,
             arithmetic,
             recovery,
             preview: payment_preview(view, place, choice),
@@ -697,10 +774,13 @@ pub(super) fn content(
 fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option<Payment> {
     let faction = choice.owner;
     let preview = choice.preview.as_ref()?;
-    let payment = preview
+    let balance = view.resources[faction.index()];
+    let resources = preview
         .resources
         .iter()
-        .find(|change| change.faction == faction)?;
+        .find(|change| change.faction == faction)
+        .map(|change| [change.from, change.to])
+        .unwrap_or([balance, balance]);
     let change = |kind| {
         let here = crate::game::total(&place.pieces, faction, kind);
         let available = crate::game::total(&view.available, faction, kind);
@@ -796,7 +876,7 @@ fn payment_preview(view: &Observation, place: &Space, choice: &Choice) -> Option
         bases_here,
         bases_available,
         recovery_faces,
-        resources: [payment.from, payment.to],
+        resources,
         control,
         standing,
         cash_lines,
@@ -825,6 +905,15 @@ pub(super) fn focusable(card: &Card, rally: &Procedures) -> Vec<(String, Action)
         return stops;
     }
     for procedure in Procedure::ALL {
+        if procedure == Procedure::Launder {
+            if let Some(launder) = &rally.launder {
+                stops.push((
+                    procedure.control().into(),
+                    Action::Row(launder.action.clone()),
+                ));
+            }
+            continue;
+        }
         if let Some(option) = rally.row_choice(procedure) {
             stops.push((
                 procedure.control().into(),
@@ -859,8 +948,16 @@ impl Procedures {
             .or_else(|| self.options.iter().find(|o| o.effect == self.selected))
     }
 
+    fn selected_procedure(&self) -> Procedure {
+        if self.selected_launder {
+            Procedure::Launder
+        } else {
+            Procedure::of(self.selected)
+        }
+    }
+
     fn row_choice(&self, procedure: Procedure) -> Option<&OptionRow> {
-        if Procedure::of(self.selected) == procedure
+        if self.selected_procedure() == procedure
             && let Some(chosen) = self.selected_option()
         {
             return Some(chosen);
@@ -875,7 +972,7 @@ impl Procedures {
     }
 
     fn selected_variants(&self, procedure: Procedure) -> Option<Vec<&OptionRow>> {
-        if Procedure::of(self.selected) != procedure {
+        if self.selected_procedure() != procedure {
             return None;
         }
         let variants: Vec<_> = self.options_for(procedure).collect();
@@ -893,7 +990,7 @@ impl Procedures {
 
     /// Where the payment preview starts, below as many lines of exchanges as there are.
     fn effect_top(&self, faction: Faction) -> f32 {
-        effect_top(faction) + self.more_chip_lines()
+        effect_top(faction, self.launder.is_some()) + self.more_chip_lines()
     }
 }
 
@@ -1037,9 +1134,9 @@ pub(super) fn draw(
 
     // Give each FigCraft separator its own band so a selected row cannot cover it.
     const SEPARATOR_HEIGHT: f32 = 1.;
-    let selected = Procedure::of(rally.selected);
+    let selected = rally.selected_procedure();
     let mut top = 84.;
-    for (procedure, collapsed) in Procedure::rows(faction) {
+    for (procedure, collapsed) in Procedure::rows(faction, rally.launder.is_some()) {
         let height = if procedure == selected {
             collapsed + 55. + rally.more_chip_lines()
         } else {
@@ -1070,11 +1167,22 @@ pub(super) fn draw(
     layout.text(
         effect,
         [0., 1., 176., 17.],
-        "IF YOU PAY",
+        if rally.zero_cost {
+            "IF YOU CONFIRM"
+        } else {
+            "IF YOU PAY"
+        },
         (14., true, QUIET),
     );
     if let Some(preview) = &rally.preview {
-        draw_payment(&mut layout, effect, preview, rally.selected, faction);
+        draw_payment(
+            &mut layout,
+            effect,
+            preview,
+            rally.selected,
+            rally.selected_launder,
+            faction,
+        );
     } else if let Some(cash_note) = &rally.cash_step_note {
         layout.text(
             effect,
@@ -1142,8 +1250,13 @@ fn draw_procedure(
     procedure: Procedure,
 ) {
     use super::super::palette::DESK;
-    let selected = Procedure::of(rally.selected) == procedure;
+    let selected = rally.selected_procedure() == procedure;
     let choice = rally.row_choice(procedure);
+    let row_action = if procedure == Procedure::Launder {
+        rally.launder.as_ref().map(|l| l.action.as_str())
+    } else {
+        choice.map(|c| c.action.as_str())
+    };
     let variants = rally.selected_variants(procedure);
     let row = if selected {
         let row = layout.solid(body, bounds, "rally-selected-row", DESK);
@@ -1153,14 +1266,14 @@ fn draw_procedure(
         layout.node(body, bounds, "")
     };
     if rally.pending.is_none()
-        && let Some(choice) = choice
+        && let Some(action) = row_action
     {
-        layout.control(row, procedure.control(), Action::Row(choice.action.clone()));
+        layout.control(row, procedure.control(), Action::Row(action.to_owned()));
     }
     if let Some(image) = procedure.image(card.rows[0].owner) {
         layout.image(row, [28., 9., 19., 24.], image);
     }
-    let color = if choice.is_some() { INK } else { QUIET };
+    let color = if row_action.is_some() { INK } else { QUIET };
     layout.text(
         row,
         [53., 8., 343., 22.],
@@ -1247,7 +1360,17 @@ fn draw_procedure(
                 (15., false, QUIET),
             );
         }
-        Procedure::Recruit => {}
+        Procedure::Launder if selected => {
+            if let Some(launder) = &rally.launder {
+                layout.text(
+                    row,
+                    [53., 34., 340., 25.],
+                    &launder.summary,
+                    (15., false, QUIET),
+                );
+            }
+        }
+        Procedure::Recruit | Procedure::Launder => {}
     }
     if let Some(variants) = variants {
         draw_variants(
@@ -1321,64 +1444,41 @@ fn draw_payment(
     effect: Entity,
     preview: &Payment,
     action: RallyAction,
+    selected_launder: bool,
     faction: Faction,
 ) {
     let control = control_line(preview, faction);
     let compact = !preview.cash_lines.is_empty();
-    match action {
-        RallyAction::Place(0) | RallyAction::FlipUnderground(0) => {
-            let words = if action == RallyAction::Place(0) {
-                "No pieces move."
-            } else {
-                "No Guerrillas change face."
-            };
-            layout.text(effect, [0., 35., 390., 23.], words, (19., true, INK));
-            layout.text(
-                effect,
-                [0., 66., 390., 19.],
-                "This counts as Rallying in this space.",
-                (16., false, QUIET),
-            );
-        }
-        RallyAction::Place(_) | RallyAction::ReplaceWithBase { .. } => {
-            let header_top = if compact { 1. } else { 7. };
-            let r1 = if compact { 23. } else { 36. };
-            let r2 = if compact { 45. } else { 63. };
-            layout.text(
-                effect,
-                [189., header_top, 92., 18.],
-                "Here",
-                (15., true, QUIET),
-            );
-            layout.text(
-                effect,
-                [280., header_top, 110., 18.],
-                "Available",
-                (15., true, QUIET),
-            );
-            payment_row(
-                layout,
-                effect,
-                r1,
-                "Guerrillas",
-                preview.here,
-                Some(preview.available),
-                compact,
-            );
-            if matches!(action, RallyAction::ReplaceWithBase { .. }) {
-                payment_row(
-                    layout,
+    if selected_launder {
+        layout.text(
+            effect,
+            [0., 35., 390., 23.],
+            "Opens Launder before resolving here.",
+            (18., true, INK),
+        );
+        layout.text(
+            effect,
+            [0., 66., 390., 19.],
+            "This space resolves after the free Operation.",
+            (15.5, false, QUIET),
+        );
+    } else {
+        match action {
+            RallyAction::Place(0) | RallyAction::FlipUnderground(0) => {
+                let words = if action == RallyAction::Place(0) {
+                    "No pieces move."
+                } else {
+                    "No Guerrillas change face."
+                };
+                layout.text(effect, [0., 35., 390., 23.], words, (19., true, INK));
+                layout.text(
                     effect,
-                    r2,
-                    "Bases",
-                    preview.bases_here,
-                    Some(preview.bases_available),
-                    compact,
+                    [0., 66., 390., 19.],
+                    "This counts as Rallying in this space.",
+                    (16., false, QUIET),
                 );
             }
-        }
-        RallyAction::FlipUnderground(_) => {
-            if let Some(faces) = &preview.recovery_faces {
+            RallyAction::Place(_) | RallyAction::ReplaceWithBase { .. } => {
                 let header_top = if compact { 1. } else { 7. };
                 let r1 = if compact { 23. } else { 36. };
                 let r2 = if compact { 45. } else { 63. };
@@ -1388,24 +1488,63 @@ fn draw_payment(
                     "Here",
                     (15., true, QUIET),
                 );
+                layout.text(
+                    effect,
+                    [280., header_top, 110., 18.],
+                    "Available",
+                    (15., true, QUIET),
+                );
                 payment_row(
                     layout,
                     effect,
                     r1,
-                    "Active Guerrillas",
-                    faces.active,
-                    None,
+                    "Guerrillas",
+                    preview.here,
+                    Some(preview.available),
                     compact,
                 );
-                payment_row(
-                    layout,
-                    effect,
-                    r2,
-                    "Underground Guerrillas",
-                    faces.underground,
-                    None,
-                    compact,
-                );
+                if matches!(action, RallyAction::ReplaceWithBase { .. }) {
+                    payment_row(
+                        layout,
+                        effect,
+                        r2,
+                        "Bases",
+                        preview.bases_here,
+                        Some(preview.bases_available),
+                        compact,
+                    );
+                }
+            }
+            RallyAction::FlipUnderground(_) => {
+                if let Some(faces) = &preview.recovery_faces {
+                    let header_top = if compact { 1. } else { 7. };
+                    let r1 = if compact { 23. } else { 36. };
+                    let r2 = if compact { 45. } else { 63. };
+                    layout.text(
+                        effect,
+                        [189., header_top, 92., 18.],
+                        "Here",
+                        (15., true, QUIET),
+                    );
+                    payment_row(
+                        layout,
+                        effect,
+                        r1,
+                        "Active Guerrillas",
+                        faces.active,
+                        None,
+                        compact,
+                    );
+                    payment_row(
+                        layout,
+                        effect,
+                        r2,
+                        "Underground Guerrillas",
+                        faces.underground,
+                        None,
+                        compact,
+                    );
+                }
             }
         }
     }
@@ -1515,7 +1654,7 @@ mod tests {
             game.apply(action).unwrap();
         }
         let view = game.observe();
-        let rows: Vec<_> = Procedure::rows(Faction::Syndicate)
+        let rows: Vec<_> = Procedure::rows(Faction::Syndicate, false)
             .map(|(procedure, _)| procedure)
             .collect();
         assert!(rows == [Procedure::Recruit, Procedure::Recover]);
@@ -1559,9 +1698,9 @@ mod tests {
             }
         }
         assert_eq!(measured, 10, "every City and Province");
-        let button = effect_top(Faction::Syndicate) + BASE_EFFECT_HEIGHT + BUTTON_GAP;
+        let button = effect_top(Faction::Syndicate, false) + BASE_EFFECT_HEIGHT + BUTTON_GAP;
         assert_eq!(height(&matanzas), button + BUTTON_HEIGHT + BOTTOM_MARGIN);
-        assert_eq!(effect_top(Faction::Directorio), EFFECT_TOP);
+        assert_eq!(effect_top(Faction::Directorio, false), EFFECT_TOP);
     }
 
     #[test]
@@ -1785,7 +1924,11 @@ mod tests {
             let wide = line_width(Face::Bold, 14.5, &name);
             assert!(wide <= room, "{name} is {wide} wide, with room for {room}");
         }
-        assert_eq!(rally.effect_top(FACTION), EFFECT_TOP + CHIP_LINE);
+        assert!(rally.launder.is_some());
+        assert_eq!(
+            rally.effect_top(FACTION),
+            EFFECT_TOP + LAUNDER_ROW + CHIP_LINE
+        );
     }
 
     #[test]

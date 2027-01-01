@@ -86,7 +86,8 @@ fn an_open_casino_flips_all_guerrillas_there_and_they_keep_their_cash() {
         here(&game, LA_HABANA),
         [
             "paid-rally:la-habana:place:1",
-            "paid-rally:la-habana:flip:2"
+            "paid-rally:la-habana:flip:2",
+            "launder:rally:la-habana",
         ]
     );
     submit(&mut game, "paid-rally:la-habana:flip:2").unwrap();

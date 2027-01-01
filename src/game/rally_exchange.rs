@@ -337,9 +337,14 @@ const NOT_PENDING: &str = "No Base exchange is pending.";
 impl Game {
     fn exchanging(&self) -> Option<Exchanging> {
         if let Some(rally) = self.operations.rally() {
+            let cost = if self.operations.free() || rally.ahead.is_some() {
+                0
+            } else {
+                paid_rally::COST
+            };
             return Some(Exchanging {
                 faction: rally.faction,
-                cost: paid_rally::COST,
+                cost,
                 ids: paid_rally::PAYMENT,
             });
         }
@@ -395,13 +400,14 @@ impl Game {
             .iter()
             .find(|s| s.id == pending.space)
             .ok_or("Unknown Rally space.")?;
-        if let Some(reason) = self.exchange_space_refusal(space) {
+        let eff = self.effective_space(space);
+        if let Some(reason) = self.exchange_space_refusal(&eff) {
             return Err(reason);
         }
-        if space.ordinary_base_capacity() == 0 {
+        if eff.ordinary_base_capacity() == 0 {
             return Err(format!(
                 "{}: already at the 2-Base stacking limit (R 1.4.2). Cancel the pending Base exchange.",
-                space.name
+                eff.name
             ));
         }
         if total(&self.available, faction, Kind::Base) == 0 {
@@ -411,7 +417,7 @@ impl Game {
             ));
         }
         let exchange = Exchange {
-            space,
+            space: &eff,
             returns: pending.returns(faction),
             holders: &pending.holders,
         };
@@ -680,8 +686,9 @@ impl Game {
             .iter()
             .find(|s| s.id == space_id)
             .ok_or("Unknown Rally space.")?;
+        let eff = self.effective_space(space);
         let there =
-            |&(state, k): &(State, u8)| space.holder_index(guerrilla(faction, state), k).is_some();
+            |&(state, k): &(State, u8)| eff.holder_index(guerrilla(faction, state), k).is_some();
         if !holder_specs.iter().all(there) {
             return Err("Selected Cash holder is not on the board (R 4.5.2).".into());
         }
@@ -750,6 +757,11 @@ impl Game {
         let step = RallyResolution {
             space: pending.space.clone(),
             action: pending.action(),
+            paid: if self.operations.free() {
+                0
+            } else {
+                paid_rally::COST
+            },
             cash_moves,
             carried_cash: 0,
         };
@@ -760,8 +772,11 @@ impl Game {
         space.expect("Validated Rally space").cash = walk.space.cash;
         *self.pending_exchange_mut().expect("Rally is open") = None;
         if let Some(rally) = self.operations.rally_mut() {
+            let paid_before = rally.ahead.take().is_some();
             rally.resolutions.push(step);
-            self.operations.pay(cost, &mut self.resources);
+            if !paid_before {
+                self.operations.pay(cost, &mut self.resources);
+            }
         } else {
             self.record_free_rally(step);
         }
@@ -803,7 +818,7 @@ impl Game {
             .strip_prefix(self.exchanging()?.ids)
             .and_then(rally::procedure)
         {
-            let space = self.spaces.iter().find(|s| s.id == space_id)?;
+            let space = self.effective_space(self.spaces.iter().find(|s| s.id == space_id)?);
             let replaced = [
                 (guerrilla(faction, State::Underground), underground),
                 (guerrilla(faction, State::Active), active),

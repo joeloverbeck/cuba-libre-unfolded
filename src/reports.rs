@@ -281,9 +281,10 @@ struct Moment {
     sweep: Option<crate::SweepView>,
     assault_paid: Vec<AssaultResolution>,
     assault_ahead: Option<String>,
-    /// Government's Launder (R 2.3.6), from its opening until the card turns.
+    /// A faction's Launder (R 2.3.6), from its opening until the card turns.
     launder: Option<crate::LaunderView>,
     construct_paid: Vec<ConstructResolution>,
+    construct_ahead: Option<String>,
     /// This action's committed Profit (R 4.5.1–4.5.2).
     profit: Option<CommittedProfit>,
     /// This action's committed Muscle (R 4.5.3).
@@ -351,6 +352,7 @@ impl Moment {
             assault_ahead: seen.assault_ahead.clone(),
             launder: seen.launder.clone(),
             construct_paid: seen.construct_paid.clone(),
+            construct_ahead: seen.construct_ahead.clone(),
             profit: seen
                 .profit
                 .as_ref()
@@ -413,6 +415,16 @@ impl Moment {
             return operation.into();
         }
         match faction {
+            // What a Launder plays is part of the Operation that it interrupts.
+            f if self
+                .launder
+                .as_ref()
+                .is_some_and(|launder| launder.faction == f) =>
+            {
+                self.launder
+                    .as_ref()
+                    .map_or(Action::Undecided, |launder| launder.operation.into())
+            }
             f if self.paid_rally.as_ref().is_some_and(|r| r.faction == f) => Action::PaidRally,
             f if self.attack.as_ref().is_some_and(|a| a.faction() == f) => Action::Attack,
             f if self.march.as_ref().is_some_and(|m| m.faction() == f) => Action::March,
@@ -421,11 +433,6 @@ impl Moment {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
             },
-            // What a Launder plays is part of the Operation that it interrupts.
-            Faction::Government if self.launder.is_some() => self
-                .launder
-                .as_ref()
-                .map_or(Action::Undecided, |launder| launder.operation.into()),
             Faction::Government if self.train.is_some() => Action::Train,
             Faction::Government if self.garrison.is_some() => Action::Garrison,
             Faction::Government if self.sweep.is_some() => Action::Sweep,
@@ -500,6 +507,7 @@ struct MuscleOrigin {
 enum Item {
     AttackPayment {
         space: String,
+        paid: u8,
     },
     March {
         destinations: Vec<String>,
@@ -631,7 +639,7 @@ enum Item {
     },
     /// A step of the free Operation that a Launder played.
     Laundered(Box<Item>),
-    /// What Government paid for `what`, which it resolves later.
+    /// What a faction paid ahead for `what`, which it resolves later.
     PaidAhead {
         what: String,
         paid: u8,
@@ -880,9 +888,38 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         }
         return;
     }
-    // A Launder's free Operation opens and ends without an effect, and its steps are not the
-    // interrupted one's.
-    if before.laundering() != after.laundering() {
+    // Opening a Launder's free Operation changes nothing on the board. Exiting one commits at
+    // most a free March's Finish (which moves its planned groups and spends the Cash marker in
+    // one step); never re-diff the resumed waiting Operation's already-recorded steps.
+    if !before.laundering() && after.laundering() {
+        transferred(before, after, items);
+        return;
+    }
+    if before.laundering() && !after.laundering() {
+        let name = |id: &str| after.space(id).name.clone();
+        let spent = |moment: &Moment| moment.launder.as_ref().is_some_and(|launder| launder.spent);
+        let spent_cash = (!spent(before) && spent(after))
+            .then(|| after.launder.as_ref().and_then(|l| l.cash.clone()))
+            .flatten();
+        if let Some(cash) = spent_cash.clone() {
+            items.push(Item::Launder {
+                space: name(&cash.from.space),
+                cash,
+                available: (before.cash_available, after.cash_available),
+            });
+        }
+        if spent(after)
+            && let Some(march) = &before.march
+            && march.destinations().next().is_some()
+        {
+            let faction = march.faction();
+            let groups = march.group_texts(&before.spaces);
+            items.push(Item::Laundered(Box::new(Item::March {
+                destinations: march.destinations().map(name).collect(),
+                groups,
+                paid: before.resources(faction) - after.resources(faction),
+            })));
+        }
         transferred(before, after, items);
         return;
     }
@@ -900,7 +937,15 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             | Item::GarrisonAssault { .. }
             | Item::SweepMoves { .. }
             | Item::SweepActivate { .. }
-            | Item::Assault { .. } => Item::Laundered(Box::new(item)),
+            | Item::Assault { .. }
+            | Item::March { .. }
+            | Item::AttackPayment { .. }
+            | Item::AttackResolution { .. }
+            | Item::AttackTarget { .. }
+            | Item::AttackCash { .. }
+            | Item::AttackGoods { .. }
+            | Item::Terror { .. }
+            | Item::Rally { .. } => Item::Laundered(Box::new(item)),
             other => other,
         }));
         return;
@@ -912,7 +957,8 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
 fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     let name = |id: &str| after.space(id).name.clone();
     let spent = |moment: &Moment| moment.launder.as_ref().is_some_and(|launder| launder.spent);
-    if !spent(before)
+    if before.laundering()
+        && !spent(before)
         && spent(after)
         && let Some(cash) = (after.launder.as_ref()).and_then(|launder| launder.cash.clone())
     {
@@ -922,9 +968,8 @@ fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>)
             available: (before.cash_available, after.cash_available),
         });
     }
-    let government = || balance(before, after, Faction::Government);
-    let paid_ahead = |what: String| {
-        let balance = government();
+    let paid_ahead = |faction: Faction, what: String| {
+        let balance = balance(before, after, faction);
         Item::PaidAhead {
             what,
             paid: balance.from - balance.to,
@@ -934,7 +979,39 @@ fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>)
     if before.assault_ahead.is_none()
         && let Some(space) = &after.assault_ahead
     {
-        items.push(paid_ahead(name(space)));
+        items.push(paid_ahead(Faction::Government, name(space)));
+    }
+    if before.construct_ahead.is_none()
+        && let Some(space) = &after.construct_ahead
+    {
+        items.push(paid_ahead(Faction::Syndicate, name(space)));
+    }
+    if before
+        .paid_rally
+        .as_ref()
+        .is_none_or(|rally| rally.ahead.is_none())
+        && let Some(rally) = &after.paid_rally
+        && let Some(space) = &rally.ahead
+    {
+        items.push(paid_ahead(rally.faction, name(space)));
+    }
+    if before
+        .terror
+        .as_ref()
+        .is_none_or(|terror| terror.ahead.is_none())
+        && let Some(terror) = &after.terror
+        && let Some(space) = &terror.ahead
+    {
+        items.push(paid_ahead(terror.faction, name(space)));
+    }
+    if let (Some(was), Some(is)) = (&before.march, &after.march)
+        && was.paid_destinations().len() < is.paid_destinations().len()
+    {
+        let added: Vec<String> = is.paid_destinations()[was.paid_destinations().len()..]
+            .iter()
+            .map(|id| name(id))
+            .collect();
+        items.push(paid_ahead(is.faction(), added.join(", ")));
     }
     let placing = |moment: &Moment| {
         moment
@@ -945,14 +1022,14 @@ fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>)
     if placing(before).is_some_and(|placing| !placing.paid)
         && let Some(placing) = placing(after).filter(|placing| placing.paid)
     {
-        items.push(paid_ahead(name(&placing.space)));
+        items.push(paid_ahead(Faction::Government, name(&placing.space)));
     }
     if let (Some(was), Some(is)) = (&before.garrison, &after.garrison)
         && was.paid.is_none()
         && is.paid.is_some()
         && !is.moved
     {
-        items.push(paid_ahead("Garrison".into()));
+        items.push(paid_ahead(Faction::Government, "Garrison".into()));
     }
     if let (Some(was), Some(is)) = (&before.sweep, &after.sweep)
         && was.paid.is_none()
@@ -960,10 +1037,11 @@ fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>)
         && !is.moved
     {
         let spaces: Vec<String> = is.destinations.iter().map(|id| name(id)).collect();
-        items.push(paid_ahead(spaces.join(", ")));
+        items.push(paid_ahead(Faction::Government, spaces.join(", ")));
     }
     if let Some(march) = &before.march
         && (after.march.is_none()
+            || (before.laundering() && !after.laundering())
             || after
                 .march
                 .as_ref()
@@ -1059,6 +1137,7 @@ fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>)
             if was.is_none() {
                 items.push(Item::AttackPayment {
                     space: space.clone(),
+                    paid: now.paid,
                 });
             }
             let was = was.and_then(|was| was.result.as_ref());
@@ -1463,7 +1542,7 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
                 faction,
                 space: after.space(&step.space).name.clone(),
                 action: step.action,
-                payment: Some(balance(before, after, faction)),
+                payment: (step.paid > 0).then(|| balance(before, after, faction)),
                 cash_moves: step.cash_moves.clone(),
                 carried_cash: step.carried_cash,
                 cash_available: (before.cash_available, after.cash_available),
@@ -1647,7 +1726,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
         };
         let here: Vec<&String> = match item {
             Item::Laundered(_) => unreachable!("a Launder plays no Launder"),
-            Item::AttackPayment { space }
+            Item::AttackPayment { space, .. }
             | Item::AttackResolution { space, .. }
             | Item::AttackGoods { space, .. }
             | Item::AttackTarget { space, .. }

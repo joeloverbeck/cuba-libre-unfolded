@@ -1433,6 +1433,10 @@ pub struct Observation {
     pub sweep: Option<SweepView>,
     /// Paid Construct spaces in order, with the Casino action that each payment resolved.
     pub construct_paid: Vec<ConstructResolution>,
+    /// The space that Syndicate has paid for in its open Construct and not resolved yet, so that
+    /// a Launder may come between the two (R 2.3.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub construct_ahead: Option<String>,
     /// The Sequence of Play box Construct's Finish records, while Construct is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub construct_box: Option<SequenceBox>,
@@ -1478,7 +1482,7 @@ pub struct Observation {
     /// Finish until the card turns, even when another faction acts next (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
-    /// Government's Launder, from its opening until the card turns (R 2.3.6, #806).
+    /// A faction's Launder, from its opening until the card turns (R 2.3.6, #806, #807).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launder: Option<LaunderView>,
     /// The space whose Cash no transfer changes now, for the table.
@@ -1503,6 +1507,11 @@ pub struct Observation {
     /// and published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective).
     #[serde(skip_serializing)]
     pub(crate) active_operation: Option<ActiveOperation>,
+    /// The Sequence of Play status of the currently open Operation (1st Eligible, 2nd Eligible
+    /// after Event, Limited Operation, or free Limited Operation of a Launder), decided once by
+    /// `Game` (`CODING_STANDARDS.md`, "One authority").
+    #[serde(skip_serializing)]
+    pub(crate) operation_sequence: Option<OperationSequence>,
     pub removal: Option<Removal>,
     /// Whether card 17's Event or the Manifesto is open (`Game::event_pending`).
     #[serde(skip_serializing)]
@@ -1545,6 +1554,15 @@ pub struct Observation {
 /// retrospective). Exhaustive matching replaces negative boolean chains across game
 /// and tabletop logic so adding a future Operation fails at compile time wherever a
 /// surface does not handle it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+pub(crate) enum OperationSequence {
+    FirstEligible,
+    SecondEligibleAfterEvent,
+    Limited,
+    FreeLimited,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveOperation {
     Terror,
@@ -1675,14 +1693,18 @@ pub struct SpaceReason {
     pub space: String,
     pub reason: String,
 }
-/// A space where the open Operation's Terror resolved, the Resources it paid there, and
-/// whether it placed a marker, which takes one that is not on the map (R 3.3.4).
+/// A space where the open Operation's Terror resolved, the Resources it paid there, whether
+/// it placed a marker (R 3.3.4), how many Guerrillas it Activated (1 normally, or 0 if a
+/// space paid ahead before Launder had no Underground Guerrilla left on resume), and the
+/// space's Support/Opposition level immediately after this Terror.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Resolved {
     pub space: String,
     pub paid: u8,
     pub marker: bool,
+    pub activated: u8,
+    pub support: i8,
 }
 /// The rules authority's statement of where a choice acts on the map (#169).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -2349,6 +2371,7 @@ impl Game {
             garrison: self.garrison_view(),
             sweep: self.sweep_view(),
             construct_paid: self.construct_paid().to_vec(),
+            construct_ahead: self.construct_ahead(),
             construct_box: self.construct_is_open().then(|| self.construct_box()),
             ended: self.ended(),
             special_activity: self
@@ -2370,6 +2393,7 @@ impl Game {
             assassinate_phase: self.assassinate_phase(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),
+            operation_sequence: self.operation_sequence(),
             subvert_open: self.selecting_subvert(),
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),
@@ -2408,9 +2432,10 @@ impl Game {
         if self.cash_removal.is_some() {
             return vec![];
         }
-        let rally = self.operations.rally().filter(|rally| {
-            !rally.launder_pending && self.transfer.is_none() && self.removal.is_none()
-        });
+        let rally = self
+            .operations
+            .rally()
+            .filter(|_| self.transfer.is_none() && self.removal.is_none());
         if !self.selecting_infiltrate()
             && !self.selecting_subvert()
             && !self.selecting_transport()
@@ -2429,7 +2454,8 @@ impl Game {
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
                 let reason = if self.operations.open_launder().is_some() {
-                    here.is_empty().then(|| "No Government Cash here".into())
+                    let actor = self.laundering_faction().map_or("faction", Faction::name);
+                    here.is_empty().then(|| format!("No {actor} Cash here"))
                 } else if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
@@ -2616,7 +2642,6 @@ impl Game {
                 || paid_rally::payment(action).is_some()
                 || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
                 || action == paid_rally::FINISH
-                || action == paid_rally::DECLINE_LAUNDER
                 || cash_transfer::is_transfer(action)
                 || manifesto::is_placement(action)
                 || action.starts_with("infiltrate:") && action != infiltrate::CANCEL
@@ -2939,7 +2964,6 @@ impl Game {
                     | "resolve-shaded"
                     | construct::FINISH
                     | paid_rally::FINISH
-                    | paid_rally::DECLINE_LAUNDER
             )
             || ExchangeStep::parse(action) == Some(ExchangeStep::Commit)
             || Self::base_mix_commits_immediately(action)
@@ -3202,13 +3226,10 @@ impl Game {
         })
     }
 
-    /// The Operation that its faction executes now. None is while a Launder decision
-    /// (R 2.3.6) holds the end of one. Who executes and which Special Activity is committed
-    /// both read it (`CODING_STANDARDS.md`, "One authority").
+    /// The Operation that its faction executes now. Who executes and which Special Activity is
+    /// committed both read it (`CODING_STANDARDS.md`, "One authority").
     fn executing_operation(&self) -> Option<&OperationInProgress> {
-        self.operations
-            .current()
-            .filter(|operation| !operation.launder_pending())
+        self.operations.current()
     }
 
     /// The faction executing now: an Operation's or an open Event's.
@@ -3968,9 +3989,12 @@ impl Game {
         }
         let mut choices = own();
         let executor = self.executing().unwrap();
-        let remove_choice = if self.operations.march().is_some() {
+        let remove_choice = if let Some(refused) = self.laundered_removal_refusal() {
+            refused
+        } else if self.operations.march().is_some() {
             let minimum = self.march_minimum_cost(executor, None);
-            let can_pay = self.operations.march().is_some_and(March::has_moved)
+            let can_pay = self.operations.free()
+                || self.operations.march().is_some_and(March::committed)
                 || minimum.is_some_and(|cost| cost <= self.resources[executor.index()]);
             let (label, rule, ok_words, wait_words) = if executor == Faction::Syndicate {
                 (
@@ -4002,7 +4026,10 @@ impl Game {
                 choice.needs_transfer();
             }
             choice
-        } else if self.attack_owes_space() && self.resources[executor.index()] == 0 {
+        } else if !self.operations.free()
+            && self.attack_owes_space()
+            && self.resources[executor.index()] == 0
+        {
             let mut choice = self.offer("remove", "Remove own pieces", false, "R 1.4.1, 3.3.3; local policy, #543",
                 "Under local policy, a voluntary removal commits Attack. Obtain 1 Resource first, for the Attack's first space.")
             .refused_as(Refusal::Rules);
@@ -4714,22 +4741,8 @@ impl Game {
                 self.apply_air_strike(action)?;
             }
             paid_rally::FINISH => {
-                let rally = self.operations.rally().expect("Paid Rally is open");
-                if self.paid_rally_launder_opportunity(rally) {
-                    let rally = self.operations.rally_mut().expect("Paid Rally is open");
-                    rally.launder_pending = true;
-                } else {
-                    self.finish_operation();
-                }
-                self.transfer = None;
-            }
-            paid_rally::DECLINE_LAUNDER => {
-                let rally = self
-                    .operations
-                    .rally_mut()
-                    .expect("Paid Rally Launder is pending");
-                rally.launder_pending = false;
                 self.finish_operation();
+                self.transfer = None;
             }
             MANIFESTO_DECLINE => {
                 self.manifesto
@@ -4746,32 +4759,30 @@ impl Game {
                 self.apply_paid_rally(space, rally_action)?
             }
             _ if let Some(step) = ExchangeStep::parse(action) => self.apply_exchange_step(step)?,
-            construct::OPEN | construct::LIMITED => {
-                return self.apply_construct(action);
-            }
-            _ if self.construct_is_open() => return self.apply_construct(action),
             launder::OPEN | launder::BACK => return self.apply_launder(action),
-            _ if [launder::CASH, launder::ASSAULT]
-                .iter()
-                .any(|id| action.starts_with(id)) =>
+            _ if action.starts_with(launder::CASH)
+                || launder::PAY_AHEAD_PREFIXES
+                    .iter()
+                    .any(|id| action.starts_with(id)) =>
             {
                 return self.apply_launder(action);
             }
-            // A Launder opens one of these inside another.
+            // A Launder may open any of these while another Operation waits.
+            construct::OPEN | construct::LIMITED => {
+                return self.apply_construct(action);
+            }
             assault::OPEN => return self.apply_assault(action),
             train::OPEN => return self.apply_train(action),
             garrison::OPEN => return self.apply_garrison(action),
             sweep::OPEN => return self.apply_sweep(action),
-            _ if self.assault_open() => return self.apply_assault(action),
-            _ if self.train_open() => return self.apply_train(action),
-            _ if self.garrison_open() => return self.apply_garrison(action),
-            _ if self.sweep_open() => return self.apply_sweep(action),
             "march" => self.begin_operation(Steps::March(March::open(Faction::M26))),
             "directorio:march" => {
                 self.begin_operation(Steps::March(March::open(Faction::Directorio)));
             }
             march::SYNDICATE_MARCH => {
-                let march = if self.sequence.next_is_limited() {
+                let limited =
+                    self.sequence.next_is_limited() || self.operations.open_launder().is_some();
+                let march = if limited {
                     March::open(Faction::Syndicate)
                 } else {
                     March::open(Faction::Syndicate).with_activity()
@@ -4783,8 +4794,28 @@ impl Game {
                 self.begin_operation(Steps::Terror(Terror::open(Faction::Directorio)));
             }
             terror::SYNDICATE_TERROR => {
-                let limited = self.sequence.next_is_limited();
+                let limited =
+                    self.sequence.next_is_limited() || self.operations.open_launder().is_some();
                 self.begin_operation(Steps::Terror(Terror::open_syndicate(limited)));
+            }
+            "attack" => self.begin_operation(Steps::Attack(Attack::open(Faction::M26))),
+            attack::DIRECTORIO_ATTACK => {
+                self.begin_operation(Steps::Attack(Attack::open(Faction::Directorio)));
+            }
+            _ if self.construct_is_open() && self.operations.open_launder().is_none() => {
+                return self.apply_construct(action);
+            }
+            _ if self.assault_open() && self.operations.open_launder().is_none() => {
+                return self.apply_assault(action);
+            }
+            _ if self.train_open() && self.operations.open_launder().is_none() => {
+                return self.apply_train(action);
+            }
+            _ if self.garrison_open() && self.operations.open_launder().is_none() => {
+                return self.apply_garrison(action);
+            }
+            _ if self.sweep_open() && self.operations.open_launder().is_none() => {
+                return self.apply_sweep(action);
             }
             _ if action == terror::ASSASSINATE
                 || action.starts_with(terror::ASSASSINATE_PREFIX) =>
@@ -4796,10 +4827,6 @@ impl Game {
             }
             _ if action.starts_with(terror::PREFIX) => self.apply_terror(action)?,
             _ if action.starts_with("march:") => self.apply_march(action)?,
-            "attack" => self.begin_operation(Steps::Attack(Attack::open(Faction::M26))),
-            attack::DIRECTORIO_ATTACK => {
-                self.begin_operation(Steps::Attack(Attack::open(Faction::Directorio)));
-            }
             _ if action.starts_with(attack::PREFIX) => self.apply_attack(action, next_revision)?,
             // Local policy (#58): withdraws a pending request; nothing has moved.
             "back-to-choice" => self.leave_operation(),

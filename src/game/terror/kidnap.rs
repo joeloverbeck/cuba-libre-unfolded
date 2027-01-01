@@ -217,7 +217,13 @@ impl Game {
     }
 
     pub(super) fn kidnap_offers(&self, terror: &Terror) -> Vec<Choice> {
-        if terror.faction != M26 || self.operations.limited() || terror.special_activity().is_some()
+        if terror.faction != M26
+            || self.operations.limited()
+            || terror.special_activity().is_some()
+            || self
+                .operations
+                .current()
+                .is_some_and(|op| op.launder().is_some())
         {
             return vec![];
         }
@@ -257,10 +263,11 @@ impl Game {
         };
         let payer = self.resources[target.faction.index()];
         let paid = terror.used(&space.id);
+        let already_paid = paid || terror.ahead.as_deref() == Some(space.id.as_str());
         let ransom = target.holds_cash(space);
         // A ransom brings no Resource, and every roll brings one that the target has.
         let proceeds = if ransom { 0 } else { payer.min(1) };
-        let funded = self.resources[M26.index()] + proceeds >= cost(space);
+        let funded = already_paid || self.resources[M26.index()] + proceeds >= cost(space);
         let feasible = paid || (underground > 0 && funded);
         let needs_funding = guerrillas > police
             && !feasible
@@ -438,7 +445,7 @@ impl Game {
                 }
             }
         }
-        preview.on_commit = self.preview_items(&after, ROLL, &preview);
+        preview.on_commit = self.preview_items(self, &after, ROLL, &preview);
         preview.on_commit.extend(range);
         preview
     }
@@ -453,7 +460,7 @@ impl Game {
         let mut after = self.clone();
         after.take_ransom(way.clone()).expect("an offered ransom");
         let mut preview = self.board_changes(&after, action, before_scores);
-        preview.on_commit = self.preview_items(&after, action, &preview);
+        preview.on_commit = self.preview_items(self, &after, action, &preview);
         let space = &self.space_named(&way.from.space).name;
         preview.on_commit.push(way.item(space));
         preview
@@ -515,7 +522,9 @@ impl Game {
             ));
         }
         if stakes.owes_terror {
-            let payment = if cost(space) == 0 {
+            let paid_ahead = self.operations.terror().and_then(|t| t.ahead.as_deref())
+                == Some(space.id.as_str());
+            let payment = if cost(space) == 0 || paid_ahead {
                 ""
             } else {
                 "1 Resource and "
