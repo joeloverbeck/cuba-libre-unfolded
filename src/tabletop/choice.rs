@@ -11740,35 +11740,55 @@ mod tests {
         }
 
         let ui = Interface::default();
-        fn row_action(row: &popover::Row) -> Option<&str> {
-            row.choice
-                .as_deref()
-                .and_then(|id| id.split_once(':').map(|(_, action)| action))
-        }
+        let assert_inner_op = |view: &Observation,
+                               faction: Faction,
+                               space: &str,
+                               row_prefix: &str,
+                               expected_title: &str,
+                               expected_subtitle: Option<&str>,
+                               expected_open_op: &str| {
+            let card = popover::content(view, space, None)
+                .expect("inner free Operation popover must open over paused outer Rally");
+            assert_eq!(card.kind, popover::CardKind::Space);
+            assert!(!card.rows.is_empty());
+            assert!(
+                card.rows.iter().all(|row| {
+                    row.choice
+                        .as_deref()
+                        .and_then(|id| id.split_once(':').map(|(_, action)| action))
+                        .is_some_and(|action| action.starts_with(row_prefix))
+                }),
+                "expected {row_prefix} popover rows: {:?}",
+                card.rows
+            );
+            assert_eq!(panel_title(view), expected_title);
+            let subtitle = panel_subtitle(view, faction, false);
+            match expected_subtitle {
+                Some(exact) => assert_eq!(subtitle, exact),
+                None => assert!(
+                    !subtitle.contains("Rally"),
+                    "inner subtitle must not mention Rally: {subtitle}"
+                ),
+            }
+            assert_eq!(open_operation_name(view), expected_open_op);
+            assert_eq!(over_the_seat_cards(view, &ui), None);
+        };
 
         // 1. 26July Rally -> Launder -> Terror (before space, after space, and during removal).
         let mut terror = base.clone();
         decide(&mut terror, "terror");
         let t_before = terror.observe();
-        let t_card = popover::content(&t_before, "santiago", None)
-            .expect("free Terror popover must open over paused outer Rally");
-        assert_eq!(t_card.kind, popover::CardKind::Space);
-        assert!(!t_card.rows.is_empty());
-        assert!(
-            t_card
-                .rows
-                .iter()
-                .all(|row| row_action(row).is_some_and(|a| a.starts_with("terror:"))),
-            "expected Terror popover rows: {:?}",
-            t_card.rows
+        assert_inner_op(
+            &t_before,
+            Faction::M26,
+            "santiago",
+            "terror:",
+            "26July · Free Limited Terror",
+            Some(
+                "1st Eligible on card 17 · 26July has 4 Resources\nHover or focus an option for its briefing · click to pin it",
+            ),
+            "Terror",
         );
-        assert_eq!(panel_title(&t_before), "26July · Free Limited Terror");
-        assert_eq!(
-            panel_subtitle(&t_before, Faction::M26, false),
-            "1st Eligible on card 17 · 26July has 4 Resources\nHover or focus an option for its briefing · click to pin it"
-        );
-        assert_eq!(open_operation_name(&t_before), "Terror");
-        assert_eq!(over_the_seat_cards(&t_before, &ui), None);
 
         let t_act = t_before
             .choices
@@ -11796,26 +11816,15 @@ mod tests {
         // panel_lines with an outer place:0 note).
         let mut march = base.clone();
         decide(&mut march, "march");
-        let m_view = march.observe();
-        let m_card = popover::content(&m_view, "santiago", None)
-            .expect("free March popover must open over paused outer Rally");
-        assert_eq!(m_card.kind, popover::CardKind::Space);
-        assert!(!m_card.rows.is_empty());
-        assert!(
-            m_card
-                .rows
-                .iter()
-                .all(|row| row_action(row).is_some_and(|a| a.starts_with("march:"))),
-            "expected March popover rows: {:?}",
-            m_card.rows
+        assert_inner_op(
+            &march.observe(),
+            Faction::M26,
+            "santiago",
+            "march:",
+            "26July · Free Limited March",
+            Some("1st Eligible on card 17 · 26July has 4 Resources"),
+            "March",
         );
-        assert_eq!(panel_title(&m_view), "26July · Free Limited March");
-        assert_eq!(
-            panel_subtitle(&m_view, Faction::M26, false),
-            "1st Eligible on card 17 · 26July has 4 Resources"
-        );
-        assert_eq!(open_operation_name(&m_view), "March");
-        assert_eq!(over_the_seat_cards(&m_view, &ui), None);
 
         let mut march_tx = start.clone().game().unwrap();
         for action in [
@@ -11843,26 +11852,15 @@ mod tests {
         // 3. 26July Rally -> Launder -> Attack (popover, title, subtitle, open_op).
         let mut attack = base.clone();
         decide(&mut attack, "attack");
-        let a_view = attack.observe();
-        let a_card = popover::content(&a_view, "santiago", None)
-            .expect("free Attack popover must open over paused outer Rally");
-        assert_eq!(a_card.kind, popover::CardKind::Space);
-        assert!(!a_card.rows.is_empty());
-        assert!(
-            a_card
-                .rows
-                .iter()
-                .all(|row| row_action(row).is_some_and(|a| a.starts_with("attack:"))),
-            "expected Attack popover rows: {:?}",
-            a_card.rows
+        assert_inner_op(
+            &attack.observe(),
+            Faction::M26,
+            "santiago",
+            "attack:",
+            "26July · Free Limited Attack",
+            Some("1st Eligible on card 17 · 26July has 4 Resources"),
+            "Attack",
         );
-        assert_eq!(panel_title(&a_view), "26July · Free Limited Attack");
-        assert_eq!(
-            panel_subtitle(&a_view, Faction::M26, false),
-            "1st Eligible on card 17 · 26July has 4 Resources"
-        );
-        assert_eq!(open_operation_name(&a_view), "Attack");
-        assert_eq!(over_the_seat_cards(&a_view, &ui), None);
 
         // 4. Regression control: Rally -> Launder -> free Limited Rally keeps Rally's heading,
         // subtitle, `open_operation_name`, and PaidRally popover.
@@ -11879,9 +11877,10 @@ mod tests {
         );
         assert_eq!(open_operation_name(&r_view), "Rally");
 
-        // 5. 2nd Eligible Directorio Rally -> Launder -> Terror preserves `subtitle_note` during
-        // voluntary removal.
+        // 5. Genuine 2nd Eligible Directorio (after 26July records Operation Only) executing
+        // Limited Rally -> Launder -> Terror preserves `subtitle_note` during voluntary removal.
         let mut dir_start = Start::prepared(5);
+        dir_start.resources[Faction::M26.index()] = 5;
         dir_start.resources[Faction::Directorio.index()] = 5;
         dir_start
             .spaces
@@ -11897,8 +11896,10 @@ mod tests {
             });
         let mut dir = dir_start.game().unwrap();
         for action in [
-            "pass",
-            "directorio:rally",
+            "terror",
+            "terror:oriente:opposition",
+            "terror:finish",
+            "directorio:limited-operation",
             "paid-rally:camaguey-province:place:1",
             "launder",
             "directorio:terror",
@@ -11911,11 +11912,15 @@ mod tests {
             .iter()
             .find_map(|c| c.supported.then(|| c.space()).flatten())
             .expect("Directorio Terror space");
-        let dir_card =
-            popover::content(&dir_before, dir_space, None).expect("Directorio free Terror popover");
-        assert_eq!(dir_card.kind, popover::CardKind::Space);
-        assert_eq!(panel_title(&dir_before), "Directorio · Free Limited Terror");
-        assert!(!panel_subtitle(&dir_before, Faction::Directorio, false).contains("Rally"));
+        assert_inner_op(
+            &dir_before,
+            Faction::Directorio,
+            dir_space,
+            "terror:",
+            "Directorio · Free Limited Terror",
+            None,
+            "Terror",
+        );
 
         let dir_act = dir_before
             .choices
@@ -11928,14 +11933,15 @@ mod tests {
         let note_before = subtitle_note(&dir.observe());
         assert_eq!(
             note_before.as_deref(),
-            Some("26July Passed · +1 (0 → 1) (R 2.3.3)")
+            Some("26July recorded Operation Only (R 2.3.4)")
         );
         decide(&mut dir, "remove");
         let dir_rem = dir.observe();
         assert_eq!(panel_title(&dir_rem), "Directorio · Voluntary removal");
         assert_eq!(subtitle_note(&dir_rem), note_before);
 
-        // 6. Syndicate Rally -> Launder -> Terror (including Manage own pieces) and March.
+        // 6. Syndicate (1st Eligible after three Passes) Rally -> Launder -> Terror (including
+        // Manage own pieces) and March.
         let mut syn_start = Start::prepared(5);
         syn_start
             .spaces
@@ -11975,13 +11981,15 @@ mod tests {
 
         let mut syn_terror = syn_base.clone();
         decide(&mut syn_terror, "syndicate:terror");
-        let st_before = syn_terror.observe();
-        let st_card =
-            popover::content(&st_before, "havana", None).expect("Syndicate free Terror popover");
-        assert_eq!(st_card.kind, popover::CardKind::Space);
-        assert_eq!(panel_title(&st_before), "Syndicate · Free Limited Terror");
-        assert!(!panel_subtitle(&st_before, Faction::Syndicate, false).contains("Rally"));
-        assert_eq!(open_operation_name(&st_before), "Terror");
+        assert_inner_op(
+            &syn_terror.observe(),
+            Faction::Syndicate,
+            "havana",
+            "terror:",
+            "Syndicate · Free Limited Terror",
+            None,
+            "Terror",
+        );
 
         decide(&mut syn_terror, "terror:havana");
         decide(&mut syn_terror, "remove");
@@ -11995,12 +12003,14 @@ mod tests {
 
         let mut syn_march = syn_base;
         decide(&mut syn_march, "syndicate:march");
-        let sm_view = syn_march.observe();
-        let sm_card =
-            popover::content(&sm_view, "havana", None).expect("Syndicate free March popover");
-        assert_eq!(sm_card.kind, popover::CardKind::Space);
-        assert_eq!(panel_title(&sm_view), "Syndicate · Free Limited March");
-        assert!(!panel_subtitle(&sm_view, Faction::Syndicate, false).contains("Rally"));
-        assert_eq!(open_operation_name(&sm_view), "March");
+        assert_inner_op(
+            &syn_march.observe(),
+            Faction::Syndicate,
+            "havana",
+            "march:",
+            "Syndicate · Free Limited March",
+            None,
+            "March",
+        );
     }
 }
