@@ -12056,38 +12056,54 @@ mod tests {
                 });
             };
 
-        let assert_launder_menu = |label: &str,
-                                   view: &Observation,
-                                   faction: Faction,
-                                   expected_phase: LaunderPhase,
-                                   expected_role: &str,
-                                   expected_card: u8,
-                                   expected_resources: u8,
-                                   expect_note: bool| {
+        struct Expected {
+            faction: Faction,
+            phase: LaunderPhase,
+            role: &'static str,
+            card: u8,
+            resources: u8,
+            note: bool,
+        }
+
+        let decide_first = |g: &mut Game, prefix: &str| {
+            let action = g
+                .observe()
+                .choices
+                .iter()
+                .find(|c| c.supported && c.action().starts_with(prefix))
+                .unwrap_or_else(|| panic!("expected supported choice starting with {prefix:?}"))
+                .action()
+                .to_owned();
+            decide(g, &action);
+        };
+
+        let assert_launder_menu = |label: &str, view: &Observation, expected: Expected| {
             let launder = view.launder_menu().unwrap_or_else(|| {
                 panic!("{label}: expected view.launder_menu().is_some()");
             });
-            assert_eq!(launder.phase, expected_phase, "{label}");
+            assert_eq!(launder.phase, expected.phase, "{label}");
             assert_eq!(
                 panel_title(view),
-                format!("{} · Launder", faction.name()),
+                format!("{} · Launder", expected.faction.name()),
                 "{label}"
             );
             let note = subtitle_note(view);
-            assert_eq!(note.is_some(), expect_note, "{label}: note={note:?}");
+            assert_eq!(note.is_some(), expected.note, "{label}: note={note:?}");
 
             let line1 = format!(
-                "{expected_role} on card {expected_card} · {} has {}",
-                faction.name(),
-                resources(expected_resources)
+                "{} on card {} · {} has {}",
+                expected.role,
+                expected.card,
+                expected.faction.name(),
+                resources(expected.resources)
             );
-            let expected_human = if expect_note {
+            let expected_human = if expected.note {
                 line1.clone()
             } else {
                 format!("{line1}\n{hint}")
             };
-            let human = panel_subtitle(view, faction, false);
-            let agent = panel_subtitle(view, faction, true);
+            let human = panel_subtitle(view, expected.faction, false);
+            let agent = panel_subtitle(view, expected.faction, true);
             assert_eq!(human, expected_human, "{label} (human)");
             assert_eq!(agent, line1, "{label} (agent)");
 
@@ -12176,12 +12192,14 @@ mod tests {
         assert_launder_menu(
             "m26-rally-choose-op",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_m26_1.clone().game().unwrap();
@@ -12191,12 +12209,14 @@ mod tests {
         assert_launder_menu(
             "m26-rally-pay-ahead-choose-op",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_m26_2.clone().game().unwrap();
@@ -12206,12 +12226,14 @@ mod tests {
         assert_launder_menu(
             "m26-rally-choose-cash",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingCash,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingCash,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_dir.clone().game().unwrap();
@@ -12233,12 +12255,14 @@ mod tests {
         assert_launder_menu(
             "dir-2nd-rally-choose-op",
             &dir_rally_view,
-            Faction::Directorio,
-            LaunderPhase::ChoosingOperation,
-            "2nd Eligible",
-            17,
-            14,
-            true,
+            Expected {
+                faction: Faction::Directorio,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "2nd Eligible",
+                card: 17,
+                resources: 14,
+                note: true,
+            },
         );
 
         let mut g = s_syn.clone().game().unwrap();
@@ -12255,31 +12279,27 @@ mod tests {
         assert_launder_menu(
             "syn-rally-choose-cash",
             &g.observe(),
-            Faction::Syndicate,
-            LaunderPhase::ChoosingCash,
-            "1st Eligible",
-            17,
-            14,
-            true,
+            Expected {
+                faction: Faction::Syndicate,
+                phase: LaunderPhase::ChoosingCash,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: true,
+            },
         );
-        let syn_cash = g
-            .observe()
-            .choices
-            .iter()
-            .find(|c| c.supported && c.action().starts_with("launder:cash:"))
-            .unwrap()
-            .action()
-            .to_owned();
-        decide(&mut g, &syn_cash);
+        decide_first(&mut g, "launder:cash:");
         assert_launder_menu(
             "syn-rally-choose-op",
             &g.observe(),
-            Faction::Syndicate,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            true,
+            Expected {
+                faction: Faction::Syndicate,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: true,
+            },
         );
 
         // 2. Attack -> Launder menu parity (ChoosingOperation, ChoosingCash, and noted).
@@ -12290,12 +12310,14 @@ mod tests {
         assert_launder_menu(
             "m26-attack-choose-op",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_m26_2.clone().game().unwrap();
@@ -12305,12 +12327,14 @@ mod tests {
         assert_launder_menu(
             "m26-attack-choose-cash",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingCash,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingCash,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_dir.clone().game().unwrap();
@@ -12320,12 +12344,14 @@ mod tests {
         assert_launder_menu(
             "dir-attack-with-note",
             &g.observe(),
-            Faction::Directorio,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            true,
+            Expected {
+                faction: Faction::Directorio,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: true,
+            },
         );
 
         // 3. March -> Launder menu parity (ChoosingOperation, ChoosingCash, Directorio, Syndicate).
@@ -12342,12 +12368,14 @@ mod tests {
         assert_launder_menu(
             "m26-march-choose-op",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_m26_2.clone().game().unwrap();
@@ -12358,25 +12386,19 @@ mod tests {
         ] {
             decide(&mut g, a);
         }
-        let group = g
-            .observe()
-            .choices
-            .iter()
-            .find(|c| c.supported && c.action().starts_with("march:group:"))
-            .unwrap()
-            .action()
-            .to_owned();
-        decide(&mut g, &group);
+        decide_first(&mut g, "march:group:");
         decide(&mut g, "launder");
         assert_launder_menu(
             "m26-march-choose-cash",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingCash,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingCash,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_dir.clone().game().unwrap();
@@ -12388,25 +12410,19 @@ mod tests {
         ] {
             decide(&mut g, a);
         }
-        let dir_group = g
-            .observe()
-            .choices
-            .iter()
-            .find(|c| c.supported && c.action().starts_with("march:group:"))
-            .unwrap()
-            .action()
-            .to_owned();
-        decide(&mut g, &dir_group);
+        decide_first(&mut g, "march:group:");
         decide(&mut g, "launder");
         assert_launder_menu(
             "dir-march-with-note",
             &g.observe(),
-            Faction::Directorio,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            true,
+            Expected {
+                faction: Faction::Directorio,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: true,
+            },
         );
 
         let mut g = s_syn.clone().game().unwrap();
@@ -12420,25 +12436,19 @@ mod tests {
         ] {
             decide(&mut g, a);
         }
-        let syn_group = g
-            .observe()
-            .choices
-            .iter()
-            .find(|c| c.supported && c.action().starts_with("march:group:"))
-            .unwrap()
-            .action()
-            .to_owned();
-        decide(&mut g, &syn_group);
+        decide_first(&mut g, "march:group:");
         decide(&mut g, "launder");
         assert_launder_menu(
             "syn-march-choose-cash",
             &g.observe(),
-            Faction::Syndicate,
-            LaunderPhase::ChoosingCash,
-            "1st Eligible",
-            17,
-            14,
-            true,
+            Expected {
+                faction: Faction::Syndicate,
+                phase: LaunderPhase::ChoosingCash,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: true,
+            },
         );
 
         // 4. Other outer Operations controls while launder_menu() is open: Terror, Construct,
@@ -12450,12 +12460,14 @@ mod tests {
         assert_launder_menu(
             "m26-terror-choose-op",
             &g.observe(),
-            Faction::M26,
-            LaunderPhase::ChoosingOperation,
-            "1st Eligible",
-            17,
-            14,
-            false,
+            Expected {
+                faction: Faction::M26,
+                phase: LaunderPhase::ChoosingOperation,
+                role: "1st Eligible",
+                card: 17,
+                resources: 14,
+                note: false,
+            },
         );
 
         let mut g = s_syn.clone().game().unwrap();
@@ -12471,12 +12483,14 @@ mod tests {
         assert_launder_menu(
             "syn-construct-choose-cash",
             &g.observe(),
-            Faction::Syndicate,
-            LaunderPhase::ChoosingCash,
-            "1st Eligible",
-            17,
-            10,
-            true,
+            Expected {
+                faction: Faction::Syndicate,
+                phase: LaunderPhase::ChoosingCash,
+                role: "1st Eligible",
+                card: 17,
+                resources: 10,
+                note: true,
+            },
         );
 
         let mut s_gov = Start {
@@ -12524,12 +12538,14 @@ mod tests {
             assert_launder_menu(
                 label,
                 &g.observe(),
-                Faction::Government,
-                LaunderPhase::ChoosingCash,
-                "1st Eligible",
-                6,
-                13,
-                false,
+                Expected {
+                    faction: Faction::Government,
+                    phase: LaunderPhase::ChoosingCash,
+                    role: "1st Eligible",
+                    card: 6,
+                    resources: 13,
+                    note: false,
+                },
             );
         }
 
