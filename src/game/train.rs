@@ -813,7 +813,18 @@ impl Game {
                 } else if effective {
                     "Province has no Government Base, so 0 cubes are placed here; qualifies for a follow-up (R 3.2.1).".into()
                 } else {
-                    "Province has no Government Base and no legal follow-up here; selecting it pays the US Alliance cost with no map effect (R 3.2.1).".into()
+                    match (price, selection, funded) {
+                        (Price::Pays(_), TrainSelection::ResolveNow, true) => {
+                            "Province has no Government Base and no legal follow-up here; selecting it pays the US Alliance cost with no map effect (R 3.2.1)."
+                        }
+                        (Price::Pays(_), TrainSelection::PayNext, true) => {
+                            "Province has no Government Base and no legal follow-up here; payment waits for the next step, with no map effect on the current board (R 2.3.6, 3.2.1)."
+                        }
+                        _ => {
+                            "Province has no Government Base and no legal follow-up here, so Train has no map effect (R 3.2.1)."
+                        }
+                    }
+                    .into()
                 };
                 let explanation = if price == Price::Free {
                     format!("{} {place_note}", price.sentence(balance))
@@ -2390,5 +2401,272 @@ mod tests {
             .unwrap();
         assert!(!step2.supported);
         assert!(step2.explanation.contains("Troops"));
+    }
+
+    fn submit_action(game: &mut Game, action: &str) {
+        let view = game.observe();
+        let id = format!("{}:{action}", view.revision);
+        let owner = view
+            .choices
+            .iter()
+            .find(|c| c.id == id)
+            .map_or(view.owner, |c| c.owner);
+        game.submit(owner, view.revision, &id).unwrap();
+    }
+
+    fn prepared_with_havana_cash() -> Start {
+        let mut start = Start::prepared(5);
+        start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            });
+        start
+    }
+
+    fn open_train_from(start: Start) -> Game {
+        let mut game = start.game().unwrap();
+        for action in ["pass", "directorio:pass", OPEN] {
+            submit_action(&mut game, action);
+        }
+        game
+    }
+
+    struct SeatOffer {
+        supported: bool,
+        label: String,
+        explanation: String,
+        preview: Option<Preview>,
+    }
+
+    fn seat_offer_for_space(game: &Game, space: &str) -> SeatOffer {
+        let view = game.observe();
+        let seat = crate::faction_seats::View::of(
+            &view,
+            vec![],
+            &[],
+            Faction::Government,
+            [crate::faction_seats::Player::Human; 4],
+        );
+        let offer = seat
+            .choices
+            .into_iter()
+            .find(|c| c.id.ends_with(&format!(":{SELECT_PREFIX}{space}")))
+            .unwrap_or_else(|| panic!("missing Government seat offer for {space}"));
+        SeatOffer {
+            supported: offer.supported,
+            label: offer.label,
+            explanation: offer.explanation,
+            preview: offer.preview,
+        }
+    }
+
+    #[test]
+    fn no_effect_province_pay_next_explanation_waits_for_payment() {
+        let mut game = open_train_from(prepared_with_havana_cash());
+
+        let offer = seat_offer_for_space(&game, "la-habana");
+        assert!(offer.supported);
+        assert_eq!(offer.label, "Train in La Habana · pay next");
+        assert!(offer.preview.is_none());
+        assert!(
+            offer
+                .explanation
+                .starts_with("Firm US Alliance: 2 Resources per space (6 → 4)."),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            offer
+                .explanation
+                .contains("no Government Base and no legal follow-up"),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            offer
+                .explanation
+                .contains("payment waits for the next step"),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            offer.explanation.contains("no map effect"),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            !offer.explanation.contains("selecting it pays"),
+            "{}",
+            offer.explanation
+        );
+
+        submit_action(&mut game, "train:select:la-habana");
+        assert_eq!(game.observe().resources[FACTION.index()], 6);
+        submit_action(&mut game, PLACE_CANCEL);
+        assert_eq!(game.observe().resources[FACTION.index()], 6);
+        assert_eq!(
+            game.observe().train.unwrap().phase,
+            TrainPhaseView::SelectingSpace
+        );
+    }
+
+    #[test]
+    fn no_effect_province_free_train_explanation_promises_no_payment() {
+        let mut game = open_train_from(prepared_with_havana_cash());
+        for action in [
+            "train:select:la-habana",
+            PLACE_CANCEL,
+            "train:select:las-villas",
+            "launder",
+            OPEN,
+        ] {
+            submit_action(&mut game, action);
+        }
+        assert_eq!(game.observe().resources[FACTION.index()], 4);
+
+        let offer = seat_offer_for_space(&game, "la-habana");
+        assert!(offer.supported);
+        assert_eq!(offer.label, "Train in La Habana · no effect");
+        assert!(offer.preview.as_ref().unwrap().resources.is_empty());
+        assert!(
+            offer
+                .explanation
+                .starts_with("The Operation is free (R 3.1.2)."),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            offer.explanation.contains("no map effect"),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            !offer.explanation.contains("pays") && !offer.explanation.contains("US Alliance cost"),
+            "{}",
+            offer.explanation
+        );
+
+        submit_action(&mut game, "train:select:la-habana");
+        assert_eq!(game.observe().resources[FACTION.index()], 4);
+        let paid = &game.observe().train.unwrap().paid;
+        assert_eq!(paid.len(), 1);
+        assert_eq!((paid[0].space.as_str(), paid[0].paid), ("la-habana", 0));
+    }
+
+    #[test]
+    fn no_effect_province_paid_and_underfunded_explanations_match_outcomes() {
+        // Normal paid Train (ResolveNow, funded) across all three US Alliance rates.
+        for (alliance, rate) in [
+            (UsAlliance::Firm, 2u8),
+            (UsAlliance::Reluctant, 3u8),
+            (UsAlliance::Embargoed, 4u8),
+        ] {
+            let mut start = Start::prepared(5);
+            start.alliance = alliance;
+            let mut game = open_train_from(start);
+            let offer = seat_offer_for_space(&game, "la-habana");
+            assert!(offer.supported);
+            assert_eq!(offer.label, "Train in La Habana · no effect");
+            assert_eq!(
+                offer.preview.as_ref().unwrap().resources,
+                [ResourceChange {
+                    faction: FACTION,
+                    from: 6,
+                    to: 6 - rate,
+                }]
+            );
+            assert_eq!(
+                offer.explanation,
+                format!(
+                    "{} US Alliance: {} per space (6 → {}). Province has no Government Base and no legal follow-up here; selecting it pays the US Alliance cost with no map effect (R 3.2.1).",
+                    alliance.name(),
+                    resources(rate),
+                    6 - rate
+                )
+            );
+            submit_action(&mut game, "train:select:la-habana");
+            assert_eq!(game.observe().resources[FACTION.index()], 6 - rate);
+            let paid = &game.observe().train.unwrap().paid;
+            assert_eq!(paid.len(), 1);
+            assert_eq!((paid[0].space.as_str(), paid[0].paid), ("la-habana", rate));
+        }
+
+        // Underfunded paid Train (ResolveNow without Cash, PayNext with Cash): no claim that selection pays.
+        for with_cash in [false, true] {
+            let mut start = if with_cash {
+                prepared_with_havana_cash()
+            } else {
+                Start::prepared(5)
+            };
+            start.resources[FACTION.index()] = 1;
+            let game = open_train_from(start);
+            let offer = seat_offer_for_space(&game, "la-habana");
+            assert!(!offer.supported);
+            assert!(offer.preview.is_none());
+            assert_eq!(
+                offer.label,
+                if with_cash {
+                    "Train in La Habana · pay next"
+                } else {
+                    "Train in La Habana · no effect"
+                }
+            );
+            assert!(
+                offer
+                    .explanation
+                    .starts_with("Government has 1 Resource and cannot pay 2 Resources (Firm US Alliance, R 6.3.1)."),
+                "{}",
+                offer.explanation
+            );
+            assert!(
+                offer.explanation.contains("no map effect"),
+                "{}",
+                offer.explanation
+            );
+            assert!(
+                !offer.explanation.contains("selecting it pays"),
+                "{}",
+                offer.explanation
+            );
+        }
+
+        // Controls: ChooseCubes, follow-up PayNext, and 0-Available-cube City stay unchanged.
+        let game = open_train_from(prepared_with_havana_cash());
+        assert_eq!(
+            seat_offer_for_space(&game, "las-villas").explanation,
+            "Firm US Alliance: 2 Resources per space (6 → 4). Province has no Government Base, so 0 cubes are placed here; qualifies for a follow-up (R 3.2.1)."
+        );
+        assert_eq!(
+            seat_offer_for_space(&game, "camaguey-city").explanation,
+            "Firm US Alliance: 2 Resources per space (6 → 4). May place up to 4 Available cubes (3 Troops, 8 Police Available)."
+        );
+
+        let mut no_cubes = Start::prepared(5);
+        let havana = no_cubes
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap();
+        for (kind, extra) in [(Kind::Troops, 3), (Kind::Police, 8)] {
+            havana
+                .pieces
+                .iter_mut()
+                .find(|p| p.faction == FACTION && p.kind == kind)
+                .unwrap()
+                .count += extra;
+        }
+        let no_cubes_game = open_train_from(no_cubes);
+        assert_eq!(
+            seat_offer_for_space(&no_cubes_game, "camaguey-city").explanation,
+            "Firm US Alliance: 2 Resources per space (6 → 4). No Government cubes are Available to place (R 1.4.1)."
+        );
     }
 }

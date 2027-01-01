@@ -4470,6 +4470,211 @@ mod tests {
         }
     }
 
+    /// #894: A Province with no Government Base and no legal follow-up states whether payment
+    /// happens now, waits for the next step, is free, or is blocked, fitting cleanly in the
+    /// popover and agreeing with the Government faction-seat offer (R 2.3.6, 3.1.2, 3.2.1, 6.3.1).
+    #[test]
+    fn train_no_effect_province_popover_and_seat_offer_agree_with_payment_timing() {
+        struct InspectedPopover {
+            button: Option<String>,
+            lines: Vec<String>,
+            seat_explanation: String,
+        }
+
+        let with_cash_in_havana = || {
+            let mut start = crate::Start::prepared(5);
+            start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "havana")
+                .unwrap()
+                .cash
+                .push(crate::CashHolder {
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: State::Ordinary,
+                    cash: 1,
+                });
+            start
+        };
+        let open_train = |start: crate::Start| {
+            let mut game = start.game().unwrap();
+            for action in ["pass", "directorio:pass", "government:train"] {
+                choose(&mut game, action);
+            }
+            game
+        };
+        let inspect = |game: &Game, space: &str| {
+            let view = game.observe();
+            let card = content(&view, space, None).expect("Train popover");
+            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
+            let seat = crate::faction_seats::View::of(
+                &view,
+                vec![],
+                &[],
+                Faction::Government,
+                [crate::faction_seats::Player::Human; 4],
+            );
+            let offer = seat
+                .choices
+                .into_iter()
+                .find(|c| c.id.ends_with(&format!(":train:select:{space}")))
+                .expect("Government seat offer");
+            let row = &card.rows[0];
+            InspectedPopover {
+                button: row.button.clone(),
+                lines: row.lines.iter().map(|(_, l)| l.text.clone()).collect(),
+                seat_explanation: offer.explanation,
+            }
+        };
+
+        // 1. Paid Train, PayNext (Launder possible): button and body agree payment waits,
+        //    including worst-case Embargoed wording fit.
+        let mut game = open_train(with_cash_in_havana());
+        let shown = inspect(&game, "la-habana");
+        assert_eq!(
+            shown.button.as_deref(),
+            Some("Train in La Habana · pay next")
+        );
+        assert_eq!(shown.lines, std::slice::from_ref(&shown.seat_explanation));
+        assert!(
+            shown
+                .seat_explanation
+                .contains("no Government Base and no legal follow-up"),
+            "{}",
+            shown.seat_explanation
+        );
+        assert!(
+            shown
+                .seat_explanation
+                .contains("payment waits for the next step"),
+            "{}",
+            shown.seat_explanation
+        );
+        assert!(
+            shown.seat_explanation.contains("no map effect"),
+            "{}",
+            shown.seat_explanation
+        );
+        assert!(
+            !shown.seat_explanation.contains("selecting it pays"),
+            "{}",
+            shown.seat_explanation
+        );
+
+        let mut embargoed_cash = with_cash_in_havana();
+        embargoed_cash.alliance = crate::UsAlliance::Embargoed;
+        embargoed_cash.resources[Faction::Government.index()] = 49;
+        let emb = inspect(&open_train(embargoed_cash), "la-habana");
+        assert_eq!(emb.lines, std::slice::from_ref(&emb.seat_explanation));
+        assert!(
+            emb.seat_explanation
+                .starts_with("Embargoed US Alliance: 4 Resources per space (49 → 45).")
+        );
+
+        // 2. Free Limited Train via Launder: popover button, rendered lines, and seat offer
+        //    promise no Resource charge.
+        for action in ["train:select:las-villas", "launder", "government:train"] {
+            choose(&mut game, action);
+        }
+        let free = inspect(&game, "la-habana");
+        assert_eq!(
+            free.button.as_deref(),
+            Some("Free · Train in La Habana (no effect)")
+        );
+        assert!(
+            free.lines
+                .iter()
+                .any(|l| l.contains("The free Train takes 1 space")),
+            "{:?}",
+            free.lines
+        );
+        assert!(
+            free.lines
+                .iter()
+                .all(|l| !l.contains("Government Resources") && !l.contains("US Alliance")),
+            "{:?}",
+            free.lines
+        );
+        assert!(
+            free.seat_explanation
+                .starts_with("The Operation is free (R 3.1.2).")
+        );
+        assert!(
+            free.seat_explanation.contains("no map effect"),
+            "{}",
+            free.seat_explanation
+        );
+        assert!(
+            !free.seat_explanation.contains("pays")
+                && !free.seat_explanation.contains("US Alliance cost"),
+            "{}",
+            free.seat_explanation
+        );
+
+        // 3. Normal paid Train (no Cash, ResolveNow) across Firm, Reluctant and Embargoed:
+        //    popover button, preview lines, fit, and seat offer agree on immediate charge.
+        for (alliance, rate) in [
+            (crate::UsAlliance::Firm, 2u8),
+            (crate::UsAlliance::Reluctant, 3u8),
+            (crate::UsAlliance::Embargoed, 4u8),
+        ] {
+            let mut start = crate::Start::prepared(5);
+            start.alliance = alliance;
+            let paid = inspect(&open_train(start), "la-habana");
+            assert_eq!(
+                paid.button.as_deref(),
+                Some(format!("Pay {rate} · Train in La Habana (no effect)").as_str())
+            );
+            let debit = format!("Government Resources 6 → {}", 6 - rate);
+            assert!(
+                paid.lines.iter().any(|l| l.contains(&debit)),
+                "{:?}",
+                paid.lines
+            );
+            assert!(
+                paid.seat_explanation
+                    .contains("selecting it pays the US Alliance cost with no map effect"),
+                "{}",
+                paid.seat_explanation
+            );
+        }
+
+        // 4. Underfunded paid Train (ResolveNow and PayNext, plus Embargoed card fit):
+        //    refusal popover and seat offer never promise payment.
+        for (with_cash, alliance, balance) in [
+            (false, crate::UsAlliance::Firm, 1u8),
+            (true, crate::UsAlliance::Firm, 1u8),
+            (true, crate::UsAlliance::Embargoed, 3u8),
+        ] {
+            let mut start = if with_cash {
+                with_cash_in_havana()
+            } else {
+                crate::Start::prepared(5)
+            };
+            start.alliance = alliance;
+            start.resources[Faction::Government.index()] = balance;
+            let low = inspect(&open_train(start), "la-habana");
+            assert!(low.button.is_none());
+            assert_eq!(low.lines, std::slice::from_ref(&low.seat_explanation));
+            assert!(
+                low.seat_explanation.contains("cannot pay"),
+                "{}",
+                low.seat_explanation
+            );
+            assert!(
+                low.seat_explanation.contains("no map effect"),
+                "{}",
+                low.seat_explanation
+            );
+            assert!(
+                !low.seat_explanation.contains("selecting it pays"),
+                "{}",
+                low.seat_explanation
+            );
+        }
+    }
+
     #[test]
     fn government_train_popovers_briefings_and_transfer_header_never_say_assault() {
         let mut game = Game::opening_with_seed(5);
