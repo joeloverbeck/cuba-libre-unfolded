@@ -4536,7 +4536,7 @@ mod tests {
             shown.button.as_deref(),
             Some("Train in La Habana · pay next")
         );
-        assert_eq!(shown.lines, [shown.seat_explanation.clone()]);
+        assert_eq!(shown.lines, std::slice::from_ref(&shown.seat_explanation));
         assert!(
             shown
                 .seat_explanation
@@ -4566,7 +4566,7 @@ mod tests {
         embargoed_cash.alliance = crate::UsAlliance::Embargoed;
         embargoed_cash.resources[Faction::Government.index()] = 49;
         let emb = inspect(&open_train(embargoed_cash), "la-habana");
-        assert_eq!(emb.lines, [emb.seat_explanation.clone()]);
+        assert_eq!(emb.lines, std::slice::from_ref(&emb.seat_explanation));
         assert!(
             emb.seat_explanation
                 .starts_with("Embargoed US Alliance: 4 Resources per space (49 → 45).")
@@ -4656,7 +4656,7 @@ mod tests {
             start.resources[Faction::Government.index()] = balance;
             let low = inspect(&open_train(start), "la-habana");
             assert!(low.button.is_none());
-            assert_eq!(low.lines, [low.seat_explanation.clone()]);
+            assert_eq!(low.lines, std::slice::from_ref(&low.seat_explanation));
             assert!(
                 low.seat_explanation.contains("cannot pay"),
                 "{}",
