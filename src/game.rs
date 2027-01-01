@@ -3402,10 +3402,18 @@ impl Game {
         after.as_finished()
     }
 
-    /// The paid Rally that the card shows: the open one, or the last one finished.
+    /// The paid Rally that the card shows: the currently executing one, or the last
+    /// non-laundered one finished. A paused Rally waiting underneath a Launder's free Operation
+    /// and a finished Launder free Rally are excluded (`CODING_STANDARDS.md`, "One authority";
+    /// #900).
     fn paid_rally_view(&self) -> Option<PaidRallyView> {
+        let current = self.operations.current();
         self.operations
             .newest_first()
+            .filter(|operation| {
+                let is_current = current.is_some_and(|open| std::ptr::eq(*operation, open));
+                is_current || (operation.is_finished() && !operation.laundered())
+            })
             .find_map(|operation| match operation.steps() {
                 Steps::Rally(rally) => {
                     Some(rally.view(operation.side_effect(), operation.is_finished()))
