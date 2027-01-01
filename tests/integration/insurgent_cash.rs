@@ -610,19 +610,37 @@ fn bribe_hands_what_the_owners_let_go_to_any_guerrilla_or_cube() {
 #[test]
 fn syndicate_places_the_cash_of_its_own_bribed_guerrilla_in_one_step() {
     let own = (Syndicate, Guerrilla, Underground);
+    let theirs = (Directorio, Guerrilla, Active);
     let pieces = &[
         (Government, Police, Ordinary, 1),
         (Directorio, Guerrilla, Active, 1),
         (Syndicate, Guerrilla, Underground, 1),
     ];
     let start = board(&[45, 5], &[("las-villas", 0, pieces)]);
-    let mut played = playing(holding(start, "las-villas", &[(own, 1)]));
+    let mut played = playing(holding(start, "las-villas", &[(own, 1), (theirs, 1)]));
     played.play(&[
         "syndicate:rally",
         "bribe",
         "bribe:remove:las-villas:syndicate-underground:cash:1",
-        "bribe:commit",
     ]);
+    // With Directorio's holder beside its own, only Directorio is asked as an owner.
+    let mut both = played.clone();
+    both.play(&["bribe:remove:las-villas:directorio-active:cash:1"]);
+    let commit = offered(&both, "bribe:commit");
+    let first =
+        "Before removal, Directorio may transfer each Cash to another piece in Las Villas, ";
+    assert!(commit.rule_notes[0].starts_with(first), "{commit:?}");
+    both.play(&["bribe:commit"]);
+    assert_eq!(
+        asks(&both),
+        Some((
+            CashQuestionAction::Bribe,
+            CashQuestionPhase::Owner,
+            Directorio
+        ))
+    );
+
+    played.play(&["bribe:commit"]);
     assert_eq!(
         asks(&played),
         Some((
@@ -633,19 +651,28 @@ fn syndicate_places_the_cash_of_its_own_bribed_guerrilla_in_one_step() {
     );
     let mut to = answers(&played, "bribe:take:");
     to.sort_unstable();
-    assert_eq!(to, ["available", "directorio:active", "government:police"]);
+    assert_eq!(
+        to,
+        ["available", "directorio:active:1", "government:police"]
+    );
 
     let mut kept = played.clone();
     kept.play(&["bribe:take:government:police"]);
     assert_eq!(count(&kept, "las-villas", own), 0);
     assert_eq!(
         held_in(&kept, "las-villas"),
-        [(Government, Police, Ordinary, 1)]
+        [
+            (Government, Police, Ordinary, 1),
+            (Directorio, Guerrilla, Active, 1)
+        ]
     );
     assert_cash_clean(kept.now());
     played.play(&["bribe:take:available"]);
-    assert_eq!(held_in(&played, "las-villas"), []);
-    assert_eq!(played.now().cash_available, 4);
+    assert_eq!(
+        held_in(&played, "las-villas"),
+        [(Directorio, Guerrilla, Active, 1)]
+    );
+    assert_eq!(played.now().cash_available, 3);
 }
 
 /// A Bribe that only turns a Guerrilla leaves its Cash with it: nothing is removed (R 4.5.2,

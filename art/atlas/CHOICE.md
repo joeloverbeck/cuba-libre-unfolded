@@ -35,7 +35,6 @@ Every row that the rules refuse carries a pill (an [enemy piece](#enemy-pieces-t
 
 - **`EarlierStep`, more exactly:**
   - 26July's Special Activities at its action choice: DURING RALLY, DURING MARCH and DURING ATTACK, and "OFFERED ONCE TERROR IS CHOSEN" on the wide plate. The commit reads "Choose Rally first", "Choose March first", "Select an Attack space first" or "Kidnap is offered once Terror is chosen".
-  - An opened Kidnap has one row for each way to take a ransom, "Troop (2 Cash) → 26July Underground", or a Roll row. The commit then says "Take 1 Cash with 26July Underground" (#805).
   - Directorio's Ambush at its action choice: WITH ATTACK.
   - Government's and Syndicate's Special Activities at their card-17 action choice: "Choose an Operation first".
   - Sweep with no space selected: SELECT and "Select a space first".

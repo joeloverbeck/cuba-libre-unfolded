@@ -303,7 +303,7 @@ impl CashQuestionView {
         }
     }
 
-    /// What `taker` is doing, for everybody else: "Government chooses a cube in Havana to receive
+    /// What `taker` does next, told of it: "Government chooses a cube in Havana to receive
     /// seized Cash (R 3.2.4, 4.5.2)."
     pub fn taker_note(&self, taker: &str, space: &str) -> String {
         let rule = self.action.rule();
@@ -455,8 +455,10 @@ impl CashRemoval {
                 "{by} then chooses who receives its Cash in {name} ({rule})."
             ));
         }
-        let asked = ahead.owners[ahead.decisions.len()..].iter();
-        let mut owners: Vec<&str> = asked.map(|owner| owner.name()).collect();
+        // Syndicate places its own by Contraband, and is not asked as their owner.
+        let mut asked = ahead.owners[ahead.decisions.len()..].to_vec();
+        asked.retain(|&owner| !ahead.places_its_own(owner));
+        let mut owners: Vec<&str> = asked.iter().map(|owner| owner.name()).collect();
         owners.dedup();
         let by = owners.join(" and ");
         let (_, let_go) = ahead.let_go_words(name, &ahead.walked_space(space));
@@ -502,11 +504,16 @@ impl CashRemoval {
         to
     }
 
+    /// Whether `owner` is the Syndicate of a Bribe, which may place what it lets go anywhere itself.
+    fn places_its_own(&self, owner: Faction) -> bool {
+        self.action.taking() == Some(Taking::Contraband) && self.taker == Some(owner)
+    }
+
     /// Whether the owner's answer about the next marker changes nothing: no piece that stays can
     /// hold it, or the only one that can is where the taker would place it, or Syndicate owns what
     /// it may then place anywhere itself.
     fn owner_has_one_outcome(&self, owner: Faction, walked: &Space) -> bool {
-        if self.action.taking() == Some(Taking::Contraband) && self.taker == Some(owner) {
+        if self.places_its_own(owner) {
             return true;
         }
         match distinct_destinations(walked, |_| true).as_slice() {

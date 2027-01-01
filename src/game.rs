@@ -111,12 +111,12 @@ pub use cards::{
     printed_order,
 };
 use cards::{FANGIO_SHADED, FANGIO_UNSHADED, MANIFESTO, THE_TWELVE_SHADED};
-use cash::Pick;
 pub(crate) use cash::returned_cash;
 pub use cash::{
     CashDestination, CashDisposition, CashPlacement, CashQuestionAction, CashQuestionPhase,
-    CashQuestionView, CashRemoval, HeldCash, PendingHolderCash, ReturnedCash, Taking,
+    CashQuestionView, HeldCash, PendingHolderCash, ReturnedCash, Taking,
 };
+use cash::{CashRemoval, Pick};
 pub(crate) use construct::construct_name;
 #[cfg(feature = "tabletop")]
 pub(crate) use construct::places_under_a_holder;

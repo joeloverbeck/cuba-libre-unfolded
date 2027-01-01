@@ -10,9 +10,11 @@ mod leaving;
 mod pick;
 
 pub use disposal::{
-    CashDisposition, CashQuestionAction, CashQuestionPhase, CashQuestionView, CashRemoval, Taking,
+    CashDisposition, CashQuestionAction, CashQuestionPhase, CashQuestionView, Taking,
 };
-pub(super) use disposal::{SEIZE_CASH_NOTE, answers_cash_question, destination_words, own_words};
+pub(super) use disposal::{
+    CashRemoval, SEIZE_CASH_NOTE, answers_cash_question, destination_words, own_words,
+};
 pub use exchange::PendingHolderCash;
 pub(super) use exchange::{
     DestinationStage, Exchange, ExchangeWalk, Gone, Replaced, exchange_follows,
