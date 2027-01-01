@@ -817,6 +817,10 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
 /// the executor of either text of Fangio (matching [`super::execution::MAP_LINE_READING`]).
 const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
 const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
+
+/// Human map-selection instructions for Government's Laundered free Limited Operations (#898),
+/// matching `terror_instruction`'s free-Operation wording; an agent-held seat replaces either
+/// with [`super::execution::MAP_LINE_READING`].
 const FREE_TRAIN_MAP_LINE: &str = "Choose 1 space on the map; its popover resolves the free Train.";
 const FREE_ASSAULT_MAP_LINE: &str =
     "Choose 1 space on the map; its popover resolves the free Assault.";
@@ -841,7 +845,7 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
             )
             .join("\n");
     }
-    if flat == FREE_TRAIN_MAP_LINE || flat == FREE_ASSAULT_MAP_LINE {
+    if matches!(flat.as_str(), FREE_TRAIN_MAP_LINE | FREE_ASSAULT_MAP_LINE) {
         return super::execution::MAP_LINE_READING.to_owned();
     }
     if line.name == "free-rally-map-line" {
@@ -2336,7 +2340,6 @@ fn assault_lines(view: &Observation) -> PanelText {
     if !assault_open(view) {
         return PanelText::default();
     }
-    let has_space = view.choices.iter().any(|c| c.space().is_some());
     let can_finish = view
         .choices
         .iter()
@@ -2359,11 +2362,10 @@ fn assault_lines(view: &Observation) -> PanelText {
         } else {
             "Assault 1 space on the map before finishing.".into()
         }
-    } else if !has_space && can_finish {
-        if view
-            .eligibility
-            .follows_first_operation(Faction::Government)
-        {
+    } else if can_finish && view.choices.iter().all(|c| c.space().is_none()) {
+        // An underfunded ordinary Assault still emits refused space choices; no space choice
+        // remains once Limited Assault resolves its one space (or ordinary Assault pays all).
+        if view.operation_sequence == Some(crate::game::OperationSequence::Limited) {
             "One space paid. Finish Assault to record the Limited Operation.".into()
         } else {
             "Finish Assault to record Government's action.".into()
