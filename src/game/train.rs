@@ -2721,7 +2721,8 @@ mod tests {
             }]
         );
 
-        // Singular and plural combinations across limits 1..=4 and Troop counts 0..=3.
+        // Singular and plural combinations across limits 1..=4 and Troop counts 1..=3
+        // (0 Troops is covered above and below).
         for (avail_t, avail_p, expected_note) in [
             (
                 1,

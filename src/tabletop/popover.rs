@@ -4470,17 +4470,49 @@ mod tests {
         }
     }
 
+    struct InspectedTrainPopover {
+        button: Option<String>,
+        lines: Vec<String>,
+        seat_explanation: String,
+    }
+
+    fn open_train_from(start: crate::Start) -> Game {
+        let mut game = start.game().unwrap();
+        for action in ["pass", "directorio:pass", "government:train"] {
+            choose(&mut game, action);
+        }
+        game
+    }
+
+    fn inspect_train_popover(game: &Game, space: &str) -> InspectedTrainPopover {
+        let view = game.observe();
+        let card = content(&view, space, None).expect("Train popover");
+        assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
+        let seat = crate::faction_seats::View::of(
+            &view,
+            vec![],
+            &[],
+            Faction::Government,
+            [crate::faction_seats::Player::Human; 4],
+        );
+        let offer = seat
+            .choices
+            .into_iter()
+            .find(|c| c.id.ends_with(&format!(":train:select:{space}")))
+            .expect("Government seat offer");
+        let row = &card.rows[0];
+        InspectedTrainPopover {
+            button: row.button.clone(),
+            lines: row.lines.iter().map(|(_, l)| l.text.clone()).collect(),
+            seat_explanation: offer.explanation,
+        }
+    }
+
     /// #894: A Province with no Government Base and no legal follow-up states whether payment
     /// happens now, waits for the next step, is free, or is blocked, fitting cleanly in the
     /// popover and agreeing with the Government faction-seat offer (R 2.3.6, 3.1.2, 3.2.1, 6.3.1).
     #[test]
     fn train_no_effect_province_popover_and_seat_offer_agree_with_payment_timing() {
-        struct InspectedPopover {
-            button: Option<String>,
-            lines: Vec<String>,
-            seat_explanation: String,
-        }
-
         let with_cash_in_havana = || {
             let mut start = crate::Start::prepared(5);
             start
@@ -4497,41 +4529,11 @@ mod tests {
                 });
             start
         };
-        let open_train = |start: crate::Start| {
-            let mut game = start.game().unwrap();
-            for action in ["pass", "directorio:pass", "government:train"] {
-                choose(&mut game, action);
-            }
-            game
-        };
-        let inspect = |game: &Game, space: &str| {
-            let view = game.observe();
-            let card = content(&view, space, None).expect("Train popover");
-            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
-            let seat = crate::faction_seats::View::of(
-                &view,
-                vec![],
-                &[],
-                Faction::Government,
-                [crate::faction_seats::Player::Human; 4],
-            );
-            let offer = seat
-                .choices
-                .into_iter()
-                .find(|c| c.id.ends_with(&format!(":train:select:{space}")))
-                .expect("Government seat offer");
-            let row = &card.rows[0];
-            InspectedPopover {
-                button: row.button.clone(),
-                lines: row.lines.iter().map(|(_, l)| l.text.clone()).collect(),
-                seat_explanation: offer.explanation,
-            }
-        };
 
         // 1. Paid Train, PayNext (Launder possible): button and body agree payment waits,
         //    including worst-case Embargoed wording fit.
-        let mut game = open_train(with_cash_in_havana());
-        let shown = inspect(&game, "la-habana");
+        let mut game = open_train_from(with_cash_in_havana());
+        let shown = inspect_train_popover(&game, "la-habana");
         assert_eq!(
             shown.button.as_deref(),
             Some("Train in La Habana · pay next")
@@ -4565,7 +4567,7 @@ mod tests {
         let mut embargoed_cash = with_cash_in_havana();
         embargoed_cash.alliance = crate::UsAlliance::Embargoed;
         embargoed_cash.resources[Faction::Government.index()] = 49;
-        let emb = inspect(&open_train(embargoed_cash), "la-habana");
+        let emb = inspect_train_popover(&open_train_from(embargoed_cash), "la-habana");
         assert_eq!(emb.lines, std::slice::from_ref(&emb.seat_explanation));
         assert!(
             emb.seat_explanation
@@ -4577,7 +4579,7 @@ mod tests {
         for action in ["train:select:las-villas", "launder", "government:train"] {
             choose(&mut game, action);
         }
-        let free = inspect(&game, "la-habana");
+        let free = inspect_train_popover(&game, "la-habana");
         assert_eq!(
             free.button.as_deref(),
             Some("Free · Train in La Habana (no effect)")
@@ -4621,7 +4623,7 @@ mod tests {
         ] {
             let mut start = crate::Start::prepared(5);
             start.alliance = alliance;
-            let paid = inspect(&open_train(start), "la-habana");
+            let paid = inspect_train_popover(&open_train_from(start), "la-habana");
             assert_eq!(
                 paid.button.as_deref(),
                 Some(format!("Pay {rate} · Train in La Habana (no effect)").as_str())
@@ -4654,7 +4656,7 @@ mod tests {
             };
             start.alliance = alliance;
             start.resources[Faction::Government.index()] = balance;
-            let low = inspect(&open_train(start), "la-habana");
+            let low = inspect_train_popover(&open_train_from(start), "la-habana");
             assert!(low.button.is_none());
             assert_eq!(low.lines, std::slice::from_ref(&low.seat_explanation));
             assert!(
@@ -4676,16 +4678,10 @@ mod tests {
     }
 
     /// #895: Train's cube-placement explanation uses singular "1 Available cube" for a limit
-    /// of 1 and "1 Troop" when 1 Troop is Available, fitting cleanly in the popover and
-    /// matching the Government faction-seat offer (R 1.4.1, 3.1.2, 3.2.1, 6.3.1).
+    /// of 1 and "1 Troop" when 1 Troop is Available, passing `check_card_fit` and matching
+    /// the Government faction-seat offer (R 1.4.1, 3.1.2, 3.2.1, 6.3.1).
     #[test]
     fn train_choose_cubes_popover_and_seat_offer_match_singular_and_plural_availability() {
-        struct InspectedPopover {
-            button: Option<String>,
-            lines: Vec<String>,
-            seat_explanation: String,
-        }
-
         let with_available_cubes = |avail_t: u8, avail_p: u8| {
             let mut start = crate::Start::prepared(5);
             let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
@@ -4698,36 +4694,6 @@ mod tests {
                     .count += extra;
             }
             start
-        };
-        let open_train = |start: crate::Start| {
-            let mut game = start.game().unwrap();
-            for action in ["pass", "directorio:pass", "government:train"] {
-                choose(&mut game, action);
-            }
-            game
-        };
-        let inspect = |game: &Game, space: &str| {
-            let view = game.observe();
-            let card = content(&view, space, None).expect("Train popover");
-            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
-            let seat = crate::faction_seats::View::of(
-                &view,
-                vec![],
-                &[],
-                Faction::Government,
-                [crate::faction_seats::Player::Human; 4],
-            );
-            let offer = seat
-                .choices
-                .into_iter()
-                .find(|c| c.id.ends_with(&format!(":train:select:{space}")))
-                .expect("Government seat offer");
-            let row = &card.rows[0];
-            InspectedPopover {
-                button: row.button.clone(),
-                lines: row.lines.iter().map(|(_, l)| l.text.clone()).collect(),
-                seat_explanation: offer.explanation,
-            }
         };
 
         // 1. Funded paid Train in Camagüey City across singular/plural cube and Troop counts.
@@ -4753,8 +4719,8 @@ mod tests {
                 "May place up to 4 Available cubes (3 Troops, 8 Police Available).",
             ),
         ] {
-            let shown = inspect(
-                &open_train(with_available_cubes(avail_t, avail_p)),
+            let shown = inspect_train_popover(
+                &open_train_from(with_available_cubes(avail_t, avail_p)),
                 "camaguey-city",
             );
             assert_eq!(
@@ -4767,11 +4733,11 @@ mod tests {
             assert_eq!(shown.lines, std::slice::from_ref(&shown.seat_explanation));
         }
 
-        // Embargoed worst-case fit with 1 Available cube.
+        // Embargoed 49 → 45 explanation parity with 1 Available cube, checked via `check_card_fit`.
         let mut embargoed = with_available_cubes(0, 1);
         embargoed.alliance = crate::UsAlliance::Embargoed;
         embargoed.resources[Faction::Government.index()] = 49;
-        let emb = inspect(&open_train(embargoed), "camaguey-city");
+        let emb = inspect_train_popover(&open_train_from(embargoed), "camaguey-city");
         assert_eq!(
             emb.seat_explanation,
             "Embargoed US Alliance: 4 Resources per space (49 → 45). May place up to 1 Available cube (0 Troops, 1 Police Available)."
@@ -4804,7 +4770,7 @@ mod tests {
                     state: State::Ordinary,
                     count: 1,
                 });
-            let base = inspect(&open_train(base_start), "las-villas");
+            let base = inspect_train_popover(&open_train_from(base_start), "las-villas");
             assert_eq!(
                 base.button.as_deref(),
                 Some("Train in Las Villas · choose cubes")
@@ -4828,11 +4794,11 @@ mod tests {
                     state: State::Ordinary,
                     cash: 1,
                 });
-            let mut free_game = open_train(free_start);
+            let mut free_game = open_train_from(free_start);
             for action in ["train:select:las-villas", "launder", "government:train"] {
                 choose(&mut free_game, action);
             }
-            let free = inspect(&free_game, "camaguey-city");
+            let free = inspect_train_popover(&free_game, "camaguey-city");
             assert_eq!(
                 free.button.as_deref(),
                 Some("Train in Camagüey City · choose cubes")
@@ -4850,7 +4816,7 @@ mod tests {
                 let mut low_start = with_available_cubes(avail_t, avail_p);
                 low_start.alliance = alliance;
                 low_start.resources[Faction::Government.index()] = balance;
-                let low = inspect(&open_train(low_start), "camaguey-city");
+                let low = inspect_train_popover(&open_train_from(low_start), "camaguey-city");
                 assert!(low.button.is_none());
                 assert_eq!(
                     low.seat_explanation,
@@ -4866,7 +4832,10 @@ mod tests {
         }
 
         // 3. Control: 0 Available cubes keeps its button and R 1.4.1 wording unchanged.
-        let none = inspect(&open_train(with_available_cubes(0, 0)), "camaguey-city");
+        let none = inspect_train_popover(
+            &open_train_from(with_available_cubes(0, 0)),
+            "camaguey-city",
+        );
         assert_eq!(
             none.button.as_deref(),
             Some("Pay 2 · Train in Camagüey City (0 cubes)")
