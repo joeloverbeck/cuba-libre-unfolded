@@ -1977,21 +1977,18 @@ fn free_rally_named(view: &Observation) -> String {
     }
 }
 
-/// What Syndicate's Done returns to while it manages its pieces: the Manifesto, its Event on
-/// card 17 or the free Rally it granted, its own paid Rally, else Construct.
+/// What Syndicate's Done returns to while it manages its pieces: the Manifesto, an open
+/// Event or the free Rally it granted, or the executing Operation published by
+/// [`Observation::active_operation`].
 fn syndicate_resumes(view: &Observation) -> String {
     if view.event_pending && view.manifesto.is_some() {
         "the Manifesto".into()
     } else if view.event_pending {
         free_rally_named(view)
-    } else if view
-        .paid_rally
-        .as_ref()
-        .is_some_and(|rally| rally.faction == Faction::Syndicate && rally.payment_open())
-    {
-        "Rally".into()
+    } else if let Some(operation) = view.active_operation() {
+        operation.operation().name().into()
     } else {
-        "Construct".into()
+        "execution".into()
     }
 }
 
@@ -2532,7 +2529,7 @@ mod tests {
             );
         }
 
-        // Syndicate manages its pieces inside its Event, Rally, March, Terror or Construct.
+        // Syndicate manages its pieces inside its card 17 Event, Rally or Construct.
         for (opening, resumes) in [
             ("event:unshaded", "the Event"),
             ("syndicate:rally", "Rally"),
@@ -2762,6 +2759,266 @@ mod tests {
             noticed(&mut game, "done-removal", |_, _| {}),
             "Returned to the Manifesto. Piece changes are saved."
         );
+    }
+
+    /// #905: Syndicate piece-management notices (`close-casino`, `remove`, and `done-removal`)
+    /// name the active Operation from `Observation::active_operation` (March, Terror, Rally,
+    /// Construct — ordinary, Paid Limited, and Laundered Free Limited) while preserving
+    /// Manifesto, Card 17 free Rally, and pending Event wording (R 1.4.1, 1.4.5, 3.3.2, 3.3.4).
+    #[test]
+    fn syndicate_piece_management_notices_name_the_active_operation_and_events() {
+        let syndicate_start = || {
+            let mut start = crate::Start::prepared(5);
+            let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+            // 3 Underground Guerrillas in Havana (2 plain + 1 holding 2 Cash) so March/Terror
+            // keep a legal piece after returning both a plain Guerrilla and a Cash holder, and
+            // a Cash holder remains in Havana even after Launder spends 1 Cash.
+            havana.pieces.push(crate::Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                count: 3,
+            });
+            havana.cash.push(crate::CashHolder {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 2,
+            });
+            start.game().unwrap()
+        };
+
+        let assert_notices = |game: &mut Game, resumes: &str, with_guerrillas: bool| {
+            assert_eq!(
+                noticed(game, "close-casino:havana:open-casino:1", |_, _| {}),
+                format!("Closed 1 Casino in Havana. Choose Done to return to {resumes}. Saved.")
+            );
+            assert_eq!(
+                noticed(game, "remove:la-habana:open-casino:1", |_, _| {}),
+                format!(
+                    "Returned 1 Casino to Available Forces. Choose Done to return to {resumes}. Saved."
+                )
+            );
+            if with_guerrillas {
+                let plain = game
+                    .observe()
+                    .choices
+                    .iter()
+                    .find(|c| {
+                        c.supported
+                            && !c.returns_holder()
+                            && c.removal().is_some_and(|(space, group, n)| {
+                                space == "havana" && group == "underground" && n == 1
+                            })
+                    })
+                    .expect("supported plain Guerrilla return in Havana")
+                    .action()
+                    .to_owned();
+                assert_eq!(
+                    noticed(game, &plain, |_, _| {}),
+                    format!(
+                        "Returned 1 Guerrilla to Available Forces. Choose Done to return to {resumes}. Saved."
+                    )
+                );
+                let holder = game
+                    .observe()
+                    .choices
+                    .iter()
+                    .find(|c| {
+                        c.supported
+                            && c.returns_holder()
+                            && c.removal()
+                                .is_some_and(|(space, _, n)| space == "havana" && n == 1)
+                    })
+                    .expect("supported Cash-holding Guerrilla return in Havana")
+                    .action()
+                    .to_owned();
+                assert_eq!(
+                    noticed(game, &holder, |_, _| {}),
+                    format!(
+                        "Returned 1 Guerrilla to Available Forces. Choose Done to return to {resumes}. Saved."
+                    )
+                );
+            }
+            assert_eq!(
+                noticed(game, "done-removal", |_, _| {}),
+                format!("Returned to {resumes}. Piece changes are saved.")
+            );
+        };
+
+        // 1. Ordinary 1st Eligible Syndicate Operations: March, Terror, Rally, Construct.
+        for (opening, resumes, with_guerrillas) in [
+            ("syndicate:march", "March", true),
+            ("syndicate:terror", "Terror", true),
+            ("syndicate:rally", "Rally", false),
+            ("syndicate:construct", "Construct", false),
+        ] {
+            let mut game = syndicate_start();
+            for action in [
+                "pass",
+                "directorio:pass",
+                "government:pass",
+                opening,
+                "remove",
+            ] {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("ordinary {opening} / {action}: {e}"));
+            }
+            assert_notices(&mut game, resumes, with_guerrillas);
+        }
+
+        // 2. Paid Limited Syndicate Operations (2nd Eligible after Directorio Operation Only).
+        for (opening, resumes, with_guerrillas) in [
+            ("syndicate:march", "March", true),
+            ("syndicate:terror", "Terror", true),
+            ("syndicate:limited-rally", "Rally", false),
+            ("syndicate:limited-operation", "Construct", false),
+        ] {
+            let mut game = syndicate_start();
+            for action in [
+                "pass",
+                "directorio:rally",
+                "paid-rally:camaguey-province:place:1",
+                "paid-rally:finish",
+                "government:pass",
+                opening,
+                "remove",
+            ] {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("limited {opening} / {action}: {e}"));
+            }
+            assert_notices(&mut game, resumes, with_guerrillas);
+        }
+
+        // 3. Laundered Free Limited Terror (Rally -> Launder -> Terror -> first Terror space -> remove).
+        {
+            let mut game = syndicate_start();
+            for action in [
+                "pass",
+                "directorio:pass",
+                "government:pass",
+                "syndicate:rally",
+                "paid-rally:camaguey-province:place:1",
+                "launder",
+                "syndicate:terror",
+            ] {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("laundered terror / {action}: {e}"));
+            }
+            let terror_havana = game
+                .observe()
+                .choices
+                .iter()
+                .find(|c| c.supported && c.action().starts_with("terror:havana"))
+                .expect("supported Terror in Havana")
+                .action()
+                .to_owned();
+            game.apply(&terror_havana).unwrap();
+            game.apply("remove").unwrap();
+            assert_eq!(
+                game.observe().laundering_within(),
+                Some(crate::Operation::Rally)
+            );
+            assert_notices(&mut game, "Terror", true);
+        }
+
+        // 4. Laundered Free Limited Rally control (March -> resolve-plan -> Launder -> Rally -> resolve -> remove).
+        {
+            let mut game = syndicate_start();
+            for action in [
+                "pass",
+                "directorio:pass",
+                "government:pass",
+                "syndicate:march",
+                "march:origin:havana",
+                "march:destination:la-habana",
+            ] {
+                game.apply(action).unwrap();
+            }
+            let group = game
+                .observe()
+                .choices
+                .iter()
+                .find(|c| c.supported && c.action().starts_with("march:group:"))
+                .expect("supported march group")
+                .action()
+                .to_owned();
+            for action in [
+                group.as_str(),
+                "march:resolve-plan",
+                "launder",
+                "syndicate:limited-rally",
+                "paid-rally:camaguey-province:place:1",
+                "remove",
+            ] {
+                game.apply(action)
+                    .unwrap_or_else(|e| panic!("laundered rally / {action}: {e}"));
+            }
+            assert_eq!(
+                game.observe().laundering_within(),
+                Some(crate::Operation::March)
+            );
+            assert_notices(&mut game, "Rally", false);
+        }
+
+        // 5. Event controls: Card 17 pre-Rally (unshaded & shaded), Card 17 executor removal
+        // during 26July's free Rally, Card 20 The Twelve, and Card 21 Fangio (unshaded & shaded).
+        for event_action in ["event:unshaded", "event:shaded"] {
+            let mut game = Game::opening_with_seed(5);
+            for action in [
+                "pass",
+                "directorio:pass",
+                "government:pass",
+                event_action,
+                "remove",
+            ] {
+                game.apply(action).unwrap();
+            }
+            assert_notices(&mut game, "the Event", false);
+        }
+        {
+            let mut game = Game::opening_with_seed(5);
+            for action in [
+                "pass",
+                "directorio:pass",
+                "government:pass",
+                "event:unshaded",
+                "rally:beneficiary:26july",
+                "executor:remove",
+            ] {
+                game.apply(action).unwrap();
+            }
+            assert_notices(&mut game, "26July's free Rally", false);
+        }
+        for (card, event_action) in [
+            (20, "event:shaded"),
+            (21, "event:unshaded"),
+            (21, "event:shaded"),
+        ] {
+            let mut game = crate::Start {
+                current_card: card,
+                draw_deck: vec![42],
+                ..crate::Start::standard(1)
+            }
+            .game()
+            .unwrap();
+            while game.observe().owner != Faction::Syndicate {
+                let pass = game
+                    .observe()
+                    .choices
+                    .iter()
+                    .find(|c| {
+                        Faction::from_pass_action(c.action()).is_some() || c.action() == "pass"
+                    })
+                    .expect("pass choice")
+                    .action()
+                    .to_owned();
+                game.apply(&pass).unwrap();
+            }
+            game.apply(event_action).unwrap();
+            game.apply("remove").unwrap();
+            assert_notices(&mut game, "the Event", false);
+        }
     }
 
     /// The Manifesto's last decline hands the card to the next Eligible faction, or settles it.
