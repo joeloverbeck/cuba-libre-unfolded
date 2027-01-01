@@ -2209,7 +2209,8 @@ fn free_limited_rally_resolved_space_reason_distinguishes_free_from_paid() {
         &[(ug(M26), 1), (ug(M26), 1)],
     );
 
-    // 1a. Placement in a Free Limited Rally (from outer paid Rally) + paid control on resume.
+    // 1a. Placement in a Free Limited Rally (from outer paid Rally) + paid control before Launder
+    // and on resume.
     let mut placed = playing(m26_start.clone());
     placed.play(&["rally", "paid-rally:oriente:place:1"]);
     assert_eq!(
@@ -2230,6 +2231,12 @@ fn free_limited_rally_resolved_space_reason_distinguishes_free_from_paid() {
     assert_eq!(
         space_reason(placed.now(), "camaguey-province"),
         Some("Limited Rally: 1 space (R 2.3.5).")
+    );
+    placed.play(&["paid-rally:finish"]);
+    assert_eq!(
+        space_reason(placed.now(), "oriente"),
+        Some("Rally paid here (R 3.1)."),
+        "resumed outer paid Rally space keeps paid reason"
     );
 
     // 1b. Flip Underground in a Free Limited Rally.
@@ -2369,6 +2376,10 @@ fn free_limited_rally_resolved_space_reason_distinguishes_free_from_paid() {
         space_reason(syn_place.now(), "pinar-del-rio"),
         Some("Free Rally resolved (R 3.1).")
     );
+    assert_eq!(
+        space_reason(syn_place.now(), "havana"),
+        Some("Limited Rally: 1 space (R 2.3.5).")
+    );
     let mut syn_flip = playing(syn_start);
     syn_flip.play(&[
         "syndicate:rally",
@@ -2402,98 +2413,72 @@ fn free_limited_rally_second_space_refusal_names_resume_not_payment() {
         &[(ug(M26), 1)],
     );
 
+    let assert_refused =
+        |start: Start, actions: &[&str], actor: Faction, rejected: &str, expected: &str| {
+            let mut game = start.game().unwrap();
+            for action in actions {
+                explore::choose(&mut game, action);
+            }
+            let snap = game.clone();
+            let rev = game.observe().revision;
+            let err = game
+                .submit(actor, rev, &format!("{rev}:{rejected}"))
+                .unwrap_err();
+            assert_eq!(err, expected);
+            assert_eq!(game, snap, "refused second space must not mutate state");
+        };
+
     // 1. Outer Rally -> Launder -> Free Limited Rally: second space names resuming Rally.
-    let mut from_rally = start.clone().game().unwrap();
-    for action in [
-        "rally",
-        "paid-rally:oriente:place:1",
-        "launder",
-        "rally",
-        "paid-rally:sierra-maestra:place:1",
-    ] {
-        explore::choose(&mut from_rally, action);
-    }
-    let snap = from_rally.clone();
-    let rev = from_rally.observe().revision;
-    let err = from_rally
-        .submit(
-            M26,
-            rev,
-            &format!("{rev}:paid-rally:camaguey-province:place:1"),
-        )
-        .unwrap_err();
-    assert_eq!(
-        err,
-        "Free Limited Rally resolves in just one space, and Sierra Maestra is resolved (R 2.3.5, 2.3.6). Finish to go on with Rally."
-    );
-    assert_eq!(
-        from_rally, snap,
-        "refused second space must not mutate state"
+    assert_refused(
+        start.clone(),
+        &[
+            "rally",
+            "paid-rally:oriente:place:1",
+            "launder",
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+        ],
+        M26,
+        "paid-rally:camaguey-province:place:1",
+        "Free Limited Rally resolves in just one space, and Sierra Maestra is resolved (R 2.3.5, 2.3.6). Finish to go on with Rally.",
     );
 
     // 2. Outer Terror -> Launder -> Free Limited Rally: second space names resuming Terror.
-    let mut from_terror = start.game().unwrap();
-    for action in [
-        "terror",
-        "terror:oriente:opposition",
-        "launder",
-        "rally",
-        "paid-rally:sierra-maestra:place:1",
-    ] {
-        explore::choose(&mut from_terror, action);
-    }
-    let snap = from_terror.clone();
-    let rev = from_terror.observe().revision;
-    let err = from_terror
-        .submit(
-            M26,
-            rev,
-            &format!("{rev}:paid-rally:camaguey-province:place:1"),
-        )
-        .unwrap_err();
-    assert_eq!(
-        err,
-        "Free Limited Rally resolves in just one space, and Sierra Maestra is resolved (R 2.3.5, 2.3.6). Finish to go on with Terror."
-    );
-    assert_eq!(
-        from_terror, snap,
-        "refused second space must not mutate state"
+    assert_refused(
+        start,
+        &[
+            "terror",
+            "terror:oriente:opposition",
+            "launder",
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+        ],
+        M26,
+        "paid-rally:camaguey-province:place:1",
+        "Free Limited Rally resolves in just one space, and Sierra Maestra is resolved (R 2.3.5, 2.3.6). Finish to go on with Terror.",
     );
 
     // 3. Control: Paid Limited Rally keeps its existing paid refusal.
-    let mut paid_limited = prepared(
-        M26,
+    assert_refused(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[]),
+                ("camaguey-province", 0, &[]),
+                ("matanzas", 0, &[]),
+            ],
+        ),
         &[
-            ("oriente", 0, &[]),
-            ("camaguey-province", 0, &[]),
-            ("matanzas", 0, &[]),
+            "rally",
+            "paid-rally:oriente:place:1",
+            "paid-rally:finish",
+            "directorio:limited-operation",
+            "paid-rally:camaguey-province:place:1",
         ],
-    )
-    .game()
-    .unwrap();
-    for action in [
-        "rally",
-        "paid-rally:oriente:place:1",
-        "paid-rally:finish",
-        "directorio:limited-operation",
-        "paid-rally:camaguey-province:place:1",
-    ] {
-        explore::choose(&mut paid_limited, action);
-    }
-    let snap = paid_limited.clone();
-    let rev = paid_limited.observe().revision;
-    let err = paid_limited
-        .submit(
-            Directorio,
-            rev,
-            &format!("{rev}:paid-rally:matanzas:place:1"),
-        )
-        .unwrap_err();
-    assert_eq!(
-        err,
-        "Limited Rally pays in just one space, and Camagüey Province is paid. Finish Rally to record the Limited Operation (R 2.3.5)."
+        Directorio,
+        "paid-rally:matanzas:place:1",
+        "Limited Rally pays in just one space, and Camagüey Province is paid. Finish Rally to record the Limited Operation (R 2.3.5).",
     );
-    assert_eq!(paid_limited, snap);
 }
 
 /// #902: Cash-holding Base exchange offers say `"before the Base is placed."` (matching Event

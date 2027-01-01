@@ -324,10 +324,10 @@ impl Game {
             format!("R 3.3.1. Needs 1 {name} Resource.")
         };
         let mut choices = Vec::new();
-        // A Limited Rally stops offering spaces after its one paid space (R 2.3.5).
-        let limited_paid = self.limited_rally_paid(rally);
+        // A Limited Rally stops offering spaces after its one resolved space (R 2.3.5).
+        let limited_resolved = self.limited_rally_resolved(rally);
         for space in &self.spaces {
-            if limited_paid
+            if limited_resolved
                 || rally.used(space)
                 || exclusion(space, faction).is_some()
                 || rally.ahead.as_ref().is_some_and(|ahead| *ahead != space.id)
@@ -728,13 +728,13 @@ impl Game {
         }
     }
 
-    /// Whether the open paid Rally is a Limited Rally that has paid for its one space.
-    fn limited_rally_paid(&self, rally: &PaidRally) -> bool {
+    /// Whether the open Rally is a Limited Rally that has resolved its one space.
+    fn limited_rally_resolved(&self, rally: &PaidRally) -> bool {
         !rally.resolutions.is_empty() && self.operations.limited()
     }
 
-    /// Why a paid Rally step is refused that the menu does not list: a second space of
-    /// a Limited Rally (R 2.3.5). `None` for any other step.
+    /// Why a Rally step is refused that the menu does not list: a Syndicate Special Activity
+    /// or a second space of a Limited Rally (R 2.3.5, 2.3.6). `None` for any other step.
     pub(super) fn paid_rally_refusal(&self, action: &str) -> Option<String> {
         let rally = self.operations.rally()?;
         if rally.faction == Faction::Syndicate
@@ -746,7 +746,7 @@ impl Game {
             return Some(format!("{NO_LIMITED_ACTIVITY} (R 2.3.5)"));
         }
         (payment(action).is_some()
-            && self.limited_rally_paid(rally)
+            && self.limited_rally_resolved(rally)
             && rally.pending_exchange.is_none())
         .then(|| {
             let resolved = &self.space_named(&rally.resolutions[0].space).name;
@@ -833,7 +833,7 @@ impl Game {
             }
         } else if let Some(reason) = exclusion(space, faction) {
             reason.into()
-        } else if self.limited_rally_paid(rally) {
+        } else if self.limited_rally_resolved(rally) {
             "Limited Rally: 1 space (R 2.3.5).".into()
         } else if here.is_empty() {
             "No Guerrillas in Available Forces.".into()
