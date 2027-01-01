@@ -349,11 +349,11 @@ impl CommittedStep {
             Self::TrainBase(base) => base.done(name(&base.space)),
             Self::CivicAction(civic) => civic.done(name(&civic.space)),
             Self::GarrisonPaid { paid, moves } => {
-                let paid = garrison::paid_line(*paid);
-                ResultItem::new(match moves {
-                    Some(0) => format!("{paid} · moved 0 cubes"),
-                    Some(_) if paid == "Free" => "Free Garrison".into(),
-                    _ => format!("{paid} total"),
+                let opening = payment::paid_opening(*paid);
+                ResultItem::new(match (moves, paid) {
+                    (Some(0), _) => format!("{opening} · moved 0 cubes"),
+                    (_, 0) => "Free Garrison".into(),
+                    _ => format!("{opening} total"),
                 })
             }
             Self::GarrisonMove(group) => group.done(name(&group.origin), name(&group.destination)),
@@ -372,7 +372,7 @@ impl CommittedStep {
                 };
                 let paid = match paid {
                     0 => "Free Sweep".into(),
-                    paid => garrison::paid_line(*paid),
+                    paid => payment::paid_opening(*paid),
                 };
                 ResultItem::new(format!("{paid} ({}){effect}", names.join(", ")))
             }

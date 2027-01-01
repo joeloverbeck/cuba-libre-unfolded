@@ -14,8 +14,8 @@
 //!    1.4.3; BGG #1237024, #3555816).
 use super::activation::Activation;
 use super::garrison::{count, faction_guerrilla_list, govt_cubes, guerrillas_by_faction};
-use super::launder::Price;
 use super::march;
+use super::payment::Price;
 use super::*;
 
 pub(super) const OPEN: &str = "government:sweep";
@@ -1031,13 +1031,13 @@ impl Game {
             if sweep.moves.is_empty() {
                 summary.push(format!(
                     "{} for {} · moved no Troops",
-                    garrison::paid_line(paid),
+                    payment::paid_opening(paid),
                     dest_names.join(", ")
                 ));
             } else {
                 summary.push(format!(
                     "{} for {} · moved {} {}",
-                    garrison::paid_line(paid),
+                    payment::paid_opening(paid),
                     dest_names.join(", "),
                     sweep.moves.len(),
                     if sweep.moves.len() == 1 {

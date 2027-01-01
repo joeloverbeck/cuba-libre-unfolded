@@ -19,7 +19,7 @@
 use super::cash::{
     CASH_MOVES, CashMoved, Exchange, Piece, Replaced, cash_words, destinations, exchange_follows,
 };
-use super::launder::{Price, paid_brief, paid_words};
+use super::payment::{Price, paid_brief, paid_words};
 use super::*;
 use crate::game::pile_facts::ordinal;
 
@@ -602,8 +602,13 @@ impl Game {
     /// it places, or whether a Launder comes between the two (R 2.3.6), which could give a
     /// Province its Base.
     fn train_select_asks(&self, space: &Space) -> bool {
+        self.train_places_cubes(space) || self.launder_possible()
+    }
+
+    /// Whether Train may place cubes in `space`, and some are Available (R 3.2.1).
+    fn train_places_cubes(&self, space: &Space) -> bool {
         let available = [Kind::Troops, Kind::Police].map(|kind| self.available_govt(kind));
-        can_place_cubes_in(space) && available != [0, 0] || self.launder_possible()
+        can_place_cubes_in(space) && available != [0, 0]
     }
 
     pub(super) fn base_mix_commits_immediately(action: &str) -> bool {
@@ -780,7 +785,7 @@ impl Game {
             })
             .map(|space| {
                 let effective = self.train_space_is_effective(space);
-                let places = can_place_cubes_in(space) && (avail_t > 0 || avail_p > 0);
+                let places = self.train_places_cubes(space);
                 let label = if places {
                     format!("Train in {} · choose cubes", space.name)
                 } else if self.train_select_asks(space) {
@@ -1471,9 +1476,7 @@ impl Game {
             return Some("Train · free".into());
         }
         if choice.supported {
-            if can_place_cubes_in(space)
-                && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0)
-            {
+            if self.train_places_cubes(space) {
                 return Some(format!("Train · pay {}", resources(self.coin_cost())));
             }
             if choice.site.as_ref().is_some_and(|site| site.effect) {
@@ -1577,9 +1580,18 @@ impl Game {
         Ok(())
     }
 
-    /// Keeps the cubes chosen for a paid space within what is Available now.
+    /// Keeps the cubes chosen for a paid space within what is Available now and what the space
+    /// takes: a Province that has lost its Base takes none (R 3.2.1).
     pub(super) fn train_within_available(&mut self) {
-        let [max_t, max_p] = [Kind::Troops, Kind::Police].map(|kind| self.available_govt(kind));
+        let Some(train) = self.operations.train() else {
+            return;
+        };
+        let TrainPhase::PlacingCubes { space, .. } = &train.phase else {
+            return;
+        };
+        let places = can_place_cubes_in(self.space_named(space));
+        let most = |kind| if places { self.available_govt(kind) } else { 0 };
+        let [max_t, max_p] = [Kind::Troops, Kind::Police].map(most);
         if let Some(train) = self.operations.train_mut()
             && let TrainPhase::PlacingCubes { troops, police, .. } = &mut train.phase
         {
@@ -1669,6 +1681,11 @@ impl Game {
         {
             return Err(
                 "Requested cubes exceed Available Forces or 4-cube limit (R 1.4.1, 3.2.1).".into(),
+            );
+        }
+        if troops + police > 0 && !can_place_cubes_in(self.space_named(&space_id)) {
+            return Err(
+                "A Province without a Government Base takes no cubes from Train (R 3.2.1).".into(),
             );
         }
         if !paid_before {

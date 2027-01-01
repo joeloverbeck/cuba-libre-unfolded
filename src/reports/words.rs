@@ -927,18 +927,24 @@ fn assaults_that_changed_no_piece(faction: Faction, items: &[Item]) -> Option<Ar
             vec![settles(faction, paid, balance), NOTHING.into()],
         )),
         [(_, paid, _), ..] => {
-            let names: Vec<String> = here.iter().map(|(space, ..)| (*space).clone()).collect();
+            // A payment ahead of a Launder has its own article.
+            let (ahead, now): (Vec<_>, Vec<_>) = here
+                .iter()
+                .partition(|(.., balance)| balance.from == balance.to);
+            let names = |spaces: Vec<&(&String, u8, Balance)>| {
+                let names: Vec<String> =
+                    spaces.iter().map(|(space, ..)| (*space).clone()).collect();
+                listing(&names)
+            };
+            let (faction, paid) = (faction.name(), resources(paid));
+            let each = if now.len() == 1 { "" } else { "each of " };
+            let before = (!ahead.is_empty())
+                .then(|| format!("It had paid {paid} for {} before.", names(ahead)));
+            let pays = format!("{faction} pays {paid} in {each}{}.", names(now));
+            let lines = [NOTHING.into(), pays].into_iter().chain(before);
             Some(article(
-                format!("Assault in {} spaces", names.len()),
-                vec![
-                    NOTHING.into(),
-                    format!(
-                        "{} pays {} in each of {}.",
-                        faction.name(),
-                        resources(paid),
-                        listing(&names)
-                    ),
-                ],
+                format!("Assault in {} spaces", here.len()),
+                lines.collect(),
             ))
         }
     }

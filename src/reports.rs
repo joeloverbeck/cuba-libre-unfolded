@@ -154,7 +154,8 @@ impl Reports {
         let mut moment = Moment::of(seen);
         moment.withdrawn_request = action == crate::game::actions::WITHDRAW;
         // Back from a Launder's free Operation leads to its Launder, and undoes nothing.
-        moment.went_back = action == crate::game::actions::BACK_TO_CHOICE && seen.launder.is_none();
+        moment.went_back = action == crate::game::actions::BACK_TO_CHOICE
+            && !self.moments.last().is_some_and(Moment::laundering);
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
         });
@@ -380,8 +381,9 @@ impl Moment {
 
     /// The open free Operation of a Launder, whose steps this position tells.
     fn laundering(&self) -> bool {
-        let playing = |launder: &crate::LaunderView| launder.phase == crate::LaunderPhase::Playing;
-        self.launder.as_ref().is_some_and(playing)
+        self.launder
+            .as_ref()
+            .is_some_and(crate::LaunderView::playing)
     }
 
     /// Which action `faction` has chosen on this card.

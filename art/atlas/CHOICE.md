@@ -23,7 +23,7 @@ Every row that the rules refuse carries a pill (an [enemy piece](#enemy-pieces-t
 |---|---|---|
 | `NotBuilt`: this build does not play it | INSPECT | "Not built yet" |
 | `NeedsTransfer`: a Resource transfer would pay for it | NEED FUNDS | "Request a Resource transfer" |
-| `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first" |
+| `PayFirst`: the open Operation has paid for no space | PAY FIRST | "Pay for one space first", or "Pay for Garrison first", which has one price |
 | `EarlierStep`: another step comes first | NOT YET, or the pill below | the first remedy, or the words below |
 | `OtherOperation`: it goes with another Operation, and going back is still possible | UNAVAILABLE | the first remedy, "Go back and choose Garrison, Sweep or Assault" |
 | `Rules`: the rules refuse it here | UNAVAILABLE | "… is unavailable", from the label before its " · ", or the words below |
@@ -69,12 +69,11 @@ The same panel, header, rows, tag and commit serve Government. While Government 
 - **The cost lines,** in the subtitle's type: Government's Resources with the US Alliance, and the cost per space (R 6.3.1).
 - **The map line,** in the same quiet type: "Choose a space on the map; its popover pays and resolves." Terror's line is the same.
 - **DONE** (D · Ruled headings since #360): each space already paid, in the order paid, one item each in the rules authority's summary: the space, what it paid and what was removed or closed, such as "Santiago de Cuba · paid 2 Resources · returned 2 26July Guerrillas" or "Matanzas · paid 2 Resources · removed nothing". It is drawn as Construct's DONE list ([Result lists](#result-lists-d--ruled-headings)), beside Government's solid rule.
-- **The rows:** Finish Assault, Resource transfer and Remove own pieces, at the pitch of rows within a section, 43.2 units (16 reference pixels) below the last line above them: the map line with nothing paid, else the last item. With all 13 spaces paid they still end above the commit.
+- **The rows:** Finish Assault, Transport, Air Strike, Reprisal, [Launder](#governments-launder) (#806), Resource transfer and Remove own pieces, at the pitch of rows within a section, 43.2 units (16 reference pixels) below the last line above them: the map line with nothing paid, else the last item. With all 13 spaces paid they still end above the commit.
 - **The commit,** which commits the pinned row as before.
 
-- **Launder** (#806) follows the Special Activities, whose look it shares ([Government's Launder](#governments-launder)).
 
-During a Resource transfer and in removal mode the panel shows those steps instead, and the map line and the list wait. The briefing tag opens for the three rows only; a space's plans are previewed in its popover.
+During a Resource transfer and in removal mode the panel shows those steps instead, and the map line and the list wait. The briefing tag opens for the rows only; a space's plans are previewed in its popover.
 
 ## Government's Launder
 

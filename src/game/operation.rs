@@ -181,7 +181,10 @@ impl OperationInProgress {
     ) -> impl Iterator<Item = &mut Vec<u8>> {
         let (garrison, sweep) = match &mut self.steps {
             Steps::Garrison(garrison) => (garrison.moves.as_mut_slice(), Default::default()),
-            Steps::Sweep(sweep) => (Default::default(), sweep.moves.as_mut_slice()),
+            // Only Troops move in a Sweep (R 3.2.3).
+            Steps::Sweep(sweep) if kind == Kind::Troops => {
+                (Default::default(), sweep.moves.as_mut_slice())
+            }
             _ => Default::default(),
         };
         let garrison = garrison
@@ -225,7 +228,7 @@ impl OperationInProgress {
     pub(super) fn launder_pending(&self) -> bool {
         match &self.steps {
             Steps::Rally(rally) => rally.launder_pending,
-            // This build offers the decision after a Rally only.
+            // This build lists the insurgents' decision after a Rally only, and refuses it.
             Steps::Construct(_)
             | Steps::Terror(_)
             | Steps::Attack(_)

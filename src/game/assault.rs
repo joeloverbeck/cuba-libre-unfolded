@@ -3,7 +3,7 @@
 //! hands over (R 2.3.4–5), and every card offers it.
 use super::activation::pick_allocation_ways;
 use super::counts::{ENEMIES, ordered_target_plans};
-use super::launder::{paid_brief, paid_words};
+use super::payment::{paid_brief, paid_words};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";

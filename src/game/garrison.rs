@@ -16,7 +16,7 @@
 //!    #551).
 use super::activation::{Activation, pick_allocation_ways};
 use super::counts::{ENEMIES, ordered_target_plans};
-use super::launder::Price;
+use super::payment::Price;
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
 
@@ -539,14 +539,6 @@ pub(super) fn target_plan_label(verb: &str, allocation: &[(Faction, u8)]) -> Str
         .map(|(f, n)| format!("{n} {}", f.name()))
         .collect();
     format!("{verb} {}", parts.join(" + "))
-}
-
-/// What Garrison or Sweep paid, as its Finish opens: "Paid 3 Resources", or "Free".
-pub(super) fn paid_line(paid: u8) -> String {
-    match paid {
-        0 => "Free".into(),
-        paid => format!("Paid {}", resources(paid)),
-    }
 }
 
 impl Game {
@@ -1192,11 +1184,11 @@ impl Game {
         let mut summary = vec![];
         if let Some(paid) = garrison.paid {
             if garrison.moves.is_empty() {
-                summary.push(format!("{} · moved no cubes", paid_line(paid)));
+                summary.push(format!("{} · moved no cubes", payment::paid_opening(paid)));
             } else {
                 summary.push(format!(
                     "{} · moved {} {}",
-                    paid_line(paid),
+                    payment::paid_opening(paid),
                     garrison.moves.len(),
                     if garrison.moves.len() == 1 {
                         "group"

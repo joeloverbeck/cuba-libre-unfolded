@@ -5197,19 +5197,23 @@ mod reader {
         const NOTHING: &str = "No piece is removed or closed.";
         if scan(title, "Assault in {} spaces").is_some() {
             // R 6.3.1: Firm costs 2 in each.
-            let n = done.unchanged.len() as i32;
-            let early = done.early.iter().filter(|(early, _)| {
-                let here = |space: &String| *early == format!("Assault in {space}");
-                done.unchanged.iter().any(here)
-            });
-            position.pay(Faction::Government, 2 * (n - early.count() as i32));
-            let expected = vec![
+            let (early, now): (Vec<String>, Vec<String>) =
+                done.unchanged.iter().cloned().partition(|space| {
+                    let here = format!("Assault in {space}");
+                    done.early.iter().any(|(early, _)| *early == here)
+                });
+            position.pay(Faction::Government, 2 * now.len() as i32);
+            let each = if now.len() == 1 { "" } else { "each of " };
+            let mut expected = vec![
                 NOTHING.to_owned(),
-                format!(
-                    "Government pays 2 Resources in each of {}.",
-                    listing(&done.unchanged)
-                ),
+                format!("Government pays 2 Resources in {each}{}.", listing(&now)),
             ];
+            if !early.is_empty() {
+                expected.push(format!(
+                    "It had paid 2 Resources for {} before.",
+                    listing(&early)
+                ));
+            }
             return same("sentences", &article.lines, &expected);
         }
         if title == "Garrison movement" {

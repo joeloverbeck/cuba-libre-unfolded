@@ -9,9 +9,10 @@ use reprisal::Reprisal;
 use transport::Transport;
 
 /// How far an Operation had gone when its Special Activity committed, which R 4.1
-/// lets come "at any one time immediately before, during, or immediately after" it (#656).
-/// Each count only grows while the Operation is open, so a step committed before the
-/// Special Activity counts within these.
+/// lets come "at any one time immediately before, during, or immediately after" it (#656), or
+/// when the free Operation of its Launder had its first effect (#806).
+/// Each count only grows while the Operation is open, so a step committed before then
+/// counts within these.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OperationProgress {
@@ -47,7 +48,8 @@ pub struct FinishedOperationView {
     pub air_strike: Option<AirStrikeOutcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reprisal: Option<ReprisalOutcome>,
-    /// How far the Operation had gone when its Special Activity committed.
+    /// How far the Operation had gone when its Special Activity committed, or its Launder's free
+    /// Operation had its first effect.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity_after: Option<OperationProgress>,
 }

@@ -607,7 +607,8 @@ pub(super) fn follows(
         (Some(_), ["terror", id, ..]) if *id != "finish" => ("a Terror space", -entry(id)),
         (Some(_), ["construct", _, _]) => ("a Construct space", -5),
         // R 3.2.1–3.2.4 and the US Alliance track (R 6.3.1). This build takes a Train space's
-        // payment once its cubes are placed, or at once where it takes none.
+        // payment once its cubes are placed, or at once where it takes none. Where a Launder is
+        // possible it always waits, and the Launder's row may take it first (R 2.3.6).
         (Some(turn), ["train", "select", id]) => {
             let waits = train_waits(turn, before, id);
             ("a Train space", if waits { 0 } else { -cost })

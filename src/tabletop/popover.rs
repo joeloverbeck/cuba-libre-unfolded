@@ -903,7 +903,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     // What the one button that pays reads (#169): the cost per space, and the space
     // or, for the plan that changes nothing there, that it removes nothing.
     let pay = |choice: &Choice| -> String {
-        let cost = match view.government_rate() {
+        let cost = match view.operation_cost {
             0 => "Free".to_owned(),
             _ if view.assault_ahead.is_some() => "Paid".into(),
             cost => format!("Pay {cost}"),
@@ -982,7 +982,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if view.train.is_some() {
                     let action = choice.action();
-                    let cost = match view.government_rate() {
+                    let cost = match view.operation_cost {
                         0 => "Free".to_owned(),
                         cost => format!("Pay {cost}"),
                     };

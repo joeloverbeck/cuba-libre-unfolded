@@ -11,7 +11,7 @@ use super::{
     session::act,
 };
 use cuba_libre_unfolded::{
-    CardActionKind, Faction, Game, Kind, Operation, Start, State,
+    CardActionKind, Faction, Game, Kind, Operation, Start, State, UsAlliance,
     reports::{Article, Reports},
     save::Session,
 };
@@ -535,12 +535,11 @@ fn government_goes_back_until_the_free_operation_has_an_effect() {
     )]));
     played.play(&["government:assault", "assault:havana:directorio"]);
     let paid = played.now().clone();
-    played.play(&[
-        "launder",
-        "government:sweep",
-        "sweep:dest:add:la-habana",
-        "back-to-choice",
-    ]);
+    played.play(&["launder", "government:sweep", "sweep:dest:add:la-habana"]);
+    // The piece that holds the chosen marker stays until it leaves (local policy), and the other
+    // pieces with it.
+    assert!(closed(&played, "remove").contains("Remove pieces after it, or go back first"));
+    played.play(&["back-to-choice"]);
     assert_eq!(
         held_in(&played, "havana"),
         [(Government, Troops, Ordinary, 1)]
@@ -553,6 +552,7 @@ fn government_goes_back_until_the_free_operation_has_an_effect() {
         (&then.spaces, then.resources, &then.assault_paid)
     );
     assert!(offered(&played, "launder").supported, "not used yet");
+    assert!(is_offered(&played, "remove"), "open again after going back");
     played.play(&[
         "launder",
         "government:sweep",
@@ -560,6 +560,10 @@ fn government_goes_back_until_the_free_operation_has_an_effect() {
         "sweep:commit",
     ]);
     assert!(!is_offered(&played, "back-to-choice"));
+    assert!(
+        is_offered(&played, "remove"),
+        "and once the marker has left"
+    );
     assert_eq!(held_in(&played, "havana"), []);
 }
 
@@ -635,6 +639,138 @@ fn government_chooses_which_of_its_cash_markers_leaves() {
     assert_cash_clean(played.now());
 }
 
+/// R 4.5.2: the Cash of a Police cube is no Troop's, so a free Sweep still moves its Troops with
+/// what they hold, whether another Troop is beside them or not.
+#[test]
+fn a_police_cubes_marker_leaves_the_cash_of_the_troops_that_sweep() {
+    for troops in [1, 2] {
+        let start = board(
+            &[1, 5],
+            &[
+                (
+                    "havana",
+                    0,
+                    &[
+                        (Government, Troops, Ordinary, troops),
+                        (Government, Police, Ordinary, 1),
+                        (Directorio, Guerrilla, Active, 1),
+                    ],
+                ),
+                ("la-habana", 0, &[(Syndicate, Guerrilla, Underground, 1)]),
+            ],
+        );
+        const POLICE: (Faction, Kind, State) = (Government, Police, Ordinary);
+        let mut played = playing(holding(start, "havana", &[(TROOPS, 1), (POLICE, 1)]));
+        played.play(&[
+            "government:assault",
+            "assault:havana:directorio",
+            "launder",
+            "launder:cash:havana:government:police:1",
+            "government:sweep",
+            "sweep:dest:add:la-habana",
+            "sweep:move:la-habana",
+            "sweep:origin:havana",
+            "sweep:quantity:troops:cash:1:add",
+            "sweep:plan-move",
+            "sweep:commit",
+        ]);
+        assert_eq!(
+            held_in(&played, "la-habana"),
+            [(Government, Troops, Ordinary, 1)],
+            "{troops} Troops"
+        );
+        assert_eq!(held_in(&played, "havana"), []);
+        assert_cash_clean(played.now());
+    }
+}
+
+/// The chosen marker leaves before the piece that held it moves, so the commit's list moves that
+/// piece without it.
+#[test]
+fn a_commit_that_moves_the_marked_piece_draws_it_without_the_marker() {
+    let listed = |steps: &[&str]| -> Vec<String> {
+        let start = board(
+            &[1, 5],
+            &[
+                (
+                    "havana",
+                    0,
+                    &[
+                        (Government, Troops, Ordinary, 3),
+                        (Directorio, Guerrilla, Active, 1),
+                    ],
+                ),
+                ("la-habana", 0, &[]),
+            ],
+        );
+        let mut played = playing(holding(start, "havana", &[(TROOPS, 1)]));
+        played.play(&["government:assault", "assault:havana:directorio", "launder"]);
+        let (commit, planned) = steps.split_last().unwrap();
+        played.play(planned);
+        let items = offered(&played, commit).on_commit().iter();
+        items.map(|item| item.text.clone()).collect()
+    };
+    let sweep = [
+        "government:sweep",
+        "sweep:dest:add:la-habana",
+        "sweep:move:la-habana",
+        "sweep:origin:havana",
+        "sweep:quantity:troops:cash:1:add",
+        "sweep:plan-move",
+        "sweep:commit",
+    ];
+    let garrison = [
+        "government:garrison",
+        "garrison:origin:havana",
+        "garrison:destination:santiago",
+        "garrison:quantity:troops:cash:1:add",
+        "garrison:plan-move",
+        "garrison:commit-moves",
+    ];
+    for (operation, steps) in [("Sweep", &sweep[..]), ("Garrison", &garrison)] {
+        let items = listed(steps);
+        let moved = items.iter().find(|text| text.starts_with("Move Havana →"));
+        let moved = moved.unwrap_or_else(|| panic!("{operation}: no move in {items:?}"));
+        assert!(!moved.contains("Cash"), "{operation}: {moved}");
+    }
+}
+
+/// R 3.2.1: Train places cubes "in each selected Province with a Government Base" only. A space
+/// that is paid for and loses its Base before the placement takes none.
+#[test]
+fn a_resumed_train_places_no_cubes_in_a_province_that_lost_its_base() {
+    let start = with_cash_in_havana(&[(
+        "la-habana",
+        0,
+        &[
+            (Government, Base, Ordinary, 1),
+            (Government, Troops, Ordinary, 1),
+        ],
+    )]);
+    let mut played = playing(start);
+    played.play(&[
+        "government:train",
+        "train:select:la-habana",
+        "train:place:troops:add",
+        "launder",
+        "government:sweep",
+        "sweep:dest:add:havana",
+        "sweep:commit",
+        "remove",
+        "remove:la-habana:base:1",
+        "done-removal",
+    ]);
+    while let Some(next) = (played.now().choices.iter())
+        .map(|c| c.action().to_owned())
+        .find(|a| a == "sweep:finish" || a.starts_with("sweep:activate:"))
+    {
+        played.play(&[&next]);
+    }
+    let before = count(&played, "la-habana", TROOPS);
+    played.play(&["train:place:confirm"]);
+    assert_eq!(count(&played, "la-habana", TROOPS), before);
+}
+
 /// R 2.3.6 names a Limited Operation and a 2nd Eligible Faction. After an Operation without a
 /// Special Activity the 2nd Eligible has a Limited Operation (R 2.3.4).
 #[test]
@@ -675,7 +811,104 @@ fn a_2nd_eligible_launders_in_its_limited_operation() {
         "assault:havana:directorio",
         "launder",
         "government:assault",
+        "assault:la-habana:none",
+        "end-assault",
     ]);
+    // The free Assault is over, and the Limited one has had its one space.
+    assert_eq!(resources(&played), 15 - 2);
+    assert!(closed(&played, "launder").contains("already used"));
+    let open = played.now().choices.iter().filter(|c| c.supported);
+    assert!(
+        open.clone()
+            .all(|c| !c.action().starts_with("assault:la-habana"))
+    );
+    played.play(&["end-assault"]);
+    assert_eq!(
+        last_action(&played),
+        CardActionKind::LimitedOperation(Operation::Assault)
+    );
+}
+
+/// What the last faction to act on the card that is shown has recorded.
+fn last_action(played: &Match) -> CardActionKind {
+    played.now().eligibility.card_actions.last().unwrap().kind
+}
+
+/// After the 1st Eligible's Event the 2nd Eligible has a whole Operation (R 2.3.4), and its
+/// Launder leaves that Operation's record as it was. At Reluctant a space costs 3 (R 6.3.1), and
+/// the free Operation still nothing.
+#[test]
+fn a_2nd_eligible_launders_after_an_event_at_the_reluctant_rate() {
+    let mut start = with_cash_in_havana(&[(
+        "la-habana",
+        0,
+        &[
+            (Government, Troops, Ordinary, 2),
+            (Syndicate, Guerrilla, Active, 1),
+        ],
+    )]);
+    (start.current_card, start.alliance) = (17, UsAlliance::Reluctant);
+    let mut played = playing(start);
+    played.play(&["event:shaded", "resolve-shaded"]);
+    while played.now().owner != Government {
+        let pass = (played.now().choices.iter()).find(|c| c.action().ends_with(":pass"));
+        let pass = pass.unwrap().action().to_owned();
+        played.play(&[&pass]);
+    }
+    let before = resources(&played);
+    played.play(&["government:assault", "launder:assault:havana"]);
+    assert_eq!(resources(&played), before - 3);
+    played.play(&[
+        "government:train",
+        "train:select:havana",
+        "train:place:confirm",
+        "train:finish",
+        "assault:havana:directorio",
+    ]);
+    assert_eq!(resources(&played), before - 3);
+    played.play(&["assault:la-habana:syndicate", "end-assault"]);
+    assert_eq!(resources(&played), before - 6);
+    assert_eq!(
+        last_action(&played),
+        CardActionKind::OperationAfterEvent {
+            operation: Operation::Assault,
+            special_activity: None,
+        }
+    );
+}
+
+/// R 4.5.2 and 3.2.4 hold in the free Assault too: the owner answers for the Cash of the piece that
+/// it removes, and Government seizes what is let go. That Cash pays for no second Launder.
+#[test]
+fn a_free_assault_asks_about_the_cash_it_removes_and_the_first_goes_on() {
+    let start = with_cash_in_havana(&[(
+        "la-habana",
+        0,
+        &[
+            (Government, Troops, Ordinary, 1),
+            (Syndicate, Guerrilla, Active, 1),
+            (Syndicate, Guerrilla, Underground, 1),
+        ],
+    )]);
+    let start = holding(start, "la-habana", &[((Syndicate, Guerrilla, Active), 1)]);
+    let mut played = playing(start);
+    played.play(&[
+        "government:assault",
+        "launder:assault:havana",
+        "government:assault",
+        "assault:la-habana:syndicate",
+    ]);
+    assert_eq!(played.now().owner, Syndicate);
+    played.play(&["assault:cash:remove"]);
+    assert_eq!(held_in(&played, "havana"), [], "the marker left first");
+    assert_eq!(
+        held_in(&played, "la-habana"),
+        [(Government, Troops, Ordinary, 1)]
+    );
+    played.play(&["end-assault", "assault:havana:directorio"]);
+    assert_eq!(count(&played, "havana", (Directorio, Guerrilla, Active)), 0);
+    assert!(closed(&played, "launder").contains("already used"));
+    assert_cash_clean(played.now());
 }
 
 /// A Sweep that pauses between its two Activations resolves the second one by the board that the
@@ -777,6 +1010,40 @@ fn the_report_tells_the_launder_inside_the_assault() {
     article("Launder · Activation in La Habana");
     article("Assault in Havana");
     article("Assault in La Habana");
+}
+
+/// Going back undoes what is planned in any Operation but the one a Launder opens, so another
+/// faction's abandoned plans stay out of the report after a Launder on the same card.
+#[test]
+fn another_factions_abandoned_march_after_a_launder_is_not_reported() {
+    let mut game = havana_and_la_habana().game().unwrap();
+    let mut reports = Reports::new(&game.observe());
+    let mut play = |action: &str| {
+        explore::choose(&mut game, action);
+        reports.record_decision(&game.observe(), action);
+        game.observe()
+    };
+    // Without the last Assault, which would remove Syndicate's Guerrillas.
+    let mut seen = play(RUHNKES_CASE[0]);
+    for action in RUHNKES_CASE[1..14].iter().chain(&["end-assault"]) {
+        seen = play(action);
+    }
+    while seen.owner != Syndicate {
+        let pass = (seen.choices.iter()).find(|c| c.action().ends_with("pass"));
+        let pass = pass.unwrap().action().to_owned();
+        seen = play(&pass);
+    }
+    play("syndicate:march");
+    play("march:origin:la-habana");
+    play("march:destination:matanzas");
+    play("march:quantity:1:1");
+    play("march:group:0:1");
+    play("back-to-choice");
+    play("syndicate:pass");
+    for report in reports.all() {
+        let march = report.articles.iter().any(|a| a.title.contains("March"));
+        assert!(!march, "{:?}", report.headline);
+    }
 }
 
 /// "A save reopens at every decision inside a Launder" (#806), the choice of its marker and a

@@ -182,10 +182,13 @@ impl Game {
             return self.profit_commit_items();
         }
         let mut items = self.launder_items(after);
+        // The marker of a Launder leaves before the cubes move.
+        let spent = (!items.is_empty()).then(|| self.with_laundered_cash_spent());
+        let moving = spent.as_ref().unwrap_or(self);
         items.extend(self.preview_items(after, action, preview));
         items.extend(self.cash_transfer_items(action));
-        items.extend(self.garrison_commit_items(action));
-        items.extend(self.sweep_commit_items(action));
+        items.extend(moving.garrison_commit_items(action));
+        items.extend(moving.sweep_commit_items(action));
         items.extend(self.removed_cash_items(after));
         if action == fangio_shaded::COMMIT {
             items.extend(self.fangio_shaded_cash_items(after));

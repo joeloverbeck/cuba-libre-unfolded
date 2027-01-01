@@ -38,6 +38,7 @@ use syndicate_activity::{NO_LIMITED_ACTIVITY, SyndicateActivity};
 pub(crate) mod garrison;
 pub(crate) mod paid_rally;
 mod pass;
+mod payment;
 mod piece_lines;
 mod pile_facts;
 mod played;
@@ -1480,6 +1481,13 @@ pub struct Observation {
     /// Government's Launder, from its opening until the card turns (R 2.3.6, #806).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launder: Option<LaunderView>,
+    /// The space whose Cash no transfer changes now, for the table.
+    #[serde(skip)]
+    pub paused_cash: Option<String>,
+    /// What Government's Operation in progress costs per payment, 0 when it is free, for the
+    /// table.
+    #[serde(skip)]
+    pub operation_cost: u8,
     /// The Terror in progress and the spaces where it resolved.
     pub terror: Option<TerrorView>,
     /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
@@ -2369,6 +2377,8 @@ impl Game {
             cash_question: self.cash_question_view(),
             finished_operation: self.finished_operation_view(),
             launder: self.launder_view(),
+            paused_cash: self.paused_by_cash().map(str::to_owned),
+            operation_cost: self.operation_cost(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self
                 .operations

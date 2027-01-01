@@ -765,7 +765,7 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
     );
 }
 
-/// Only unbuilt Events and Launder have the inspection button (#799).
+/// Only unbuilt Events and the insurgents' Launder have the inspection button (#799).
 fn unbuilt(row: &Choice) -> bool {
     (row.action().starts_with("event") && row.explanation.contains("This build does not play"))
         || row.action().starts_with("paid-rally:launder:")

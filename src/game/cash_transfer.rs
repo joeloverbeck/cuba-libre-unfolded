@@ -344,7 +344,7 @@ impl Game {
 
     /// The space whose Cash an open question is about, or whose Cash pays for a Launder that has
     /// had no effect yet. No transfer is made there until then (local policy, #804, #806).
-    fn paused_by_cash(&self) -> Option<&str> {
+    pub(super) fn paused_by_cash(&self) -> Option<&str> {
         let asked = self.cash_removal.as_ref();
         asked
             .map(|removal| removal.space.as_str())

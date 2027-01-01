@@ -81,6 +81,11 @@ pub struct LaunderView {
 }
 
 impl LaunderView {
+    /// Whether its free Operation is open.
+    pub(crate) fn playing(&self) -> bool {
+        self.phase == LaunderPhase::Playing
+    }
+
     /// Whether its faction chooses the marker or the free Operation.
     pub fn choosing(&self) -> bool {
         matches!(
@@ -100,27 +105,7 @@ impl Observation {
     /// The Operation that an open free one of a Launder interrupts.
     pub(crate) fn laundering_within(&self) -> Option<Operation> {
         let launder = self.launder.as_ref()?;
-        (launder.phase == LaunderPhase::Playing).then_some(launder.operation)
-    }
-
-    /// The space whose Cash no transfer changes now: the one of an open Cash question, or the
-    /// one whose marker a Launder is to remove.
-    pub(crate) fn paused_cash(&self) -> Option<&str> {
-        let question = self.cash_question.as_ref();
-        let launder = self.launder.as_ref().filter(|launder| !launder.spent);
-        let marked = launder.and_then(|launder| launder.cash.as_ref());
-        question
-            .map(|question| question.space.as_str())
-            .or(marked.map(|cash| cash.from.space.as_str()))
-    }
-
-    /// What Government pays for the next space of its Operation: nothing in the free one of a
-    /// Launder.
-    pub(crate) fn government_rate(&self) -> u8 {
-        match self.laundering_within() {
-            Some(_) => 0,
-            None => self.alliance.coin_cost(),
-        }
+        launder.playing().then_some(launder.operation)
     }
 }
 
@@ -156,65 +141,6 @@ impl Launder {
     }
 }
 
-/// What Government pays for a step of its Operation as it resolves it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Price {
-    Pays(u8),
-    /// It paid before, and a Launder could come between the two (R 2.3.6).
-    Paid,
-    /// The Operation is free (R 3.1.2).
-    Free,
-}
-
-impl Price {
-    /// The Resources that the step still costs.
-    pub(super) fn due(self) -> u8 {
-        match self {
-            Self::Pays(cost) => cost,
-            Self::Paid | Self::Free => 0,
-        }
-    }
-
-    /// As a commit's label ends: "pay 3 Resources", "already paid" or "free".
-    pub(super) fn label(self) -> String {
-        match self {
-            Self::Pays(cost) => format!("pay {}", resources(cost)),
-            Self::Paid => "already paid".into(),
-            Self::Free => "free".into(),
-        }
-    }
-
-    /// As a sentence that opens a commit's explanation, with what stays of `balance`.
-    pub(super) fn sentence(self, balance: u8) -> String {
-        match self {
-            Self::Pays(cost) => format!(
-                "Government pays {} ({balance} → {}).",
-                resources(cost),
-                balance - cost
-            ),
-            Self::Paid => "Government has already paid.".into(),
-            Self::Free => "The Operation is free (R 3.1.2).".into(),
-        }
-    }
-}
-
-/// What a space or an Operation paid, as its record says it: "paid 3 Resources", or "free" for
-/// the free Operation of a Launder. No Government Operation costs 0 otherwise (R 6.3.1).
-pub(super) fn paid_words(paid: u8) -> String {
-    match paid {
-        0 => "free".into(),
-        paid => format!("paid {}", resources(paid)),
-    }
-}
-
-/// The same in a drawn line: "paid 3".
-pub(super) fn paid_brief(paid: u8) -> String {
-    match paid {
-        0 => "free".into(),
-        paid => format!("paid {paid}"),
-    }
-}
-
 impl Operations {
     /// The Launder that the Operation in progress has open, before its free Operation opens.
     pub(super) fn open_launder(&self) -> Option<&Launder> {
@@ -244,27 +170,6 @@ impl Operations {
 }
 
 impl Game {
-    /// What Government's Operation in progress costs per payment: the US Alliance rate
-    /// (R 6.3.1), or nothing when it is free (R 3.1.2).
-    pub(super) fn operation_cost(&self) -> u8 {
-        if self.operations.free() {
-            0
-        } else {
-            self.coin_cost()
-        }
-    }
-
-    /// What a step of the Operation in progress costs, whose payment may have come before it.
-    pub(super) fn price(&self, paid_before: bool) -> Price {
-        if paid_before {
-            Price::Paid
-        } else if self.operations.free() {
-            Price::Free
-        } else {
-            Price::Pays(self.coin_cost())
-        }
-    }
-
     /// What paying ahead would cost where the open step has something to pay for and resolve
     /// later: the whole Garrison, the selected Sweep spaces, or the space being Trained in. The
     /// spaces of an Assault are paid for on the map.
@@ -344,29 +249,30 @@ impl Game {
     /// Whether Government's Operation in progress may still lead to a Launder once it has paid:
     /// then its payment can be made apart from what it pays for.
     pub(super) fn launder_possible(&self) -> bool {
-        self.launder_refusal().is_none_or(|(unpaid, _)| unpaid)
+        self.launder_refusal()
+            .is_none_or(|(refusal, _)| refusal == Refusal::PayFirst)
     }
 
     /// Why Government cannot Launder in its Operation in progress, and whether that is only
     /// because it has paid nothing yet.
-    fn launder_refusal(&self) -> Option<(bool, String)> {
+    fn launder_refusal(&self) -> Option<(Refusal, String)> {
         let operation = self.operations.current()?;
         let name = operation.operation().name();
         if operation.laundered() {
             return Some((
-                false,
+                Refusal::Rules,
                 "This Operation is free, so it leads to no second Launder.".into(),
             ));
         }
         if operation.launder().is_some() {
             return Some((
-                false,
+                Refusal::Rules,
                 "Government has already used Launder on this card, where it may benefit from 1 Cash marker.".into(),
             ));
         }
         if let Some(activity) = operation.special_activity() {
             return Some((
-                false,
+                Refusal::Rules,
                 format!(
                     "{name} has used {}, and Launder needs an Operation without a Special Activity.",
                     activity.name()
@@ -374,10 +280,14 @@ impl Game {
             ));
         }
         if self.cash_holdings_of(FACTION).0 == 0 {
-            return Some((false, "No Government cube holds Cash.".into()));
+            return Some((Refusal::Rules, "No Government cube holds Cash.".into()));
         }
-        (operation.paid() == 0)
-            .then(|| (true, format!("Government has paid nothing for {name} yet.")))
+        (operation.paid() == 0).then(|| {
+            (
+                Refusal::PayFirst,
+                format!("Government has paid nothing for {name} yet."),
+            )
+        })
     }
 
     /// Government's Launder row in its open Operation, with the reason while it is closed. Where
@@ -401,7 +311,7 @@ impl Game {
             return None;
         }
         Some(match self.launder_refusal() {
-            Some((unpaid, why)) => self
+            Some((refusal, why)) => self
                 .offer(
                     OPEN,
                     "Launder",
@@ -409,11 +319,7 @@ impl Game {
                     LAUNDER_RULE,
                     Said::words(why).cites(),
                 )
-                .refused_as(if unpaid {
-                    Refusal::PayFirst
-                } else {
-                    Refusal::Rules
-                }),
+                .refused_as(refusal),
             None => self.offer(
                 OPEN,
                 "Launder",
@@ -664,13 +570,21 @@ impl Game {
             let at = at.expect("a planned holder");
             if held > 1 {
                 carried[at] -= 1;
-                carried.sort_unstable();
+                // Largest first, as each group lists its Cash.
+                carried.sort_unstable_by(|one, other| other.cmp(one));
             } else {
                 carried.remove(at);
             }
         }
         let interrupted = self.operations.waiting_mut().expect("a waiting Operation");
         interrupted.spend_launder(cash, progress);
+    }
+
+    /// The position as the free Operation's first effect finds it, without the marker.
+    pub(super) fn with_laundered_cash_spent(&self) -> Self {
+        let mut spent = self.clone();
+        spent.spend_laundered_cash();
+        spent
     }
 
     /// What the free Operation's first effect says of the marker that leaves with it, as ON
