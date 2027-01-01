@@ -805,8 +805,13 @@ impl Game {
                     || civic_action_block(space).is_none();
                 let place_note = if places {
                     format!(
-                        "May place up to {} Available cubes ({avail_t} Troops, {avail_p} Police Available).",
-                        (avail_t + avail_p).min(MAX_CUBES)
+                        "May place up to {} ({}, {avail_p} Police Available).",
+                        plural(
+                            (avail_t + avail_p).min(MAX_CUBES),
+                            "Available cube",
+                            "Available cubes",
+                        ),
+                        plural(avail_t, "Troop", "Troops"),
                     )
                 } else if can_place_cubes_in(space) {
                     "No Government cubes are Available to place (R 1.4.1).".into()
@@ -2668,5 +2673,201 @@ mod tests {
             seat_offer_for_space(&no_cubes_game, "camaguey-city").explanation,
             "Firm US Alliance: 2 Resources per space (6 → 4). No Government cubes are Available to place (R 1.4.1)."
         );
+    }
+
+    fn prepared_with_available_cubes(avail_t: u8, avail_p: u8) -> Start {
+        let mut start = Start::prepared(5);
+        // Start::prepared(5) leaves 3 Troops and 8 Police Available.
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        for (kind, extra) in [(Kind::Troops, 3 - avail_t), (Kind::Police, 8 - avail_p)] {
+            havana
+                .pieces
+                .iter_mut()
+                .find(|p| p.faction == FACTION && p.kind == kind)
+                .unwrap()
+                .count += extra;
+        }
+        start
+    }
+
+    #[test]
+    fn choose_cubes_explanation_uses_singular_and_plural_available_cube_and_troop_counts() {
+        // Reporter's exact case (0 Troops, 1 Police Available) in Camagüey City.
+        let mut game = open_train_from(prepared_with_available_cubes(0, 1));
+        let offer = seat_offer_for_space(&game, "camaguey-city");
+        assert!(offer.supported);
+        assert_eq!(offer.label, "Train in Camagüey City · choose cubes");
+        assert!(offer.preview.is_none());
+        assert_eq!(
+            offer.explanation,
+            "Firm US Alliance: 2 Resources per space (6 → 4). May place up to 1 Available cube (0 Troops, 1 Police Available)."
+        );
+        // Mechanics stay unchanged: select defers payment, 1-cube cap stops further adds, confirm pays 2.
+        submit_action(&mut game, "train:select:camaguey-city");
+        assert_eq!(game.observe().resources[FACTION.index()], 6);
+        submit_action(&mut game, PLACE_POLICE_ADD);
+        let choices = game.observe().choices;
+        assert!(!choices.iter().any(|c| c.action() == PLACE_POLICE_ADD));
+        assert!(!choices.iter().any(|c| c.action() == PLACE_TROOPS_ADD));
+        submit_action(&mut game, PLACE_CONFIRM);
+        assert_eq!(game.observe().resources[FACTION.index()], 4);
+        assert_eq!(
+            game.observe().train.unwrap().paid,
+            [TrainResolution {
+                space: "camaguey-city".into(),
+                paid: 2,
+                troops: 0,
+                police: 1,
+            }]
+        );
+
+        // Singular and plural combinations across limits 1..=4 and Troop counts 0..=3.
+        for (avail_t, avail_p, expected_note) in [
+            (
+                1,
+                0,
+                "May place up to 1 Available cube (1 Troop, 0 Police Available).",
+            ),
+            (
+                1,
+                1,
+                "May place up to 2 Available cubes (1 Troop, 1 Police Available).",
+            ),
+            (
+                2,
+                1,
+                "May place up to 3 Available cubes (2 Troops, 1 Police Available).",
+            ),
+            (
+                1,
+                5,
+                "May place up to 4 Available cubes (1 Troop, 5 Police Available).",
+            ),
+            (
+                3,
+                8,
+                "May place up to 4 Available cubes (3 Troops, 8 Police Available).",
+            ),
+        ] {
+            let game = open_train_from(prepared_with_available_cubes(avail_t, avail_p));
+            let offer = seat_offer_for_space(&game, "camaguey-city");
+            assert!(offer.supported);
+            assert_eq!(offer.label, "Train in Camagüey City · choose cubes");
+            assert!(offer.preview.is_none());
+            assert_eq!(
+                offer.explanation,
+                format!("Firm US Alliance: 2 Resources per space (6 → 4). {expected_note}")
+            );
+        }
+
+        // Control: 0 Available cubes keeps the R 1.4.1 wording unchanged.
+        let none = open_train_from(prepared_with_available_cubes(0, 0));
+        assert_eq!(
+            seat_offer_for_space(&none, "camaguey-city").explanation,
+            "Firm US Alliance: 2 Resources per space (6 → 4). No Government cubes are Available to place (R 1.4.1)."
+        );
+    }
+
+    #[test]
+    fn choose_cubes_singular_explanation_holds_in_base_province_free_and_underfunded_train() {
+        for (avail_t, avail_p, expected_note) in [
+            (
+                0,
+                1,
+                "May place up to 1 Available cube (0 Troops, 1 Police Available).",
+            ),
+            (
+                1,
+                0,
+                "May place up to 1 Available cube (1 Troop, 0 Police Available).",
+            ),
+        ] {
+            // Province with a Government Base (Las Villas).
+            let mut base_start = prepared_with_available_cubes(avail_t, avail_p);
+            base_start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "las-villas")
+                .unwrap()
+                .pieces
+                .push(Group {
+                    faction: FACTION,
+                    kind: Kind::Base,
+                    state: State::Ordinary,
+                    count: 1,
+                });
+            let base_game = open_train_from(base_start);
+            let offer = seat_offer_for_space(&base_game, "las-villas");
+            assert!(offer.supported);
+            assert_eq!(offer.label, "Train in Las Villas · choose cubes");
+            assert!(offer.preview.is_none());
+            assert_eq!(
+                offer.explanation,
+                format!("Firm US Alliance: 2 Resources per space (6 → 4). {expected_note}")
+            );
+
+            // Funded paid Train across all three US Alliance rates.
+            for (alliance, rate) in [
+                (UsAlliance::Firm, 2u8),
+                (UsAlliance::Reluctant, 3u8),
+                (UsAlliance::Embargoed, 4u8),
+            ] {
+                let mut start = prepared_with_available_cubes(avail_t, avail_p);
+                start.alliance = alliance;
+                let game = open_train_from(start);
+                let offer = seat_offer_for_space(&game, "camaguey-city");
+                assert!(offer.supported);
+                assert_eq!(
+                    offer.explanation,
+                    format!(
+                        "{} US Alliance: {} per space (6 → {}). {expected_note}",
+                        alliance.name(),
+                        resources(rate),
+                        6 - rate
+                    )
+                );
+            }
+
+            // Free Limited Train from Launder (Price::Free).
+            let mut free_start = prepared_with_available_cubes(avail_t, avail_p);
+            free_start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "havana")
+                .unwrap()
+                .cash
+                .push(CashHolder {
+                    faction: FACTION,
+                    kind: Kind::Troops,
+                    state: State::Ordinary,
+                    cash: 1,
+                });
+            let mut free_game = open_train_from(free_start);
+            for action in ["train:select:las-villas", "launder", OPEN] {
+                submit_action(&mut free_game, action);
+            }
+            let offer = seat_offer_for_space(&free_game, "camaguey-city");
+            assert!(offer.supported);
+            assert_eq!(offer.label, "Train in Camagüey City · choose cubes");
+            assert!(offer.preview.is_none());
+            assert_eq!(
+                offer.explanation,
+                format!("The Operation is free (R 3.1.2). {expected_note}")
+            );
+
+            // Underfunded paid Train (!funded).
+            let mut low_start = prepared_with_available_cubes(avail_t, avail_p);
+            low_start.resources[FACTION.index()] = 1;
+            let low_game = open_train_from(low_start);
+            let offer = seat_offer_for_space(&low_game, "camaguey-city");
+            assert!(!offer.supported);
+            assert!(offer.preview.is_none());
+            assert_eq!(
+                offer.explanation,
+                format!(
+                    "Government has 1 Resource and cannot pay 2 Resources (Firm US Alliance, R 6.3.1). {expected_note}"
+                )
+            );
+        }
     }
 }

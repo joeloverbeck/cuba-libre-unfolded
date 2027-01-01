@@ -4675,6 +4675,208 @@ mod tests {
         }
     }
 
+    /// #895: Train's cube-placement explanation uses singular "1 Available cube" for a limit
+    /// of 1 and "1 Troop" when 1 Troop is Available, fitting cleanly in the popover and
+    /// matching the Government faction-seat offer (R 1.4.1, 3.1.2, 3.2.1, 6.3.1).
+    #[test]
+    fn train_choose_cubes_popover_and_seat_offer_match_singular_and_plural_availability() {
+        struct InspectedPopover {
+            button: Option<String>,
+            lines: Vec<String>,
+            seat_explanation: String,
+        }
+
+        let with_available_cubes = |avail_t: u8, avail_p: u8| {
+            let mut start = crate::Start::prepared(5);
+            let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+            for (kind, extra) in [(Kind::Troops, 3 - avail_t), (Kind::Police, 8 - avail_p)] {
+                havana
+                    .pieces
+                    .iter_mut()
+                    .find(|p| p.faction == Faction::Government && p.kind == kind)
+                    .unwrap()
+                    .count += extra;
+            }
+            start
+        };
+        let open_train = |start: crate::Start| {
+            let mut game = start.game().unwrap();
+            for action in ["pass", "directorio:pass", "government:train"] {
+                choose(&mut game, action);
+            }
+            game
+        };
+        let inspect = |game: &Game, space: &str| {
+            let view = game.observe();
+            let card = content(&view, space, None).expect("Train popover");
+            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
+            let seat = crate::faction_seats::View::of(
+                &view,
+                vec![],
+                &[],
+                Faction::Government,
+                [crate::faction_seats::Player::Human; 4],
+            );
+            let offer = seat
+                .choices
+                .into_iter()
+                .find(|c| c.id.ends_with(&format!(":train:select:{space}")))
+                .expect("Government seat offer");
+            let row = &card.rows[0];
+            InspectedPopover {
+                button: row.button.clone(),
+                lines: row.lines.iter().map(|(_, l)| l.text.clone()).collect(),
+                seat_explanation: offer.explanation,
+            }
+        };
+
+        // 1. Funded paid Train in Camagüey City across singular/plural cube and Troop counts.
+        for (avail_t, avail_p, expected_note) in [
+            (
+                0,
+                1,
+                "May place up to 1 Available cube (0 Troops, 1 Police Available).",
+            ),
+            (
+                1,
+                0,
+                "May place up to 1 Available cube (1 Troop, 0 Police Available).",
+            ),
+            (
+                1,
+                1,
+                "May place up to 2 Available cubes (1 Troop, 1 Police Available).",
+            ),
+            (
+                3,
+                8,
+                "May place up to 4 Available cubes (3 Troops, 8 Police Available).",
+            ),
+        ] {
+            let shown = inspect(
+                &open_train(with_available_cubes(avail_t, avail_p)),
+                "camaguey-city",
+            );
+            assert_eq!(
+                shown.button.as_deref(),
+                Some("Train in Camagüey City · choose cubes")
+            );
+            let expected =
+                format!("Firm US Alliance: 2 Resources per space (6 → 4). {expected_note}");
+            assert_eq!(shown.seat_explanation, expected);
+            assert_eq!(shown.lines, std::slice::from_ref(&shown.seat_explanation));
+        }
+
+        // Embargoed worst-case fit with 1 Available cube.
+        let mut embargoed = with_available_cubes(0, 1);
+        embargoed.alliance = crate::UsAlliance::Embargoed;
+        embargoed.resources[Faction::Government.index()] = 49;
+        let emb = inspect(&open_train(embargoed), "camaguey-city");
+        assert_eq!(
+            emb.seat_explanation,
+            "Embargoed US Alliance: 4 Resources per space (49 → 45). May place up to 1 Available cube (0 Troops, 1 Police Available)."
+        );
+        assert_eq!(emb.lines, std::slice::from_ref(&emb.seat_explanation));
+
+        // 2. Province with a Government Base (Las Villas), Free Limited Train, and underfunded Train.
+        for (avail_t, avail_p, expected_note) in [
+            (
+                0,
+                1,
+                "May place up to 1 Available cube (0 Troops, 1 Police Available).",
+            ),
+            (
+                1,
+                0,
+                "May place up to 1 Available cube (1 Troop, 0 Police Available).",
+            ),
+        ] {
+            let mut base_start = with_available_cubes(avail_t, avail_p);
+            base_start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "las-villas")
+                .unwrap()
+                .pieces
+                .push(crate::Group {
+                    faction: Faction::Government,
+                    kind: Kind::Base,
+                    state: State::Ordinary,
+                    count: 1,
+                });
+            let base = inspect(&open_train(base_start), "las-villas");
+            assert_eq!(
+                base.button.as_deref(),
+                Some("Train in Las Villas · choose cubes")
+            );
+            assert_eq!(
+                base.seat_explanation,
+                format!("Firm US Alliance: 2 Resources per space (6 → 4). {expected_note}")
+            );
+            assert_eq!(base.lines, std::slice::from_ref(&base.seat_explanation));
+
+            let mut free_start = with_available_cubes(avail_t, avail_p);
+            free_start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "havana")
+                .unwrap()
+                .cash
+                .push(crate::CashHolder {
+                    faction: Faction::Government,
+                    kind: Kind::Troops,
+                    state: State::Ordinary,
+                    cash: 1,
+                });
+            let mut free_game = open_train(free_start);
+            for action in ["train:select:las-villas", "launder", "government:train"] {
+                choose(&mut free_game, action);
+            }
+            let free = inspect(&free_game, "camaguey-city");
+            assert_eq!(
+                free.button.as_deref(),
+                Some("Train in Camagüey City · choose cubes")
+            );
+            assert_eq!(
+                free.seat_explanation,
+                format!("The Operation is free (R 3.1.2). {expected_note}")
+            );
+            assert_eq!(free.lines, std::slice::from_ref(&free.seat_explanation));
+
+            for (alliance, balance, rate) in [
+                (crate::UsAlliance::Firm, 1u8, 2u8),
+                (crate::UsAlliance::Embargoed, 3u8, 4u8),
+            ] {
+                let mut low_start = with_available_cubes(avail_t, avail_p);
+                low_start.alliance = alliance;
+                low_start.resources[Faction::Government.index()] = balance;
+                let low = inspect(&open_train(low_start), "camaguey-city");
+                assert!(low.button.is_none());
+                assert_eq!(
+                    low.seat_explanation,
+                    format!(
+                        "Government has {} and cannot pay {} ({} US Alliance, R 6.3.1). {expected_note}",
+                        crate::resources(balance),
+                        crate::resources(rate),
+                        alliance.name(),
+                    )
+                );
+                assert_eq!(low.lines, std::slice::from_ref(&low.seat_explanation));
+            }
+        }
+
+        // 3. Control: 0 Available cubes keeps its button and R 1.4.1 wording unchanged.
+        let none = inspect(&open_train(with_available_cubes(0, 0)), "camaguey-city");
+        assert_eq!(
+            none.button.as_deref(),
+            Some("Pay 2 · Train in Camagüey City (0 cubes)")
+        );
+        assert_eq!(
+            none.seat_explanation,
+            "Firm US Alliance: 2 Resources per space (6 → 4). No Government cubes are Available to place (R 1.4.1)."
+        );
+    }
+
     #[test]
     fn government_train_popovers_briefings_and_transfer_header_never_say_assault() {
         let mut game = Game::opening_with_seed(5);
