@@ -121,8 +121,9 @@ impl PaidRally {
     }
 }
 
-/// A paid Rally as [`Observation::paid_rally`] publishes it: the open one, or the last one
-/// finished on the card.
+/// A paid Rally as [`Observation::paid_rally`] publishes it: the currently executing one, or
+/// the last non-laundered one finished on the card (never a paused Rally waiting underneath
+/// a Launder's free Operation, nor a finished Launder free Rally).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PaidRallyView {
     pub faction: Faction,
@@ -136,7 +137,7 @@ pub struct PaidRallyView {
 }
 
 impl PaidRallyView {
-    /// Whether Rally's payment step is open (before Finish).
+    /// Whether Rally is the currently executing Operation (before Finish).
     pub fn payment_open(&self) -> bool {
         !self.finished
     }

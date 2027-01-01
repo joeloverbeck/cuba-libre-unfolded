@@ -1721,3 +1721,459 @@ fn review_regressions_reconcile_reports_terror_ahead_march_sa_and_empty_rally() 
     ]);
     assert!(unused.now().eligibility.next_card.is_some() || unused.now().owner != M26);
 }
+
+/// #900: `Observation::paid_rally` never publishes a paused outer Paid Rally underneath a
+/// Launder's free Limited Operation, nor a finished Launder free Rally, while preserving a
+/// 1st Eligible faction's finished non-laundered Paid Rally across a 2nd Eligible's Operation
+/// and settlement so reports and Back stay intact.
+#[test]
+fn paused_outer_paid_rally_is_hidden_during_laundered_operations_and_preserved_elsewhere() {
+    use cuba_libre_unfolded::faction_seats::{Player, View};
+
+    // 1. All three insurgents: Rally -> Launder -> Terror, March, and (26July/Directorio) Attack.
+    for (faction, open_rally, open_terror, open_march, open_attack) in [
+        (M26, "rally", "terror", "march", Some("attack")),
+        (
+            Directorio,
+            "directorio:rally",
+            "directorio:terror",
+            "directorio:march",
+            Some("directorio:attack"),
+        ),
+        (
+            Syndicate,
+            "syndicate:rally",
+            "syndicate:terror",
+            "syndicate:march",
+            None,
+        ),
+    ] {
+        let enemy = if faction == M26 { Directorio } else { M26 };
+        let start = holding(
+            prepared(
+                faction,
+                &[
+                    ("oriente", 0, &[]),
+                    (
+                        "sierra-maestra",
+                        0,
+                        &[
+                            (faction, Guerrilla, Underground, 1),
+                            (enemy, Guerrilla, Active, 1),
+                        ],
+                    ),
+                    ("matanzas", 0, &[(faction, Guerrilla, Underground, 1)]),
+                    ("las-villas", 0, &[]),
+                ],
+            ),
+            "matanzas",
+            &[(ug(faction), 1)],
+        );
+
+        // 1a. Rally -> Launder -> Terror: hidden before/after space, seat note clean, Back and
+        // Finish both restore outer Rally, and reports neither drop nor duplicate Rally.
+        let mut base = playing(start.clone());
+        base.play(&[open_rally, "paid-rally:oriente:place:1", "launder"]);
+        assert!(
+            base.now()
+                .paid_rally
+                .as_ref()
+                .is_some_and(|r| r.payment_open())
+        );
+
+        let mut terror = base.clone();
+        terror.play(&[open_terror]);
+        assert!(
+            terror.now().paid_rally.is_none(),
+            "{faction:?} Rally->Terror must hide paused outer Rally"
+        );
+
+        // Going Back before first effect restores the outer Rally with its resolution intact.
+        let mut back = terror.clone();
+        back.play(&["back-to-choice", "launder:back"]);
+        let resumed = back
+            .now()
+            .paid_rally
+            .as_ref()
+            .expect("outer Rally restored after Back");
+        assert!(resumed.payment_open());
+        assert_eq!(resumed.resolutions.len(), 1);
+        assert_eq!(resumed.resolutions[0].space, "oriente");
+
+        // Resolve one Terror space: still hidden during the inner Operation.
+        let terror_act = terror
+            .now()
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space() == Some("sierra-maestra"))
+            .expect("supported Terror space in Sierra Maestra")
+            .action()
+            .to_owned();
+        terror.play(&[&terror_act]);
+        assert!(
+            terror.now().paid_rally.is_none(),
+            "{faction:?} Rally->Terror after resolving space must still hide paused outer Rally"
+        );
+
+        // Side decision (transfer) inside Laundered Terror: seat view omits "remains open" and
+        // keeps the Launder waiting note.
+        let mut tx = terror.clone();
+        tx.play(&["transfer", "ask:0:1"]);
+        for seat in [Government, faction] {
+            let view = View::of(tx.now(), vec![], &[], seat, [Player::Human; 4]);
+            assert!(view.state.paid_rally.is_none(), "{faction:?} {seat:?}");
+            assert!(
+                !view
+                    .decision
+                    .note
+                    .contains("Rally remains open during this decision."),
+                "{faction:?} {seat:?}: {}",
+                view.decision.note
+            );
+            assert!(
+                view.decision
+                    .note
+                    .contains("Rally waits while it Launders, and goes on afterwards (R 2.3.6)."),
+                "{faction:?} {seat:?}: {}",
+                view.decision.note
+            );
+        }
+
+        // Finishing Terror restores outer Rally; finishing outer Rally reports Oriente once.
+        terror.play(&["terror:finish"]);
+        let resumed = terror
+            .now()
+            .paid_rally
+            .as_ref()
+            .expect("outer Rally restored after Terror finish");
+        assert!(resumed.payment_open());
+        assert_eq!(resumed.resolutions.len(), 1);
+        assert_eq!(resumed.resolutions[0].space, "oriente");
+
+        terror.play(&["paid-rally:finish"]);
+        let done = terror
+            .now()
+            .paid_rally
+            .as_ref()
+            .expect("finished outer Rally retained on card");
+        assert!(!done.payment_open());
+        assert_eq!(done.resolutions.len(), 1);
+        let report = terror.last();
+        let oriente_rally_phrase = format!("{} Rallies in Oriente", faction.name());
+        assert_eq!(
+            report
+                .articles
+                .iter()
+                .filter(|a| a.title == oriente_rally_phrase)
+                .count(),
+            1,
+            "{faction:?} report must record outer Oriente Rally once: {:?}",
+            report.articles
+        );
+
+        // 1b. Rally -> Launder -> March: hidden while open, restored on Finish.
+        let mut march = base.clone();
+        march.play(&[open_march]);
+        assert!(
+            march.now().paid_rally.is_none(),
+            "{faction:?} Rally->March must hide paused outer Rally"
+        );
+        march.play(&[
+            "march:origin:sierra-maestra",
+            "march:destination:oriente",
+            "march:group:1:0",
+            "march:finish",
+        ]);
+        let resumed = march
+            .now()
+            .paid_rally
+            .as_ref()
+            .expect("outer Rally restored after March finish");
+        assert!(resumed.payment_open());
+        assert_eq!(resumed.resolutions.len(), 1);
+
+        // 1c. Rally -> Launder -> Attack (26July / Directorio): hidden before/after space/roll.
+        if let Some(open_attack) = open_attack {
+            let mut attack = base.clone();
+            attack.play(&[open_attack]);
+            assert!(
+                attack.now().paid_rally.is_none(),
+                "{faction:?} Rally->Attack must hide paused outer Rally"
+            );
+            attack.play(&["attack:sierra-maestra"]);
+            assert!(attack.now().paid_rally.is_none());
+            attack.play(&["attack:roll"]);
+            assert!(attack.now().paid_rally.is_none());
+            // Clear any removal choice if the die hit, then finish Attack.
+            if is_offered(&attack, "attack:remove-no-more") {
+                attack.play(&["attack:remove-no-more"]);
+            }
+            if is_offered(&attack, "attack:place-none") {
+                attack.play(&["attack:place-none"]);
+            }
+            attack.play(&["attack:finish"]);
+            let resumed = attack
+                .now()
+                .paid_rally
+                .as_ref()
+                .expect("outer Rally restored after Attack finish");
+            assert!(resumed.payment_open());
+            assert_eq!(resumed.resolutions.len(), 1);
+        }
+    }
+
+    // 2. Paid-ahead `launder:rally:<space>` -> Terror & March: no `ahead` leak, restored cleanly,
+    // and reports record paid-ahead and resolution once each.
+    let ahead_start = holding(
+        prepared(
+            Directorio,
+            &[
+                ("oriente", 0, &[]),
+                (
+                    "sierra-maestra",
+                    0,
+                    &[(Directorio, Guerrilla, Underground, 1)],
+                ),
+                ("matanzas", 0, &[(Directorio, Guerrilla, Underground, 1)]),
+            ],
+        ),
+        "matanzas",
+        &[(ug(Directorio), 1)],
+    );
+    let mut ahead_base = playing(ahead_start);
+    ahead_base.play(&["directorio:rally", "launder:rally:oriente"]);
+    assert_eq!(
+        ahead_base
+            .now()
+            .paid_rally
+            .as_ref()
+            .and_then(|r| r.ahead.as_deref()),
+        Some("oriente")
+    );
+
+    let mut ahead_march = ahead_base.clone();
+    ahead_march.play(&["directorio:march"]);
+    assert!(ahead_march.now().paid_rally.is_none());
+    ahead_march.play(&["back-to-choice", "launder:back"]);
+    assert_eq!(
+        ahead_march
+            .now()
+            .paid_rally
+            .as_ref()
+            .and_then(|r| r.ahead.as_deref()),
+        Some("oriente")
+    );
+
+    let mut ahead_terror = ahead_base;
+    ahead_terror.play(&["directorio:terror"]);
+    assert!(ahead_terror.now().paid_rally.is_none());
+    ahead_terror.play(&["terror:sierra-maestra"]);
+    assert!(ahead_terror.now().paid_rally.is_none());
+    ahead_terror.play(&["terror:finish"]);
+    let resumed = ahead_terror
+        .now()
+        .paid_rally
+        .as_ref()
+        .expect("outer paid-ahead Rally restored");
+    assert!(resumed.payment_open());
+    assert_eq!(resumed.ahead.as_deref(), Some("oriente"));
+    ahead_terror.play(&["paid-rally:oriente:place:1", "paid-rally:finish"]);
+    let ahead_report = ahead_terror.last();
+    assert_eq!(
+        ahead_report
+            .articles
+            .iter()
+            .filter(|a| a.title == "Payment for Oriente")
+            .count(),
+        1,
+        "paid-ahead step must not duplicate on resume: {:?}",
+        ahead_report.articles
+    );
+    assert_eq!(
+        ahead_report
+            .articles
+            .iter()
+            .filter(|a| a.title == "Directorio Rallies in Oriente")
+            .count(),
+        1,
+        "Oriente Rally must appear once: {:?}",
+        ahead_report.articles
+    );
+
+    // 3. Rally -> Launder -> free Limited Rally publishes the inner free Rally while open,
+    // restores the outer Rally on finish, and settles on the outer Rally; March -> Launder ->
+    // free Limited Rally does NOT leave the finished free Rally in `paid_rally`.
+    let rally_same_start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[]),
+                ("camaguey-province", 0, &[]),
+                ("sierra-maestra", 0, &[(M26, Guerrilla, Underground, 1)]),
+                ("matanzas", 0, &[(M26, Guerrilla, Underground, 1)]),
+            ],
+        ),
+        "matanzas",
+        &[(ug(M26), 1)],
+    );
+    let mut rally_into_rally = playing(rally_same_start.clone());
+    rally_into_rally.play(&["rally", "paid-rally:oriente:place:1", "launder", "rally"]);
+    let inner_rally = rally_into_rally
+        .now()
+        .paid_rally
+        .as_ref()
+        .expect("inner free Rally published while open");
+    assert!(inner_rally.payment_open());
+    assert!(
+        inner_rally.resolutions.is_empty(),
+        "inner free Rally must start empty, not show outer Rally's resolutions"
+    );
+    rally_into_rally.play(&["paid-rally:camaguey-province:place:1", "paid-rally:finish"]);
+    let outer_resumed = rally_into_rally
+        .now()
+        .paid_rally
+        .as_ref()
+        .expect("outer Rally restored after inner free Rally finishes");
+    assert!(outer_resumed.payment_open());
+    assert_eq!(outer_resumed.resolutions.len(), 1);
+    assert_eq!(outer_resumed.resolutions[0].space, "oriente");
+    rally_into_rally.play(&["paid-rally:finish"]);
+    let settled_outer = rally_into_rally
+        .now()
+        .paid_rally
+        .as_ref()
+        .expect("finished outer Rally stays on card");
+    assert!(!settled_outer.payment_open());
+    assert_eq!(settled_outer.resolutions.len(), 1);
+    assert_eq!(settled_outer.resolutions[0].space, "oriente");
+
+    let mut march_into_rally = playing(rally_same_start);
+    march_into_rally.play(&[
+        "march",
+        "march:origin:sierra-maestra",
+        "march:destination:oriente",
+        "march:group:1:0",
+        "launder",
+        "rally",
+    ]);
+    assert!(
+        march_into_rally
+            .now()
+            .paid_rally
+            .as_ref()
+            .is_some_and(|r| r.payment_open()),
+        "free Limited Rally from March must be published while open"
+    );
+    march_into_rally.play(&["paid-rally:camaguey-province:place:1", "paid-rally:finish"]);
+    assert!(
+        march_into_rally.now().paid_rally.is_none(),
+        "finished Launder free Rally must not remain published after returning to March"
+    );
+    march_into_rally.play(&["march:finish"]);
+    assert!(
+        march_into_rally.now().paid_rally.is_none(),
+        "finished Launder free Rally must not appear after outer March finishes"
+    );
+
+    // 4. 1st Eligible finished Paid Rally stays published across 2nd Eligible's Operation and
+    // 2nd Eligible's Rally -> Launder -> Terror, without re-emitting 1st Eligible's Rally.
+    let two_faction_start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[]),
+                ("camaguey-province", 0, &[]),
+                ("las-villas", 0, &[(Directorio, Guerrilla, Underground, 1)]),
+                ("matanzas", 0, &[(Directorio, Guerrilla, Underground, 1)]),
+            ],
+        ),
+        "matanzas",
+        &[(ug(Directorio), 1)],
+    );
+    let mut after_first = playing(two_faction_start);
+    after_first.play(&["rally", "paid-rally:oriente:place:1", "paid-rally:finish"]);
+    let first_rally = after_first
+        .now()
+        .paid_rally
+        .clone()
+        .expect("1st Eligible finished Rally");
+    assert_eq!(first_rally.faction, M26);
+    assert!(!first_rally.payment_open());
+    let dir_rev = after_first.revision();
+
+    // 4a. 2nd Eligible March: 1st Eligible's finished Rally stays published continuously, so
+    // Directorio's report never re-emits 26July's Oriente Rally.
+    let mut second_march = after_first.clone();
+    second_march.play(&["directorio:march"]);
+    assert_eq!(second_march.now().paid_rally, Some(first_rally.clone()));
+    second_march.play(&[
+        "march:origin:las-villas",
+        "march:destination:camaguey-province",
+        "march:group:1:0",
+        "march:finish",
+    ]);
+    assert_eq!(second_march.now().paid_rally, Some(first_rally.clone()));
+    let dir_march_report = second_march.last_since(dir_rev);
+    assert!(
+        !dir_march_report
+            .articles
+            .iter()
+            .any(|a| a.title == "26July Rallies in Oriente"),
+        "2nd Eligible report must not re-emit 1st Eligible's finished Rally: {:?}",
+        dir_march_report.articles
+    );
+
+    // 4b. 2nd Eligible Limited Rally -> Launder -> Terror: while Directorio's free Terror runs,
+    // `paid_rally` falls back to 26July's finished Rally (`payment_open() == false`), never
+    // Directorio's paused Rally (`payment_open() == true`), then resumes Directorio's Rally.
+    let mut second_launder = after_first;
+    second_launder.play(&[
+        "directorio:limited-operation",
+        "paid-rally:camaguey-province:place:1",
+        "launder",
+        "directorio:terror",
+    ]);
+    assert_eq!(second_launder.now().paid_rally, Some(first_rally));
+    assert!(
+        !second_launder
+            .now()
+            .paid_rally
+            .as_ref()
+            .is_some_and(|r| r.payment_open())
+    );
+    second_launder.play(&["terror:las-villas", "terror:finish"]);
+    let dir_resumed = second_launder
+        .now()
+        .paid_rally
+        .as_ref()
+        .expect("Directorio outer Rally resumed");
+    assert_eq!(dir_resumed.faction, Directorio);
+    assert!(dir_resumed.payment_open());
+    second_launder.play(&["paid-rally:finish"]);
+    let dir_settled = second_launder
+        .now()
+        .paid_rally
+        .as_ref()
+        .expect("Directorio finished Rally retained at settlement");
+    assert_eq!(dir_settled.faction, Directorio);
+    assert!(!dir_settled.payment_open());
+    let dir_launder_report = second_launder.last_since(dir_rev);
+    assert!(
+        !dir_launder_report
+            .articles
+            .iter()
+            .any(|a| a.title == "26July Rallies in Oriente"),
+        "2nd Eligible Launder report must not re-emit 1st Eligible's Rally: {:?}",
+        dir_launder_report.articles
+    );
+    assert_eq!(
+        dir_launder_report
+            .articles
+            .iter()
+            .filter(|a| a.title == "Directorio Rallies in Camagüey Province")
+            .count(),
+        1,
+        "Directorio Rally must appear once: {:?}",
+        dir_launder_report.articles
+    );
+}

@@ -11709,4 +11709,308 @@ mod tests {
             "Santiago de Cuba is paid. Roll for Attack or choose Ambush."
         );
     }
+
+    /// #900: While a Laundered free Limited Terror, March, or Attack sits on top of a paused
+    /// outer Paid Rally, map popovers, panel titles/subtitles, `subtitle_note`,
+    /// `open_operation_name`, and `panel_lines` describe the inner Operation rather than Rally;
+    /// Rally -> Launder -> free Limited Rally keeps Rally's panel and PaidRally popover.
+    #[test]
+    fn laundering_from_rally_into_other_operations_shows_inner_panel_and_popover() {
+        use super::super::popover;
+        use crate::{CashHolder, Group, Start, State as PieceState};
+
+        let mut start = Start::prepared(5);
+        start.resources[Faction::M26.index()] = 5;
+        start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "santiago")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state: PieceState::Underground,
+                cash: 1,
+            });
+
+        let mut base = start.clone().game().unwrap();
+        for action in ["rally", "paid-rally:sierra-maestra:place:1", "launder"] {
+            decide(&mut base, action);
+        }
+
+        let ui = Interface::default();
+        let assert_inner_op = |view: &Observation,
+                               faction: Faction,
+                               space: &str,
+                               row_prefix: &str,
+                               expected_title: &str,
+                               expected_subtitle: Option<&str>,
+                               expected_open_op: &str| {
+            let card = popover::content(view, space, None)
+                .expect("inner free Operation popover must open over paused outer Rally");
+            assert_eq!(card.kind, popover::CardKind::Space);
+            assert!(!card.rows.is_empty());
+            assert!(
+                card.rows.iter().all(|row| {
+                    row.choice
+                        .as_deref()
+                        .and_then(|id| id.split_once(':').map(|(_, action)| action))
+                        .is_some_and(|action| action.starts_with(row_prefix))
+                }),
+                "expected {row_prefix} popover rows: {:?}",
+                card.rows
+            );
+            assert_eq!(panel_title(view), expected_title);
+            let subtitle = panel_subtitle(view, faction, false);
+            match expected_subtitle {
+                Some(exact) => assert_eq!(subtitle, exact),
+                None => assert!(
+                    !subtitle.contains("Rally"),
+                    "inner subtitle must not mention Rally: {subtitle}"
+                ),
+            }
+            assert_eq!(open_operation_name(view), expected_open_op);
+            assert_eq!(over_the_seat_cards(view, &ui), None);
+        };
+
+        // 1. 26July Rally -> Launder -> Terror (before space, after space, and during removal).
+        let mut terror = base.clone();
+        decide(&mut terror, "terror");
+        let t_before = terror.observe();
+        assert_inner_op(
+            &t_before,
+            Faction::M26,
+            "santiago",
+            "terror:",
+            "26July · Free Limited Terror",
+            Some(
+                "1st Eligible on card 17 · 26July has 4 Resources\nHover or focus an option for its briefing · click to pin it",
+            ),
+            "Terror",
+        );
+
+        let t_act = t_before
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space() == Some("santiago"))
+            .unwrap()
+            .action()
+            .to_owned();
+        decide(&mut terror, &t_act);
+        let t_after = terror.observe();
+        assert_eq!(panel_title(&t_after), "26July · Free Limited Terror");
+        assert!(!panel_subtitle(&t_after, Faction::M26, false).contains("Rally"));
+        assert_eq!(open_operation_name(&t_after), "Terror");
+        assert_eq!(over_the_seat_cards(&t_after, &ui), None);
+
+        decide(&mut terror, "remove");
+        let t_rem = terror.observe();
+        assert_eq!(panel_title(&t_rem), "26July · Voluntary removal");
+        assert_eq!(
+            panel_subtitle(&t_rem, Faction::M26, false),
+            "1st Eligible on card 17 · 26July has 4 Resources\nClick a marked piece, or select Done"
+        );
+
+        // 2. 26July Rally -> Launder -> March (popover, title, subtitle, open_op, and transfer
+        // panel_lines with an outer place:0 note).
+        let mut march = base.clone();
+        decide(&mut march, "march");
+        assert_inner_op(
+            &march.observe(),
+            Faction::M26,
+            "santiago",
+            "march:",
+            "26July · Free Limited March",
+            Some("1st Eligible on card 17 · 26July has 4 Resources"),
+            "March",
+        );
+
+        let mut march_tx = start.clone().game().unwrap();
+        for action in [
+            "rally",
+            "paid-rally:sierra-maestra:place:0",
+            "launder",
+            "march",
+            "transfer",
+        ] {
+            decide(&mut march_tx, action);
+        }
+        let m_tx_lines = panel_lines(&march_tx.observe());
+        assert!(
+            m_tx_lines
+                .lines
+                .iter()
+                .all(|l| !l.name.starts_with("rally-none:")),
+            "outer Rally notes must not leak into March transfer panel_lines: {m_tx_lines:?}"
+        );
+        assert!(
+            m_tx_lines.lists.is_empty(),
+            "outer Rally DONE list must not leak into March transfer panel_lines: {m_tx_lines:?}"
+        );
+
+        // 3. 26July Rally -> Launder -> Attack (popover, title, subtitle, open_op).
+        let mut attack = base.clone();
+        decide(&mut attack, "attack");
+        assert_inner_op(
+            &attack.observe(),
+            Faction::M26,
+            "santiago",
+            "attack:",
+            "26July · Free Limited Attack",
+            Some("1st Eligible on card 17 · 26July has 4 Resources"),
+            "Attack",
+        );
+
+        // 4. Regression control: Rally -> Launder -> free Limited Rally keeps Rally's heading,
+        // subtitle, `open_operation_name`, and PaidRally popover.
+        let mut free_rally = base;
+        decide(&mut free_rally, "rally");
+        let r_view = free_rally.observe();
+        let r_card = popover::content(&r_view, "oriente", None)
+            .expect("free Limited Rally popover must still open");
+        assert_eq!(r_card.kind, popover::CardKind::PaidRally);
+        assert_eq!(panel_title(&r_view), "26July · Free Limited Rally");
+        assert_eq!(
+            panel_subtitle(&r_view, Faction::M26, false),
+            "Free Limited Rally · 0 Resources · 4 Resources left"
+        );
+        assert_eq!(open_operation_name(&r_view), "Rally");
+
+        // 5. Genuine 2nd Eligible Directorio (after 26July records Operation Only) executing
+        // Limited Rally -> Launder -> Terror preserves `subtitle_note` during voluntary removal.
+        let mut dir_start = Start::prepared(5);
+        dir_start.resources[Faction::M26.index()] = 5;
+        dir_start.resources[Faction::Directorio.index()] = 5;
+        dir_start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: PieceState::Underground,
+                cash: 1,
+            });
+        let mut dir = dir_start.game().unwrap();
+        for action in [
+            "terror",
+            "terror:oriente:opposition",
+            "terror:finish",
+            "directorio:limited-operation",
+            "paid-rally:camaguey-province:place:1",
+            "launder",
+            "directorio:terror",
+        ] {
+            decide(&mut dir, action);
+        }
+        let dir_before = dir.observe();
+        let dir_space = dir_before
+            .choices
+            .iter()
+            .find_map(|c| c.supported.then(|| c.space()).flatten())
+            .expect("Directorio Terror space");
+        assert_inner_op(
+            &dir_before,
+            Faction::Directorio,
+            dir_space,
+            "terror:",
+            "Directorio · Free Limited Terror",
+            None,
+            "Terror",
+        );
+
+        let dir_act = dir_before
+            .choices
+            .iter()
+            .find(|c| c.supported && c.space() == Some(dir_space))
+            .unwrap()
+            .action()
+            .to_owned();
+        decide(&mut dir, &dir_act);
+        let note_before = subtitle_note(&dir.observe());
+        assert_eq!(
+            note_before.as_deref(),
+            Some("26July recorded Operation Only (R 2.3.4)")
+        );
+        decide(&mut dir, "remove");
+        let dir_rem = dir.observe();
+        assert_eq!(panel_title(&dir_rem), "Directorio · Voluntary removal");
+        assert_eq!(subtitle_note(&dir_rem), note_before);
+
+        // 6. Syndicate (1st Eligible after three Passes) Rally -> Launder -> Terror (including
+        // Manage own pieces) and March.
+        let mut syn_start = Start::prepared(5);
+        syn_start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .pieces
+            .push(Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: PieceState::Underground,
+                count: 2,
+            });
+        syn_start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: PieceState::Underground,
+                cash: 1,
+            });
+        let mut syn_base = syn_start.game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+            "paid-rally:camaguey-province:place:1",
+            "launder",
+        ] {
+            decide(&mut syn_base, action);
+        }
+
+        let mut syn_terror = syn_base.clone();
+        decide(&mut syn_terror, "syndicate:terror");
+        assert_inner_op(
+            &syn_terror.observe(),
+            Faction::Syndicate,
+            "havana",
+            "terror:",
+            "Syndicate · Free Limited Terror",
+            None,
+            "Terror",
+        );
+
+        decide(&mut syn_terror, "terror:havana");
+        decide(&mut syn_terror, "remove");
+        let st_rem = syn_terror.observe();
+        assert_eq!(panel_title(&st_rem), "Syndicate · Manage own pieces");
+        assert!(
+            !panel_subtitle(&st_rem, Faction::Syndicate, false).contains("Rally"),
+            "Syndicate removal subtitle during Laundered Terror must not name Rally: {}",
+            panel_subtitle(&st_rem, Faction::Syndicate, false)
+        );
+
+        let mut syn_march = syn_base;
+        decide(&mut syn_march, "syndicate:march");
+        assert_inner_op(
+            &syn_march.observe(),
+            Faction::Syndicate,
+            "havana",
+            "march:",
+            "Syndicate · Free Limited March",
+            None,
+            "March",
+        );
+    }
 }
