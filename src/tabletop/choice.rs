@@ -1279,7 +1279,7 @@ pub(super) fn activity_menu_briefing(view: &Observation, option: &str) -> Option
         ),
         Some(crate::game::OperationSequence::SecondEligibleAfterEvent) => (
             "R 2.3.4, 2.3.6, 4.1",
-            "A 2nd Eligible after the Event may accompany its Operation with a Special Activity; finishing records Operation after Event (R 2.3.4).",
+            "A 2nd Eligible after the Event may accompany its Operation with a Special Activity; finishing records Operation after the Event (R 2.3.4).",
         ),
         Some(crate::game::OperationSequence::FirstEligible) | None => (
             "R 2.3.4, 2.3.6, 4.1",
@@ -11110,8 +11110,8 @@ mod tests {
         }
         let after_seq = seq_entry(&gov_after_event.observe());
         assert!(
-            after_seq.contains("Operation after Event"),
-            "2nd-Eligible after Event briefing must name Operation after Event: {after_seq}"
+            after_seq.contains("Operation after the Event"),
+            "2nd-Eligible after Event briefing must name Operation after the Event: {after_seq}"
         );
 
         // Standards #2: Paid-ahead Terror + `launder:back` keeps Bribe / Kidnap in instruction!
