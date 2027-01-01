@@ -9,8 +9,6 @@ use super::{Choice, TRANSFER_REMEDY};
 pub enum Refusal {
     /// An unimplemented Event text or Launder.
     NotBuilt,
-    /// This action cannot handle the Cash on a piece it would affect.
-    CashBlocked,
     /// A Resource transfer would pay for it. Stated only together with that remedy
     /// (`Choice::needs_transfer`).
     NeedsTransfer,

@@ -10,7 +10,8 @@ mod assassinate;
 mod kidnap;
 pub(crate) use assassinate::{AssassinatePhase, Assassination};
 pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
-pub(super) use kidnap::{OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, ROLL as KIDNAP_ROLL};
+pub use kidnap::Ransom;
+pub(super) use kidnap::{OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, commits_kidnap};
 
 /// Opens 26July's Terror, Directorio's and Syndicate's.
 pub(super) const M26_TERROR: &str = "terror";
@@ -126,7 +127,7 @@ impl Terror {
     /// The Special Activity that it has committed.
     pub(super) fn special_activity(&self) -> Option<SpecialActivity> {
         match &self.activity {
-            TerrorActivity::Kidnap(kidnap) => kidnap.rolled().map(|_| SpecialActivity::Kidnap),
+            TerrorActivity::Kidnap(kidnap) => kidnap.used_space().map(|_| SpecialActivity::Kidnap),
             TerrorActivity::Assassinate(assassinate) => {
                 assassinate.outcome().map(|_| SpecialActivity::Assassinate)
             }
@@ -142,7 +143,7 @@ impl Terror {
     /// The space whose Terror is still to come, because its Kidnap or Assassinate came first.
     fn owed(&self) -> Option<&str> {
         let space = match &self.activity {
-            TerrorActivity::Kidnap(kidnap) => kidnap.rolled().map(|k| k.space.as_str()),
+            TerrorActivity::Kidnap(kidnap) => kidnap.used_space(),
             TerrorActivity::Assassinate(assassinate) => assassinate.used_space(),
             TerrorActivity::Syndicate(_) => None,
         };
@@ -968,49 +969,32 @@ pub(crate) mod tests {
         );
     }
 
+    /// The owner of 2 Cash is asked for each marker, and the one let go goes to Directorio's only
+    /// Guerrilla there, without a question (R 4.4.3, 4.5.2). Each question is saved as it stands.
     #[test]
-    fn cash_owner_can_transfer_or_remove_cash_for_directorio_to_commandeer() {
-        for commandeer in [false, true] {
-            let mut game = cash_and_casinos();
-            game.apply("directorio:assassinate:target:government:troops:1")
-                .unwrap();
+    fn a_cash_owner_answers_for_each_marker_before_directorio_commandeers() {
+        let mut game = cash_and_casinos();
+        game.apply("directorio:assassinate:target:government:troops")
+            .unwrap();
+        for answer in [
+            "directorio:assassinate:cash:transfer:26july:active",
+            "directorio:assassinate:cash:remove",
+        ] {
             let offer = game.observe();
             assert_eq!(offer.owner, Faction::Government);
             let decoded: Game =
                 serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
             assert_eq!(decoded.observe(), offer);
-            assert!(
-                offer
-                    .choices
-                    .iter()
-                    .all(|choice| choice.owner == Faction::Government)
-            );
-            let transfer = offer
-                .choices
-                .iter()
-                .find(|c| c.action() == "directorio:assassinate:cash:26july:active")
-                .unwrap();
-            assert!(game.submit(FACTION, offer.revision, &transfer.id).is_err());
+            let id = format!("{}:{answer}", offer.revision);
+            assert!(game.submit(FACTION, offer.revision, &id).is_err());
             assert_eq!(game.observe(), offer);
-            if commandeer {
-                game.apply("directorio:assassinate:cash:remove").unwrap();
-                assert_eq!(game.observe().owner, FACTION);
-                let decoded: Game =
-                    serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
-                assert_eq!(decoded.observe(), game.observe());
-                assert_eq!(game.space_named("camaguey-province").held_cash(), 2);
-                game.apply("directorio:assassinate:commandeer:directorio:active")
-                    .unwrap();
-            } else {
-                game.apply(transfer.action()).unwrap();
-            }
-            let space = game.space_named("camaguey-province");
-            let expected = if commandeer { FACTION } else { Faction::M26 };
-            assert_eq!(total(&space.pieces, Faction::Government, Kind::Troops), 0);
-            assert_eq!(space.cash.len(), 1);
-            assert_eq!(space.cash[0].faction, expected);
-            assert_eq!(space.cash[0].cash, 2);
-            assert_eq!(game.observe().owner, FACTION);
+            game.apply(answer).unwrap();
         }
+        let space = game.space_named("camaguey-province");
+        assert_eq!(total(&space.pieces, Faction::Government, Kind::Troops), 0);
+        let mut held: Vec<_> = space.cash.iter().map(|c| (c.faction, c.cash)).collect();
+        held.sort_by_key(|(faction, _)| faction.index());
+        assert_eq!(held, [(Faction::M26, 1), (FACTION, 1)]);
+        assert_eq!(game.observe().owner, FACTION);
     }
 }

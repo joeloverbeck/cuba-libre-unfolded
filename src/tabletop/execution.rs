@@ -34,19 +34,6 @@ pub(super) const MAP_LINE: &str = "Choose a space on the map; its popover pays a
 pub(super) const MAP_LINE_READING: &str =
     "The spaces are on the map; click one to see what it would do.";
 
-/// What a disabled step's activation reports: its reason and in-task remedies.
-pub(super) fn refusal(choice: &Choice) -> String {
-    if choice.remedies.is_empty() {
-        choice.explanation.clone()
-    } else {
-        format!(
-            "{} In this task: {}.",
-            choice.explanation,
-            choice.remedies.join(" · ")
-        )
-    }
-}
-
 fn space_name<'a>(view: &'a Observation, id: &'a str) -> &'a str {
     view.spaces
         .iter()
@@ -723,13 +710,18 @@ pub(super) fn previewed(
                 resources(stakes.target_resources)
             ),
         ));
-        // Opening commits nothing: what the roll could take is its context. The roll
-        // lists its proceeds among its own items.
+        // Opening commits nothing: what Kidnap could take is its context. Committing it lists
+        // that among its own items.
         if preview.on_commit.is_empty() {
-            entries.push(entry(
-                "POSSIBLE PROCEEDS",
-                format!("{} · guaranteed minimum {}", stakes.range(), stakes.minimum),
-            ));
+            entries.push(if stakes.ransom() {
+                entry("CASH RANSOM", stakes.result_item().text)
+            } else {
+                let least = stakes.minimum;
+                entry(
+                    "POSSIBLE PROCEEDS",
+                    format!("{} · guaranteed minimum {least}", stakes.range()),
+                )
+            });
         }
     }
     if let Some(next) = &preview.next {
@@ -743,7 +735,7 @@ pub(super) fn previewed(
             ),
         ));
     }
-    // Kidnap's notes already say what its roll makes unavailable.
+    // Kidnap's notes already say what committing it makes unavailable.
     if preview.kidnap.is_none() && !preview.unavailable.is_empty() {
         entries.push(entry(
             "THEN UNAVAILABLE",
@@ -2366,9 +2358,9 @@ mod tests {
             ),
             (
                 &[
-                    "directorio:assassinate:target:government:troops:1",
+                    "directorio:assassinate:target:government:troops",
                     "directorio:assassinate:cash:remove",
-                    "directorio:assassinate:commandeer:directorio:active",
+                    "directorio:assassinate:cash:remove",
                 ],
                 pairs(&[
                     (
@@ -2376,8 +2368,8 @@ mod tests {
                         "Assassinate in Camagüey Province · removed 1 Government Troop",
                     ),
                     (
-                        "assassinate-cash-done",
-                        "Directorio owns 2 Cash. It goes under Directorio's Guerrilla.",
+                        "assassinate-cash:1",
+                        "Camagüey Province: Commandeer · 2 Cash placed under Directorio's Guerrilla, Directorio owns it",
                     ),
                 ]),
             ),
@@ -2453,9 +2445,11 @@ mod tests {
                 &[
                     "directorio:assassinate",
                     "directorio:assassinate:space:santiago",
-                    "directorio:assassinate:target:government:troops:1",
+                    "directorio:assassinate:target:government:troops:holder:1",
                     "directorio:assassinate:cash:remove",
-                    "directorio:assassinate:commandeer:directorio:active",
+                    "directorio:assassinate:cash:remove",
+                    "directorio:assassinate:take:directorio:active",
+                    "directorio:assassinate:take:directorio:underground",
                 ]
             };
             let actions = actions.iter().map(String::as_str);
@@ -2467,7 +2461,8 @@ mod tests {
             let [done] = &choice::panel_lines(&view).lists[..] else {
                 panic!("one DONE list");
             };
-            assert_eq!(done.items.len(), if m26 { 14 } else { 15 });
+            // Assassinate, then each Cash, since each goes under another Guerrilla.
+            assert_eq!(done.items.len(), if m26 { 14 } else { 16 });
             let words = done.items.iter().map(|item| item.words());
             let two_lines: Vec<_> = words.filter(|words| words.contains('\n')).collect();
             assert_eq!(two_lines, [""; 0]);

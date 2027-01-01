@@ -72,7 +72,6 @@ pub(super) const CORNER: f32 = at::BUTTON[2];
 
 const NOBODY: &str = "no other Guerrilla or cube is there";
 const ONLY_ALIKE: &str = "only pieces like it are there";
-const ASSASSINATE_FIRST: &str = "Assassinate's question comes first";
 
 fn width(piece: Piece) -> f32 {
     piece.either(at::CUBE, at::CYLINDER)
@@ -223,7 +222,7 @@ fn lines<'a>(view: &'a Observation, ui: &Interface) -> Vec<Line<'a>> {
     let mut lines = vec![];
     for space in &view.spaces {
         let paused = view.cash_question.as_ref().map(|q| q.space.as_str());
-        let mut holders = cash_transfer::held(space, view.assassinated_holder.as_ref(), paused);
+        let mut holders = cash_transfer::held(space, paused);
         holders.sort_by_key(|held| (order(&held.at), held.cash));
         for held in holders {
             let holder = held.action(None);
@@ -289,13 +288,7 @@ fn to<'a>(
         })
         .collect();
     if all_moves.is_empty() {
-        let why = if held.blocked_by_assassinate() {
-            ASSASSINATE_FIRST
-        } else if held.alike() {
-            ONLY_ALIKE
-        } else {
-            NOBODY
-        };
+        let why = if held.alike() { ONLY_ALIKE } else { NOBODY };
         let refused = find(held.action(None))?;
         let reach = at::REASON[0] + line_width(Face::Regular, at::REASON[2], why);
         return Some(Offered {
@@ -1326,55 +1319,6 @@ pub(super) mod tests {
         );
         let (said, _) = block.words(&format!("{holder}-cash:3")).unwrap();
         assert_eq!(said, "send all 3");
-    }
-
-    /// #801: while Assassinate asks about Government Troop holder 1 and Troop holder 2 also holds
-    /// Cash, M26's Cash in the space transfers to Troop holder 2 and the panel lists it cleanly.
-    #[test]
-    fn assassinate_cash_panel_lists_the_non_target_holder() {
-        let mut s = start(
-            7,
-            &[(
-                "camaguey-province",
-                &[D, D, T, T, MA],
-                &[(T, 1), (T, 1), (MA, 1)],
-            )],
-        );
-        s.eligible = [false, false, true, false];
-        let view = submitted(
-            s.game().unwrap(),
-            &[
-                "directorio:terror",
-                "directorio:assassinate",
-                "directorio:assassinate:space:camaguey-province",
-                "directorio:assassinate:target:government:troops:1",
-            ],
-        )
-        .observe();
-        assert!(choice::options_without_a_row(&view).is_empty());
-        let block = choice::transfers(&view, &Interface::default()).unwrap();
-        assert!(block.all_choices().iter().any(|c| {
-            c.action() == "cash-transfer:camaguey-province:26july:active:1:to:government:troops:2"
-        }));
-
-        // When Assassinate's target is the only other piece in the space, the refused row states
-        // that Assassinate's Cash question comes first (not "no other Guerrilla or cube is there").
-        let mut alone = start(7, &[("camaguey-province", &[D, T], &[(D, 1), (T, 1)])]);
-        alone.eligible = [false, false, true, false];
-        let view = submitted(
-            alone.game().unwrap(),
-            &[
-                "directorio:terror",
-                "directorio:assassinate",
-                "directorio:assassinate:space:camaguey-province",
-                "directorio:assassinate:target:government:troops:1",
-            ],
-        )
-        .observe();
-        let block = choice::transfers(&view, &Interface::default()).unwrap();
-        assert_eq!(block.too_wide(), [""; 0]);
-        let line = &block.sections[0].lines[0];
-        assert!(matches!(line.to, To::Nobody(_, ASSASSINATE_FIRST)));
     }
 
     /// The panel ends where the accepted drawing's sheets end, in reference px.

@@ -1,8 +1,9 @@
 //! The selected design A, "Quantities by group", for The Twelve's shaded Event:
 //! `art/atlas/the-twelve/the-twelve.figcraft`, frame "Havana A" (478 × 566 in the
 //! 1920 × 1080 map frame). The popover names the space, its count, the tie and the
-//! quota, gives one quantity control per faction/face group present, previews the
-//! complete mix and commits it only through Remove.
+//! quota, gives one quantity control per faction/face group present, and one more for
+//! those of it that hold each amount of Cash, previews the complete mix and commits it
+//! only through Remove.
 //!
 //! The quantities are local: each stepper is a `Row` whose key is the next set of
 //! quantities, so it decides nothing. Every fact (the count, the tie, the quota, the
@@ -16,7 +17,7 @@ use super::super::emblems::Naming;
 use super::super::lettering::{Column, Face};
 use super::super::palette::DESK;
 use super::*;
-use crate::{Group, Space, State, TwelveTarget};
+use crate::{Space, State, TwelveGroup, TwelveTarget};
 use bevy::text::LineHeight;
 
 pub(super) const WIDTH: f32 = 478.;
@@ -24,6 +25,9 @@ pub(super) const WIDTH: f32 = 478.;
 const HEIGHT: f32 = 566.;
 const ROW_TOP: f32 = 247.;
 const ROW_PITCH: f32 = 67.;
+/// The Cash that each Guerrilla of a row holds: the last marker's left and top in the row, how far
+/// each other one stands before the next, and a marker's size.
+const HELD: [f32; 4] = [232., 7., 11., 28.];
 const KEY: &str = "twelve:";
 /// The top of the quota field, where the card's middle block starts.
 const MIDDLE: f32 = 145.;
@@ -40,22 +44,36 @@ pub(super) struct Quantities {
     /// selection is incomplete. What committing it does is the row's ON COMMIT lines
     /// ([`on_commit_lines`]).
     pub stays: Option<String>,
-    /// Why the authority refuses the complete mix, in its own words, and what would allow it
-    /// (#785, #793); none while it allows the mix or the selection is incomplete.
-    pub refused: Option<String>,
+    /// Whom the complete mix asks about its Cash first, in the authority's words. What the mix does
+    /// waits for the answer, so this stands in its place (#805).
+    pub asks: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub(super) struct GroupRow {
     pub faction: Faction,
     pub state: State,
+    /// The Cash that each of them holds.
+    pub cash: u8,
     pub here: u8,
     pub chosen: u8,
-    /// The seat name's stem, `popover:group:<faction>-<face>`.
+    /// The seat name's stem, `popover:group:<faction>-<face>`, and `-cash<n>` for those that hold Cash.
     pub control: String,
     /// The key one fewer or one more selects, when the step is allowed.
     pub minus: Option<String>,
     pub plus: Option<String>,
+}
+
+impl GroupRow {
+    /// "2 Underground here", "2 Underground, 1 Cash each".
+    fn words(&self) -> String {
+        let (here, face) = (self.here, face(self.state));
+        match (self.cash, here) {
+            (0, _) => format!("{here} {face} here"),
+            (cash, 1) => format!("{here} {face}, {cash} Cash"),
+            (cash, _) => format!("{here} {face}, {cash} Cash each"),
+        }
+    }
 }
 
 /// The chosen mix's ON COMMIT lines, as `OnCommit` made them for the row's commit
@@ -189,9 +207,9 @@ impl Wraps {
         }
         let note = y - ITEM_GAP + NOTE_GAP;
         let height = |words: &str| RESULT_LINE * lines(words, STAYS).len() as f32;
-        let end = match (&quantities.stays, &quantities.refused) {
+        let end = match (&quantities.stays, &quantities.asks) {
             (Some(stays), _) => note + height(stays),
-            (None, Some(refused)) => height(refused).max(RESULT),
+            (None, Some(asks)) => height(asks).max(RESULT),
             (None, None) => RESULT,
         };
         Self {
@@ -260,7 +278,7 @@ pub(super) fn selected_for(view: &Observation, choice: &Choice) -> Option<String
         .iter()
         .map(|g| {
             mix.iter()
-                .find(|m| m.piece() == g.piece())
+                .find(|m| (m.piece(), m.cash) == (g.piece(), g.cash))
                 .map_or(0, |m| m.count)
         })
         .collect();
@@ -268,7 +286,7 @@ pub(super) fn selected_for(view: &Observation, choice: &Choice) -> Option<String
 }
 
 /// The selected quantities, or none of each when the key does not fit these groups.
-fn parse(selected: Option<&str>, groups: &[Group]) -> Vec<u8> {
+fn parse(selected: Option<&str>, groups: &[TwelveGroup]) -> Vec<u8> {
     let zero = vec![0; groups.len()];
     let Some(list) = selected.and_then(|s| s.strip_prefix(KEY)) else {
         return zero;
@@ -311,30 +329,32 @@ pub(super) fn content(
             GroupRow {
                 faction: group.faction,
                 state: group.state,
+                cash: group.cash,
                 here: group.count,
                 chosen: n,
                 control: format!(
-                    "popover:group:{}-{}",
+                    "popover:group:{}-{}{}",
                     group.faction.slug(),
-                    face(group.state).to_lowercase()
+                    face(group.state).to_lowercase(),
+                    match group.cash {
+                        0 => String::new(),
+                        cash => format!("-cash{cash}"),
+                    }
                 ),
                 minus: (n > 0).then(|| step(n - 1)),
                 plus: (n < group.count && total < target.quota).then(|| step(n + 1)),
             }
         })
         .collect::<Vec<_>>();
-    // The complete mix, which the authority allows or refuses.
-    let mix: Vec<Group> = target
+    // The complete mix.
+    let mix: Vec<TwelveGroup> = target
         .groups
         .iter()
         .zip(&chosen)
         .filter(|(_, n)| **n > 0)
-        .map(|(g, n)| Group {
-            count: *n,
-            ..g.clone()
-        })
+        .map(|(g, n)| TwelveGroup { count: *n, ..*g })
         .collect();
-    let complete = (total == target.quota)
+    let choice = (total == target.quota)
         .then(|| {
             here.iter().find(|c| {
                 crate::game::the_twelve::mix(c.action())
@@ -342,20 +362,19 @@ pub(super) fn content(
             })
         })
         .flatten();
-    let choice = complete.filter(|c| c.supported);
-    let refused = complete
-        .filter(|c| !c.supported)
-        .map(|c| super::super::execution::refusal(c));
     let previewed = choice.filter(|c| c.preview.is_some());
-    let stays = previewed
-        .and_then(|c| c.preview.as_ref())
+    let preview = previewed.and_then(|c| c.preview.as_ref());
+    let asks = preview.filter(|preview| preview.on_commit.is_empty());
+    let asks = asks.and_then(|preview| Some(preview.notes.first()?.text.clone()));
+    let stays = preview
+        .filter(|_| asks.is_none())
         .map(|preview| stays(place, &target.groups, &chosen, preview));
     // The row's lines carry the kinds the seat reads (spec #353): the commit's whole
-    // ON COMMIT list ([`OnCommit`]), then what stays; or why the mix is refused.
+    // ON COMMIT list ([`OnCommit`]), then what stays; or whom it asks first.
     let lines: Vec<Line> = previewed
         .into_iter()
         .flat_map(|c| super::on_commit(c))
-        .chain((stays.iter().chain(&refused)).map(|words| super::note(words.clone())))
+        .chain((stays.iter().chain(&asks)).map(|words| super::note(words.clone())))
         .collect();
     Some(Card {
         kind: CardKind::TheTwelve,
@@ -369,12 +388,10 @@ pub(super) fn content(
             chosen: true,
             lines,
             button: Some(format!("Remove {}", plural(target.quota, "Guerrilla"))),
-            // A mix that the authority refuses is named by no choice either: its row
-            // keeps the mark and the remedies, and Remove answers with the reason.
             choice: choice.map(|c| c.id.clone()),
             // Until the selection meets the quota no choice is named, and the card's
             // controls state what is missing; the row stays selectable.
-            ..complete.map_or_else(
+            ..choice.map_or_else(
                 || Row::without_choice(view.owner, Mark::Selectable),
                 |c| Row::of(c),
             )
@@ -391,7 +408,7 @@ pub(super) fn content(
             groups,
             selected: total,
             stays,
-            refused,
+            asks,
         }),
     })
 }
@@ -400,9 +417,20 @@ pub(super) fn content(
 /// `chosen` ("1 of each stays here."), and, when the authority's preview changes no
 /// Control there, who keeps it. A change of Control and the standings are the
 /// preview's ON COMMIT items.
-fn stays(place: &Space, groups: &[Group], chosen: &[u8], preview: &crate::Preview) -> String {
+fn stays(place: &Space, groups: &[TwelveGroup], chosen: &[u8], preview: &crate::Preview) -> String {
+    // Those of a faction and face together, whatever Cash they hold.
+    let mut alike: Vec<(TwelveGroup, u8)> = vec![];
+    for (group, n) in groups.iter().zip(chosen) {
+        match alike.iter_mut().find(|(a, _)| a.piece() == group.piece()) {
+            Some((all, taken)) => {
+                all.count += group.count;
+                *taken += n;
+            }
+            None => alike.push((*group, *n)),
+        }
+    }
     // A face is named only where its faction has both faces here.
-    let both = |faction: Faction| groups.iter().filter(|g| g.faction == faction).count() > 1;
+    let both = |faction: Faction| alike.iter().filter(|(g, _)| g.faction == faction).count() > 1;
     let named = |faction: Faction, state: State, n: u8| {
         if both(faction) {
             format!("{n} {} {}", faction.name(), face(state))
@@ -410,10 +438,9 @@ fn stays(place: &Space, groups: &[Group], chosen: &[u8], preview: &crate::Previe
             format!("{n} {}", faction.name())
         }
     };
-    let left: Vec<(&Group, u8)> = groups
+    let left: Vec<(&TwelveGroup, u8)> = alike
         .iter()
-        .zip(chosen)
-        .filter(|(g, n)| g.count > **n)
+        .filter(|(g, n)| g.count > *n)
         .map(|(g, n)| (g, g.count - n))
         .collect();
     let remaining: Vec<String> = left
@@ -454,7 +481,6 @@ fn commit(card: &Card, quantities: &Quantities) -> Option<Action> {
     row.button.as_ref()?;
     Some(match &row.choice {
         Some(choice) => Action::Submit(row.owner, card.revision, choice.clone()),
-        None if let Some(refused) = &quantities.refused => Action::Unsupported(refused.clone()),
         None => Action::Unsupported(format!(
             "Select {} to return: {} of {} selected.",
             plural(quantities.quota, "Guerrilla"),
@@ -732,10 +758,14 @@ pub(super) fn draw(
         l.text(
             plate,
             [49., 31., 220., 19.],
-            format!("{} {} here", row.here, face(row.state)),
+            row.words(),
             (15., &regular, QUIET),
             "",
         );
+        for n in 0..row.cash {
+            let x = HELD[0] - HELD[2] * f32::from(row.cash - 1 - n);
+            l.image(plate, [x, HELD[1], HELD[3], HELD[3]], "atlas-top-cash.png");
+        }
         for (x, glyph, to, more) in [(273., "−", &row.minus, false), (357., "+", &row.plus, true)]
         {
             let name = format!("{}:{}", row.control, if more { "plus" } else { "minus" });
@@ -868,12 +898,12 @@ pub(super) fn draw(
                 .entity(note)
                 .insert((LineKind::RuleNote, LineHeight::Px(RESULT_LINE * l.scale)));
         }
-        _ if let Some(refused) = &quantities.refused => {
-            // Why the complete mix is refused, a rule note in the result's place.
+        _ if let Some(asks) = &quantities.asks => {
+            // Whom the mix asks about its Cash, a rule note in the result's place.
             let note = l.measured(
                 body,
                 [21., below, 440., wraps.end],
-                refused,
+                asks,
                 (STAYS, &italic, QUIET),
                 "popover-note:0",
             );
@@ -952,11 +982,10 @@ mod tests {
         focusable(card, card.twelve.as_ref().unwrap())
     }
 
-    /// A complete selection that would take a Guerrilla holding Cash is refused with the
-    /// authority's reason, on the card and by its button (#785, #793), and never as if the
-    /// selection were incomplete.
+    /// Guerrillas of one group that hold different Cash have a row each, which draws that Cash and
+    /// steps its own count (#805). The mix is then the one that the authority offers for them.
     #[test]
-    fn a_mix_that_cash_blocks_gives_the_reason_on_the_card() {
+    fn holders_of_cash_have_their_own_row_in_the_mix() {
         let mut start = crate::Start {
             current_card: 20,
             draw_deck: vec![],
@@ -968,7 +997,7 @@ mod tests {
         let place = start.spaces.iter_mut().find(|s| s.id == "las-villas");
         let place = place.unwrap();
         for faction in [Faction::Directorio, Faction::Syndicate] {
-            place.pieces.push(Group {
+            place.pieces.push(crate::Group {
                 faction,
                 kind: Kind::Guerrilla,
                 state: State::Underground,
@@ -979,36 +1008,69 @@ mod tests {
             faction: Faction::Directorio,
             kind: Kind::Guerrilla,
             state: State::Underground,
-            cash: 1,
+            cash: 2,
         }];
-        let holder = place.cash[0].clone();
-        place.cash.push(holder);
         let mut game = start.game().unwrap();
         game.apply("event:shaded").unwrap();
         let view = game.observe();
-        // Both of Directorio's hold Cash, so 2 of the 4 can go only as Syndicate's 2.
-        let id = "the-twelve:remove:las-villas:directorio-underground-1,syndicate-underground-1";
-        let refused = view.choices.iter().find(|c| c.action() == id).unwrap();
-        assert!(!refused.supported);
-        assert!(refused.explanation.contains("Cash"), "{refused:?}");
-        let selected = selected_for(&view, refused);
-        let card = super::super::content(&view, "las-villas", selected.as_deref()).unwrap();
-        // Las Villas' Troops can take that Cash, which opens the mix (R 4.5.2).
-        let words = format!(
-            "{} In this task: Directorio transfers its Cash there.",
-            refused.explanation
+        let card =
+            |selected: Option<&str>| super::super::content(&view, "las-villas", selected).unwrap();
+        let rows = |card: &Card| {
+            let groups = card.twelve.as_ref().unwrap().groups.iter();
+            groups
+                .map(|row| format!("{} {} {}", row.control, row.words(), row.chosen))
+                .collect::<Vec<_>>()
+        };
+        let empty = card(None);
+        assert_eq!(
+            rows(&empty),
+            [
+                "popover:group:directorio-underground 1 Underground here 0",
+                "popover:group:directorio-underground-cash2 1 Underground, 2 Cash 0",
+                "popover:group:syndicate-underground 2 Underground here 0",
+            ]
         );
-        let row = &card.rows[0];
-        assert_eq!(row.lines, [super::super::note(words.clone())]);
-        assert_eq!(row.mark, Mark::NotYet);
-        assert_eq!(row.remedies, ["Directorio transfers its Cash there"]);
-        let (name, action) = stops(&card).pop().unwrap();
-        assert_eq!(name, "popover:commit");
-        assert!(matches!(action, Action::Unsupported(said) if said == words));
-        // The card has room for every line of it.
-        let incomplete = super::super::content(&view, "las-villas", None).unwrap();
-        let more = lines(&words, STAYS).len() as f32 * RESULT_LINE - RESULT;
-        assert_eq!(height(&card), height(&incomplete) + more.max(0.));
+        let mut chosen = empty;
+        for control in ["directorio-underground-cash2", "syndicate-underground"] {
+            let plus = format!("popover:group:{control}:plus");
+            let step = stops(&chosen).into_iter().find(|(name, _)| *name == plus);
+            let Some((_, Action::Row(key))) = step else {
+                panic!("{plus}");
+            };
+            chosen = card(Some(&key));
+        }
+        let id =
+            "the-twelve:remove:las-villas:directorio-underground-1-cash2,syndicate-underground-1";
+        let offered = view.choices.iter().find(|c| c.action() == id).unwrap();
+        assert_eq!(chosen.rows[0].choice.as_ref(), Some(&offered.id));
+        // Its owner is asked first, so the card says that where a result would stand (R 4.5.2).
+        let quantities = chosen.twelve.as_ref().unwrap();
+        let asks = quantities.asks.clone().unwrap();
+        assert!(
+            asks.starts_with("Before removal, Directorio chooses"),
+            "{asks}"
+        );
+        assert_eq!(quantities.stays, None);
+        assert_eq!(chosen.rows[0].lines, [super::super::note(asks)]);
+        // Once asked, the answers are the panel's rows: its button sends nobody to the map, and no
+        // space opens a mix.
+        let mut asked = game.clone();
+        asked.apply(offered.action()).unwrap();
+        let waiting = asked.observe();
+        let button = super::super::super::choice::commit_label(&waiting, &Default::default());
+        assert_eq!(button, "Click an option to choose it");
+        let open = super::super::content(&waiting, "las-villas", None);
+        assert!(open.is_none(), "{open:?}");
+        // A mix without the holder has its result. What stays is told by faction, whatever Cash the
+        // pieces hold.
+        let id = "the-twelve:remove:las-villas:directorio-underground-1,syndicate-underground-1";
+        let offered = view.choices.iter().find(|c| c.action() == id).unwrap();
+        let plain = card(selected_for(&view, offered).as_deref());
+        let quantities = plain.twelve.as_ref().unwrap();
+        assert_eq!(quantities.asks, None);
+        let stays = quantities.stays.as_deref().unwrap();
+        assert!(stays.starts_with("1 of each stays here."), "{stays}");
+        assert!(!on_commit_items(&plain).is_empty());
     }
 
     /// A crowded list, a rule fixture: one Guerrilla of each faction and face in

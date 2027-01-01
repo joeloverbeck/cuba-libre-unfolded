@@ -169,9 +169,8 @@ fn after_the_twelve_the_asker_can_return_to_all_four_operations() {
 }
 
 #[test]
-fn the_shaded_event_enters_the_list_when_a_cash_transfer_opens_it() {
-    // The Twelve must remove two of Havana's three Guerrillas. Only one is
-    // free of Cash until Syndicate transfers its marker.
+fn the_shaded_event_is_in_the_list_though_the_guerrillas_it_returns_hold_cash() {
+    // The Twelve returns two of Havana's three Guerrillas, and two of them hold Cash (#805).
     let mut start = syndicate_start(20, &[("havana", Underground, 1)]);
     let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
     for faction in [Syndicate, Directorio] {
@@ -184,16 +183,6 @@ fn the_shaded_event_enters_the_list_when_a_cash_transfer_opens_it() {
     }
     let mut played = Match::at(start.game().unwrap());
     played.play(&["pass", "directorio:pass", "syndicate:construct"]);
-    check_back(
-        &mut played,
-        Syndicate,
-        "Pass, Rally, March, Terror or Construct",
-        &PASS_AND_ALL_FOUR,
-    );
-    played.play(&[
-        "syndicate:construct",
-        "cash-transfer:havana:syndicate:underground:1:to:government:police",
-    ]);
     check_back(
         &mut played,
         Syndicate,

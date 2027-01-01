@@ -1,5 +1,5 @@
 //! Where the rules leave Syndicate no space for Construct (#834; R 1.4.1, 1.7, 3.3.5, 4.1).
-//! What Construct and its Bribe say where only Cash is in the way (#836; R 4.5.2, 4.5.4).
+//! The Cash of a piece that Bribe takes does not stand in Construct's way (#805; R 4.5.2, 4.5.4).
 //! Expected results are worked by hand from the Living Rules, never taken from the game's own
 //! output.
 use super::{
@@ -8,10 +8,10 @@ use super::{
     rally_space::refused_for_want_of_a_space,
     random_play::Match,
 };
-use cuba_libre_unfolded::{CashHolder, Faction, Kind, Refusal, Start, State};
+use cuba_libre_unfolded::{CashHolder, CashQuestionAction, Faction, Kind, Start, State};
 
 use Faction::{Directorio, Government, M26, Syndicate};
-use Kind::{Base, Casino, Guerrilla, Police, Troops};
+use Kind::{Casino, Guerrilla, Police, Troops};
 use State::{Active, Closed, Open, Ordinary, Underground};
 
 const NO_SPACE: &str = "Construct has no space: neither Government nor Syndicate Controls a City or Province with a Casino to place or open, and no one step that Syndicate may take first gives it one (R 1.4.1, 4.1; local policy).";
@@ -215,63 +215,30 @@ fn tag<'a>(played: &'a Match, space: &str) -> &'a str {
     &tags.find(|tag| tag.space == space).unwrap().reason
 }
 
-/// Asserts that `action` is refused for 26July's Cash, which it may hand on (R 4.5.2).
-fn refused_for_cash(played: &Match, action: &str) {
-    let refused = offered(played, action);
-    assert!(!refused.supported && refused.explanation.contains("holds Cash"));
-    assert_eq!(refused.refusal, Some(Refusal::EarlierStep));
-    assert_eq!(refused.remedies, ["26July transfers its Cash there"]);
-}
-
-/// Where Cash alone keeps this build from the step that would give Construct a space, the row says
-/// so, and not that Syndicate has no such step (#836). Once 26July has handed the Cash on, it opens.
+/// Construct has its space in Matanzas once Bribe takes 26July's one Guerrilla there, whether or not
+/// that Guerrilla holds Cash (R 4.1, 4.5.4). 26July is asked about its Cash before it leaves.
 #[test]
-fn construct_says_when_only_cash_leaves_it_no_space() {
+fn a_guerrilla_that_holds_cash_can_be_bribed_away_for_construct_s_space() {
     let mut played = matanzas_with_cash(M26);
-    refused_for_cash(&played, OPERATION);
     played.play(&[
-        "cash-transfer:matanzas:26july:underground:1:to:syndicate:underground",
         OPERATION,
+        "bribe",
+        "bribe:remove:matanzas:26july-underground:cash:1",
+        "bribe:commit",
     ]);
-    assert!(open(&played, "bribe"));
-}
-
-/// Syndicate's Cash, handed to the Guerrilla that it would Bribe away, shuts Use Bribe, which
-/// names the Cash (#836).
-#[test]
-fn bribe_says_when_only_cash_is_in_its_way() {
-    let mut played = matanzas_with_cash(Syndicate);
-    played.play(&[OPERATION]);
-    assert!(open(&played, "bribe"));
-    played.play(&["cash-transfer:matanzas:syndicate:underground:1:to:26july:underground"]);
-    refused_for_cash(&played, "bribe");
-}
-
-/// Inside Bribe mode the same holds for one space. In Oriente one Guerrilla removed gives Syndicate
-/// Control. In Matanzas it takes both of 26July's, and one of them has the Cash (#836).
-#[test]
-fn a_space_in_bribe_mode_says_when_only_cash_is_in_its_way() {
-    let one: &[_] = &[
-        (Syndicate, Guerrilla, Underground, 1),
-        (M26, Guerrilla, Underground, 1),
-    ];
-    let two: &[_] = &[
-        (Syndicate, Guerrilla, Underground, 1),
-        (M26, Guerrilla, Underground, 2),
-    ];
-    let start = start(&[40, 1], &[("oriente", 0, one), ("matanzas", 0, two)]);
-    let mut played = playing(with_cash(start, M26));
-    played.play(&[OPERATION, "bribe"]);
-    let rows = ["oriente", "matanzas"].map(|at| format!("bribe:remove:{at}:26july-underground"));
-    assert!(open(&played, &rows[0]));
-    refused_for_cash(&played, &rows[1]);
+    let question = played.now().cash_question.as_ref().unwrap();
+    assert_eq!(question.action, CashQuestionAction::Bribe);
+    assert_eq!(played.now().owner, M26);
+    played.play(&["bribe:cash:remove", "bribe:take:syndicate:underground"]);
+    assert_eq!(played.now().owner, Syndicate);
+    assert!(!open(&played, "end-construct"));
+    played.play(&["construct:matanzas:place", "end-construct"]);
 }
 
 /// Syndicate has selected one of the two that Bribe takes in Matanzas when its Cash goes to the
-/// other. No second piece serves then, and no other Bribe would, so the commit names the Cash and
-/// not a step that could not help (#800).
+/// other. Bribe takes that one too, with its Cash (#805).
 #[test]
-fn a_selected_bribe_whose_second_piece_receives_cash_names_the_cash() {
+fn a_bribe_s_second_piece_may_receive_cash_before_it_is_selected() {
     let two: &[_] = &[
         (Syndicate, Guerrilla, Underground, 1),
         (M26, Guerrilla, Underground, 2),
@@ -282,32 +249,15 @@ fn a_selected_bribe_whose_second_piece_receives_cash_names_the_cash() {
         OPERATION,
         "bribe",
         "bribe:remove:matanzas:26july-underground",
+        "cash-transfer:matanzas:syndicate:underground:1:to:26july:underground",
     ]);
     let commit = offered(&played, "bribe:commit");
     assert_eq!(commit.remedies, ["Choose a second piece for Bribe"]);
-    played.play(&["cash-transfer:matanzas:syndicate:underground:1:to:26july:underground"]);
-    let commit = offered(&played, "bribe:commit");
-    assert!(!commit.supported && commit.explanation.contains("holds Cash"));
-    assert_eq!(commit.refusal, Some(Refusal::CashBlocked));
-    assert!(commit.remedies.is_empty(), "{:?}", commit.remedies);
-}
-
-/// Before Construct's first space, a Bribe in Oriente could keep it one. In Matanzas none could,
-/// with the Troop's Cash or without it, so the space does not blame the Cash (#836).
-#[test]
-fn a_space_where_no_bribe_could_commit_does_not_blame_the_cash_there() {
-    let oriente: &[_] = &[
-        (Syndicate, Guerrilla, Underground, 1),
-        (M26, Guerrilla, Underground, 1),
-    ];
-    let matanzas: &[_] = &[(Government, Troops, Ordinary, 1), (M26, Base, Ordinary, 2)];
-    let start = start(
-        &[40, 1],
-        &[("oriente", 0, oriente), ("matanzas", 0, matanzas)],
-    );
-    let mut played = playing(with_troops_cash(start));
-    played.play(&[OPERATION, "bribe"]);
-    assert_eq!(tag(&played, "matanzas"), "Bribe cannot commit here");
+    played.play(&[
+        "bribe:remove:matanzas:26july-underground:cash:1",
+        "bribe:commit",
+    ]);
+    assert_eq!(played.now().owner, M26);
 }
 
 /// Once Syndicate has selected both Police for Bribe, the space says so, though a Troop there holds

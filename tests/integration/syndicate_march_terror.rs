@@ -872,7 +872,7 @@ fn format_60_save_is_refused_and_files_stay_byte_for_byte_intact() {
         .expect("format 60 save must be refused")
         .to_string();
     assert!(
-        err.contains("in format 60; this build reads format 66"),
+        err.contains("in format 60; this build reads format 67"),
         "unexpected error: {err}"
     );
     assert_eq!(fs::read(&path).unwrap(), main_bytes);

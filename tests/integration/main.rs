@@ -100,6 +100,7 @@ mod focus_mark;
 mod gltf;
 mod highlights;
 mod honest_hints;
+mod insurgent_cash;
 mod kidnap;
 mod kidnap_die;
 mod launched_agent;

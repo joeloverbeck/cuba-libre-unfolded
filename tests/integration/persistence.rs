@@ -907,7 +907,7 @@ fn a_save_holds_its_start_decisions_and_position_under_its_format() {
     let saved = record(&path);
     assert_eq!(
         saved["identity"],
-        serde_json::json!({"format": "66", "source": cuba_libre_unfolded::assets::SOURCE})
+        serde_json::json!({"format": "67", "source": cuba_libre_unfolded::assets::SOURCE})
     );
     assert_eq!(
         saved["payload"]["start"],
@@ -1129,7 +1129,7 @@ fn a_save_lacking_a_field_or_with_an_unknown_one_is_refused_unchanged() {
         "/payload/position/operations/1/steps/Assault",
     );
     let (kidnap, paid) = (
-        format!("{terror}/activity/Kidnap/roll"),
+        format!("{terror}/activity/Kidnap/Rolled"),
         format!("{assault}/paid/0"),
     );
     assert!([&kidnap, &paid].map(|at| valid.pointer(at).unwrap().is_object()) == [true; 2]);
@@ -2163,7 +2163,7 @@ fn admission_refuses_forged_roll_effects_and_impossible_revision_without_replaci
         let mut record = rolled.clone();
         *record["payload"]["position"]
             .pointer_mut(&format!(
-                "/operations/0/steps/Terror/activity/Kidnap/roll/{field}"
+                "/operations/0/steps/Terror/activity/Kidnap/Rolled/{field}"
             ))
             .unwrap() = value.into();
         cases.push(record);
@@ -5211,6 +5211,7 @@ fn santiago_attack_resolves_the_committed_face_or_ambush_and_hands_off() {
                 strength: 2,
                 activated: if face.is_none() { 1 } else { 2 },
                 removed: vec![],
+                cash: vec![],
                 remaining: hits,
                 // A 1 and an Ambush place a Guerrilla, after the removals (R 3.3.3, 4.3.2).
                 captured_goods: match face {

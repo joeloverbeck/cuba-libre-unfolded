@@ -153,16 +153,6 @@ fn holder_return(spaces: &[Space], executor: Faction, action: &str) -> Option<Re
     })
 }
 
-/// Surviving Cash recipients after the checked holder return, before any effects.
-pub(in crate::game) fn destinations_after_return(
-    spaces: &[Space],
-    executor: Faction,
-    selection: &str,
-) -> Vec<CashDestination> {
-    holder_return(spaces, executor, &format!("remove:{selection}"))
-        .map_or_else(Vec::new, |taken| destinations(&taken.after))
-}
-
 /// Cash that has left the piece that held it.
 pub(in crate::game) struct CashMoved {
     /// That piece, by its order until then.

@@ -38,6 +38,7 @@ pub(crate) enum CommittedStep {
     Subvert(subvert::Subverted),
     Assassinate(Assassination),
     Kidnap(Kidnap),
+    Ransom(Ransom),
 }
 
 impl OperationInProgress {
@@ -152,8 +153,10 @@ impl OperationInProgress {
     fn activity_step(&self) -> Option<CommittedStep> {
         if let Steps::Terror(terror) = self.steps() {
             let kidnap = terror.kidnap().cloned().map(CommittedStep::Kidnap);
-            let assassinated = || terror.assassination().cloned();
-            return kidnap.or_else(|| assassinated().map(CommittedStep::Assassinate));
+            let ransom = terror.ransom().cloned().map(CommittedStep::Ransom);
+            let assassinated = terror.assassination().cloned();
+            let assassinated = assassinated.map(CommittedStep::Assassinate);
+            return kidnap.or(ransom).or(assassinated);
         }
         match self.activity()? {
             Activity::Infiltrate(infiltrate::Infiltrate::Used(done)) => {
@@ -178,7 +181,7 @@ impl OperationInProgress {
                 | transport::Transport::SelectingDestination { .. },
             )
             | Activity::AirStrike(
-                air_strike::AirStrike::Selecting | air_strike::AirStrike::ResolvingCash { .. },
+                air_strike::AirStrike::Selecting | air_strike::AirStrike::ResolvingCash,
             )
             | Activity::Reprisal(
                 reprisal::Reprisal::SelectingSpace | reprisal::Reprisal::Relocating { .. },
@@ -229,12 +232,57 @@ impl OperationProgress {
 }
 
 impl Game {
+    /// Where the Cash of the pieces that the card's newest Operation, or its Event, removed has gone so
+    /// far.
+    fn removed_cash(&self) -> Vec<CashDisposition> {
+        let steps = self.committed_steps();
+        let of_steps = steps.iter().flat_map(CommittedStep::removed_cash);
+        let others = self.bribed_cash().iter().chain(self.twelve_cash());
+        of_steps.chain(others).cloned().collect()
+    }
+
+    /// Where the Cash of the pieces that a commit removes goes, as ON COMMIT items: what `after`
+    /// has recorded besides this position, and the Cash Available if any returned there.
+    pub(super) fn removed_cash_items(&self, after: &Game) -> Vec<ResultItem> {
+        let mut went = after.removed_cash();
+        for before in self.removed_cash() {
+            if let Some(at) = went.iter().position(|item| *item == before) {
+                went.remove(at);
+            }
+        }
+        let mut items: Vec<ResultItem> = went.iter().map(CashDisposition::done).collect();
+        let returned = |item: &CashDisposition| item.destination == CashDestination::Available;
+        if went.iter().any(returned) {
+            let [from, to] = [self.cash_available(), after.cash_available()];
+            items.push(results::cash_available_item(from, to));
+        }
+        items
+    }
+
     /// The steps of the card's newest Operation, open or finished.
     pub(super) fn committed_steps(&self) -> Vec<CommittedStep> {
         self.operations
             .newest_first()
             .next()
             .map_or_else(Vec::new, OperationInProgress::committed_steps)
+    }
+}
+
+impl CommittedStep {
+    /// Where the Cash of the pieces that it removed went (R 4.5.2).
+    pub(crate) fn removed_cash(&self) -> &[CashDisposition] {
+        match self {
+            Self::GarrisonAssault(done) => &done.cash,
+            Self::Assault(paid) => &paid.cash,
+            Self::AirStrike(strike) => &strike.cash,
+            Self::Infiltrate(done) => &done.cash,
+            Self::Assassinate(done) => &done.cash,
+            Self::Attack(_, attacked) => match &attacked.result {
+                Some(result) => &result.cash,
+                None => &[],
+            },
+            _ => &[],
+        }
     }
 }
 
@@ -303,6 +351,7 @@ impl CommittedStep {
             )),
             Self::Assassinate(done) => done.done(space(&done.space)),
             Self::Kidnap(roll) => roll.done(&space(&roll.space).name),
+            Self::Ransom(ransom) => ransom.done(&space(ransom.space()).name),
         }
     }
 }

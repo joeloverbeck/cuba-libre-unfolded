@@ -15,7 +15,6 @@
 //!    or moving `0` cubes leaves no destination EC and offers no Assault (local policy,
 //!    #551).
 use super::activation::{Activation, pick_allocation_ways};
-use super::cash::{CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick};
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
@@ -223,11 +222,6 @@ impl GarrisonAssaultOutcome {
         let line = PieceLine::new(space_name, active(&self.removed));
         ResultItem::new(self.summary(space_name)).drawn(line.say("removed").say("free Assault"))
     }
-
-    /// Any Cash transferred or Seized by this free Assault, as drawn result items.
-    pub fn cash_items(&self) -> Vec<ResultItem> {
-        self.cash.iter().map(CashDisposition::done).collect()
-    }
 }
 
 struct GarrisonAssaultPlan {
@@ -280,7 +274,6 @@ pub(crate) enum GarrisonPhase {
     ResolvingAssault {
         space: String,
         removed: Vec<(Faction, u8)>,
-        removal: CashRemoval,
     },
     AssaultDone,
 }
@@ -717,26 +710,7 @@ impl Game {
         }
     }
 
-    pub(super) fn garrison_assault_cash_removal(&self) -> Option<&CashRemoval> {
-        match &self.operations.garrison()?.phase {
-            GarrisonPhase::ResolvingAssault { removal, .. } => Some(removal),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn resolving_garrison_assault_cash(&self) -> bool {
-        self.garrison_assault_cash_removal().is_some()
-    }
-
     pub(super) fn garrison_choices(&self) -> Vec<Choice> {
-        if let Some(removal) = self.garrison_assault_cash_removal() {
-            return removal.choices(
-                self,
-                ASSAULT_PREFIX,
-                "R 3.2.2, 3.2.4, 4.5.2",
-                CashQuestionAction::GarrisonAssault,
-            );
-        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -1355,7 +1329,7 @@ impl Game {
                     .into(),
             ]);
         }
-        if action.starts_with(ASSAULT_PREFIX) && !cash::is_disposal_action(ASSAULT_PREFIX, action) {
+        if action.starts_with(ASSAULT_PREFIX) && !cash::answers_cash_question(action) {
             return Some(vec![
                 "R 3.2.2, 3.2.4: optional free Assault in 1 EC (Troops + Police count 1-for-1, 0 Resources)."
                     .into(),
@@ -1394,9 +1368,6 @@ impl Game {
     }
 
     pub(super) fn apply_garrison(&mut self, action: &str) -> Result<(), String> {
-        if self.resolving_garrison_assault_cash() {
-            return self.apply_garrison_assault_cash(action);
-        }
         if action == OPEN {
             self.begin_operation(Steps::Garrison(Garrison::default()));
             return Ok(());
@@ -1743,110 +1714,40 @@ impl Game {
             .into_iter()
             .find(|p| p.spec == spec)
             .ok_or("That Assault target allocation is not legal under R 3.1 / 1.4.1 / 3.2.4.")?;
-        let removed_picks: Vec<RemovedPick> =
-            plan.picks.iter().map(RemovedPick::from_pick).collect();
-        match CashRemoval::start(&self.spaces[index], LetGoPolicy::Seize, removed_picks) {
-            CashRemovalStart::NoCash => {
-                self.finish_garrison_assault(index, plan.allocation, &plan.picks, None)?;
-            }
-            CashRemovalStart::Immediate(removal) => {
-                self.finish_garrison_assault(index, plan.allocation, &plan.picks, Some(&removal))?;
-            }
-            CashRemovalStart::Pending(removal) => {
-                let garrison = self.operations.garrison_mut().unwrap();
-                garrison.phase = GarrisonPhase::ResolvingAssault {
-                    space: ec_id.to_owned(),
-                    removed: plan.allocation,
-                    removal,
-                };
-            }
-        }
-        Ok(())
-    }
-
-    fn apply_garrison_assault_cash(&mut self, action: &str) -> Result<(), String> {
-        let Some(GarrisonPhase::ResolvingAssault {
-            space,
-            removed,
-            mut removal,
-        }) = self.operations.garrison().map(|g| g.phase.clone())
-        else {
-            return Err("No Garrison Assault Cash question is open.".into());
-        };
-        let index = self
-            .spaces
-            .iter()
-            .position(|s| s.id == space)
-            .ok_or("Unknown Economic Center.")?;
-        removal.apply(&self.spaces[index], ASSAULT_PREFIX, action)?;
-        if removal.is_ready() {
-            let picks: Vec<Pick> = removal.picks.iter().map(RemovedPick::as_pick).collect();
-            self.finish_garrison_assault(index, removed, &picks, Some(&removal))?;
-        } else {
-            self.operations.garrison_mut().unwrap().phase = GarrisonPhase::ResolvingAssault {
-                space,
-                removed,
-                removal,
-            };
-        }
-        Ok(())
-    }
-
-    fn finish_garrison_assault(
-        &mut self,
-        index: usize,
-        removed: Vec<(Faction, u8)>,
-        picks: &[Pick],
-        removal: Option<&CashRemoval>,
-    ) -> Result<(), String> {
-        let ec_id = self.spaces[index].id.clone();
-        let cash = match removal {
-            Some(removal) => removal.commit(&mut self.spaces[index]),
-            None => {
-                for pick in picks {
-                    self.spaces[index]
-                        .take(pick)
-                        .ok_or("Expected Garrison Assault Guerrilla is missing.")?;
-                }
-                vec![]
-            }
-        };
-        self.spaces[index].pieces.retain(|g| g.count > 0);
-        for &(faction, amount) in &removed {
-            rally::adjust(
-                &mut self.available,
-                faction,
-                Kind::Guerrilla,
-                State::Underground,
-                i16::from(amount),
-            )?;
-        }
         let garrison = self.operations.garrison_mut().unwrap();
+        garrison.phase = GarrisonPhase::ResolvingAssault {
+            space: ec_id.to_owned(),
+            removed: plan.allocation,
+        };
+        let removal = CashRemoval::new(
+            &self.spaces[index],
+            CashQuestionAction::GarrisonAssault,
+            Some(FACTION),
+            &plan.picks,
+        );
+        match self.remove_pieces(removal)? {
+            Some(cash) => self.finish_pending_garrison_assault(cash),
+            None => Ok(()),
+        }
+    }
+
+    /// Finishes the free Assault once its Guerrillas have left with their Cash settled.
+    pub(super) fn finish_pending_garrison_assault(
+        &mut self,
+        cash: Vec<CashDisposition>,
+    ) -> Result<(), String> {
+        let garrison = self.operations.garrison_mut();
+        let garrison = garrison.ok_or("Garrison is not open.")?;
+        let phase = std::mem::replace(&mut garrison.phase, GarrisonPhase::AssaultDone);
+        let GarrisonPhase::ResolvingAssault { space, removed } = phase else {
+            return Err("No Garrison Assault is open.".into());
+        };
         garrison.assault_outcome = Some(GarrisonAssaultOutcome {
-            space: ec_id,
+            space,
             removed,
             cash,
         });
-        garrison.phase = GarrisonPhase::AssaultDone;
         Ok(())
-    }
-
-    /// `ON COMMIT` Cash items when Garrison's free Assault finishes (used by `results.rs`).
-    pub(super) fn garrison_assault_cash_commit_items(&self, after: &Game) -> Vec<ResultItem> {
-        let before_done = self
-            .operations
-            .garrison()
-            .and_then(|g| g.assault_outcome.as_ref())
-            .is_some();
-        if before_done {
-            return vec![];
-        }
-        after
-            .operations
-            .garrison()
-            .and_then(|g| g.assault_outcome.as_ref())
-            .map(GarrisonAssaultOutcome::cash_items)
-            .unwrap_or_default()
     }
 }
 

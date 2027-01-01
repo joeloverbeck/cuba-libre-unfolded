@@ -8,7 +8,7 @@ use super::{
     random_play::Match,
     session::act,
 };
-use cuba_libre_unfolded::{CashHolder, Faction, Kind, Refusal, State, save::Session};
+use cuba_libre_unfolded::{Faction, Kind, Refusal, State, save::Session};
 
 use Faction::*;
 use Kind::*;
@@ -438,67 +438,6 @@ fn with_no_guerrilla_available_an_ambush_places_a_returned_one_or_none() {
     assert_eq!(count(&played, "santiago", hidden), 2);
 }
 
-/// A piece that holds Cash gives it to the attacker (R 3.3.3, 4.5.2), which stage 3 of #785
-/// brings. Until then it is refused with that reason, and the others there stay open.
-#[test]
-fn a_piece_with_cash_is_refused_and_the_others_there_stay_open() {
-    let mut start = board(
-        &[14, 5],
-        &[(
-            "camaguey-city",
-            1,
-            &[
-                (Government, Police, Ordinary, 2),
-                (Directorio, Guerrilla, Active, 1),
-                (Syndicate, Guerrilla, Active, 1),
-                (M26, Guerrilla, Underground, 3),
-            ],
-        )],
-    );
-    start.random = ROLLS_2;
-    let city = start.spaces.iter_mut().find(|s| s.id == "camaguey-city");
-    let holding = |faction, kind, state| CashHolder {
-        faction,
-        kind,
-        state,
-        cash: 1,
-    };
-    city.unwrap().cash = vec![
-        holding(Government, Police, Ordinary),
-        holding(Syndicate, Guerrilla, Active),
-    ];
-    let mut played = playing(start);
-    played.play(&["attack", "attack:camaguey-city", "attack:roll"]);
-    let refused = |played: &Match, action: &str| {
-        let row = offered(played, action);
-        let said = &row.explanation;
-        assert!(!row.supported && said.contains("holds Cash"), "{row:?}");
-    };
-    let police = "attack:remove:government:police";
-    assert!(offered(&played, police).label.contains(", no Cash"));
-    refused(&played, &format!("{police}:holder"));
-    refused(&played, "attack:remove:syndicate:active");
-    played.play(&[police]);
-    // Government's other Police would be next (R 3.1). Until its Cash can be captured the Attack
-    // may go on to the piece of another faction that holds none (local policy, "Actions that Cash
-    // blocks"), or stop as anywhere (#850).
-    refused(&played, police);
-    refused(&played, "attack:remove:syndicate:active");
-    let mut other = played.clone();
-    let turns = "attack:remove:directorio:active";
-    let said = &offered(&other, turns).explanation;
-    assert!(
-        said.contains("still take of Government's pieces there holds Cash")
-            && said.contains("local policy")
-    );
-    other.play(&[turns, "attack:finish"]);
-    played.play(&["attack:remove-no-more", "attack:finish"]);
-    assert_eq!(
-        count(&played, "camaguey-city", (Government, Police, Ordinary)),
-        1
-    );
-}
-
 /// A Limited Attack is in just 1 space and takes no Ambush (R 2.3.5). An economic center costs
 /// 1 Resource like any other space (R 3.3.3).
 #[test]
@@ -652,7 +591,7 @@ fn an_open_attack_reopens_as_it_was_and_a_format_57_save_is_refused() {
     let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
-    let why = "in format 57; this build reads format 66";
+    let why = "in format 57; this build reads format 67";
     assert!(error.contains(why), "{error}");
     assert_eq!(files(), before);
 }

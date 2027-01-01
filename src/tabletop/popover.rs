@@ -630,14 +630,18 @@ fn preview_lines(view: &Observation, choice: &Choice) -> Vec<Line> {
     if let Some(stakes) = &preview.kidnap {
         // The requirement, as the authority states it, then the stakes.
         lines.extend(choice.part(Gist::Requirement).map(note));
-        lines.push(note(format!(
-            "The roll takes {} from {} (has {}); at least {}. {}",
-            stakes.range(),
-            stakes.target.name(),
-            stakes.target_resources,
-            stakes.minimum,
-            choice.rule
-        )));
+        lines.push(note(if stakes.ransom() {
+            format!("{}. {}", stakes.result_item().text, choice.rule)
+        } else {
+            format!(
+                "The roll takes {} from {} (has {}); at least {}. {}",
+                stakes.range(),
+                stakes.target.name(),
+                stakes.target_resources,
+                stakes.minimum,
+                choice.rule
+            )
+        }));
     }
     if !preview.placement_available_forces.is_empty() {
         let steady = match (preview.control.is_empty(), preview.standings.is_empty()) {
@@ -803,7 +807,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     };
     let head = |choice: &Choice| -> (String, String) {
         if infiltrate {
-            (choice.label.clone(), "Infiltrate".into())
+            head_and_pick(choice, "Infiltrate")
         } else if subvert {
             (choice.label.clone(), "Subvert".into())
         } else if assassinate {
@@ -1070,12 +1074,22 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     } else {
                         "Select one more".into()
                     }
-                } else if infiltrate || subvert || assassinate || view.march.is_some() {
+                } else if infiltrate {
+                    // With the cube's Cash it has no room for what its row says.
+                    choice.label.replace(" with a Guerrilla ·", " ·")
+                } else if subvert || assassinate || view.march.is_some() {
                     choice.label.clone()
                 } else if view.attack.is_some() {
                     format!("Pay 1 · Attack in {}", place.name)
                 } else if choice.opens_kidnap() {
-                    "Open Kidnap · nothing rolled yet".into()
+                    if (choice.preview.iter())
+                        .filter_map(|preview| preview.kidnap.as_ref())
+                        .any(crate::KidnapStakes::ransom)
+                    {
+                        "Open Kidnap · nothing taken yet".into()
+                    } else {
+                        "Open Kidnap · nothing rolled yet".into()
+                    }
                 } else if view.terror.is_some() {
                     // What its preview pays: Terror in an economic center is free.
                     let paid = (choice.preview.iter().flat_map(|preview| &preview.resources))
@@ -1163,10 +1177,26 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             ..row
         });
     }
-    // The rolled Kidnap is history of 26July's open Terror only: later Operations, and
+    // The committed Kidnap is history of 26July's open Terror only: later Operations, and
     // Directorio's Terror on the same card, never show it.
     let own = view.terror.as_ref();
-    if own.is_some_and(|terror| terror.faction == Faction::M26)
+    let own = own.is_some_and(|terror| terror.faction == Faction::M26);
+    if own
+        && let Some(ransom) = &view.ransom
+        && space == ransom.space()
+    {
+        rows.push(Row {
+            head: "Kidnap · Cash Ransom".into(),
+            kind: "done".into(),
+            lines: vec![
+                (LineKind::DoneResult, ransom.done(&place.name)),
+                (LineKind::DoneResult, ransom.transfer.item(&place.name)),
+                note("The result stays."),
+            ],
+            ..Row::without_choice(Faction::M26, Mark::Done)
+        });
+    }
+    if own
         && let Some(kidnap) = &view.kidnap
         && space == kidnap.space
     {
@@ -4794,6 +4824,49 @@ mod tests {
                 ("Underground +1 · 1 selected · holding 1 Cash", "not yet"),
             ]
         );
+    }
+
+    /// Infiltrate's button names the cube's Cash on one line, under a row that says the rest (#805).
+    #[test]
+    fn infiltrate_popover_buttons_with_cash_holders_fit() {
+        let mut start = crate::Start {
+            current_card: 14,
+            draw_deck: vec![5],
+            ..crate::Start::standard(1)
+        };
+        let space = start.spaces.iter_mut().find(|s| s.id == "santiago");
+        space.unwrap().cash.push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Police,
+            state: State::Ordinary,
+            cash: 2,
+        });
+        let mut game = start.game().unwrap();
+        for action in ["rally", "infiltrate"] {
+            choose(&mut game, action);
+        }
+        let view = game.observe();
+        // Only the selected row has a button.
+        for (action, button) in [
+            ("remove", "Remove one Police cube · no Cash"),
+            ("remove:holder:1", "Remove one Police cube · holding 2 Cash"),
+            ("replace", "Replace one Police cube · no Cash"),
+            (
+                "replace:holder:1",
+                "Replace one Police cube · holding 2 Cash",
+            ),
+        ] {
+            let action = format!("infiltrate:santiago:{action}");
+            let card = content(&view, "santiago", Some(&action)).unwrap();
+            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{action}");
+            let mut buttons = card.rows.iter().filter_map(|row| row.button.as_deref());
+            assert_eq!(buttons.next(), Some(button));
+            let kinds: Vec<_> = card.rows.iter().map(|row| &*row.kind).collect();
+            assert_eq!(
+                kinds,
+                ["no Cash", "holding 2 Cash", "no Cash", "holding 2 Cash"]
+            );
+        }
     }
 
     /// #803: Garrison, Sweep, Transport and Muscle popovers with mixed bare and distinct Cash

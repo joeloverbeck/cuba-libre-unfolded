@@ -693,122 +693,6 @@ fn guerrillas_that_attack_keep_their_cash() {
     assert_eq!(held(&ambush), [(State::Underground, 1)]);
 }
 
-/// What this build cannot yet do with Cash is refused where it is offered, with that reason,
-/// and leaves the faction another way on (#785, story 54). Where handing the marker to another
-/// piece opens it (R 4.5.2), that is the remedy. Infiltrate (#805) and Kidnap (R 4.3.3, Cash
-/// Ransom) still wait for Cash transfers, while Assault (#804) asks the owner and March (#802)
-/// carries Cash with its Guerrilla.
-#[test]
-fn an_action_that_cash_blocks_is_refused_with_that_reason() {
-    let refused = |played: &Match, action: &str| {
-        let choice = offered(played, action);
-        assert!(!choice.supported, "{action}");
-        assert!(
-            choice.explanation.contains("Cash") && choice.explanation.contains("4.5.2"),
-            "{action}: {}",
-            choice.explanation
-        );
-    };
-
-    // Assault handles Cash holders (#804); with only 1 Police cube in Santiago, AC 6
-    // auto-seizes the single marker onto Police without asking a one-outcome question.
-    let mut start = santiago_holding(&[(State::Active, 1, 1)]);
-    start.eligible = [true, false, false, true];
-    let mut assault = played(&start, &["government:assault"]);
-    assert!(offered(&assault, "assault:santiago:26july").supported);
-    assault.play(&["assault:santiago:26july", "end-assault"]);
-    assert_eq!(assault.now().spaces[SANTIAGO].cash.len(), 1);
-
-    // Infiltrate is still blocked when Santiago's Police holds Cash (#805), naming the Cash
-    // transfer remedy and tagging the space "Cash blocks it".
-    let mut infiltrate_start = santiago_holding(&[(State::Underground, 1, 0)]);
-    infiltrate_start.spaces[SANTIAGO].support = 0;
-    infiltrate_start.spaces[SANTIAGO].cash.push(CashHolder {
-        faction: Faction::Government,
-        kind: Kind::Police,
-        state: State::Ordinary,
-        cash: 1,
-    });
-    let infiltrate_blocked = played(&infiltrate_start, &["march"]);
-    let remedies = |played: &Match, action: &str| offered(played, action).remedies.clone();
-    assert!(!offered(&infiltrate_blocked, "infiltrate").supported);
-    assert!(
-        offered(&infiltrate_blocked, "infiltrate")
-            .explanation
-            .contains("Cash")
-    );
-    assert_eq!(
-        remedies(&infiltrate_blocked, "infiltrate"),
-        ["Government transfers its Cash there"]
-    );
-    // Keep a bare Police in Sierra Maestra so Infiltrate opens and tags Santiago "Cash blocks it".
-    infiltrate_start
-        .spaces
-        .iter_mut()
-        .find(|s| s.id == "sierra-maestra")
-        .unwrap()
-        .pieces
-        .push(group(Faction::Government, Kind::Police, State::Ordinary, 1));
-    let mut infiltrate = played(&infiltrate_start, &["march", "infiltrate"]);
-    let tag = |played: &Match| {
-        let reasons = &played.now().space_reasons;
-        let santiago = reasons.iter().find(|r| r.space == "santiago");
-        santiago.unwrap().reason.clone()
-    };
-    assert_eq!(tag(&infiltrate), "Cash blocks it");
-    let handed_over = "cash-transfer:santiago:government:police:1:to:26july:underground";
-    infiltrate.play(&[handed_over, "infiltrate:santiago:remove"]);
-    assert_eq!(infiltrate.now().spaces[SANTIAGO].cash.len(), 1);
-
-    let start = santiago_holding(&[(State::Underground, 1, 1)]);
-    let to_the_sierra = [
-        "march",
-        "march:origin:santiago",
-        "march:destination:sierra-maestra",
-        "march:group:1:0:cash:1:0",
-    ];
-    let mut march = played(&start, &to_the_sierra);
-    assert!(offered(&march, "march:finish").supported);
-    march.play(&["march:finish"]);
-    let sierra = march
-        .now()
-        .spaces
-        .iter()
-        .find(|s| s.id == "sierra-maestra")
-        .unwrap();
-    assert_eq!(sierra.cash.len(), 1);
-    assert_eq!(sierra.cash[0].cash, 1);
-
-    let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
-    start.spaces[SANTIAGO].cash.push(CashHolder {
-        faction: Faction::Government,
-        kind: Kind::Police,
-        state: State::Ordinary,
-        cash: 1,
-    });
-    let mut kidnap = played(&start, &[]);
-    let menu = offered(&kidnap, "terror:kidnap");
-    assert!(menu.explanation.contains("Cash"));
-    assert_eq!(
-        menu.remedies,
-        ["Choose Terror and transfer the target's Cash"]
-    );
-    kidnap.play(&["terror"]);
-    refused(&kidnap, "kidnap");
-    assert_eq!(
-        remedies(&kidnap, "kidnap"),
-        ["Government transfers its Cash there to another faction"]
-    );
-    let handed_over = "cash-transfer:santiago:government:police:1:to:26july:underground";
-    kidnap.play(&[
-        handed_over,
-        "kidnap",
-        "kidnap:roll",
-        "terror:santiago:opposition",
-        "terror:finish",
-    ]);
-}
-
 /// A Guerrilla holding Cash may be removed at any time in its faction's Operation (R 1.4.1),
 /// March included, and its Cash goes where the removal says (R 4.5.2).
 #[test]
@@ -847,33 +731,6 @@ fn an_incomplete_deck_makes_no_claim_from_a_whole_one() {
     assert_eq!(deck.words.propaganda_left, "1 of 4");
     assert_eq!(deck.next_propaganda, None);
     assert_eq!(deck.words.next_propaganda, "not known");
-}
-
-/// Where the only piece there holds Cash, which this build cannot capture yet, its removal is
-/// refused. A success may take nothing (local policy, #850), so 26July does not depend on the
-/// Cash's owner to go on.
-#[test]
-fn an_attack_finishes_where_only_a_cash_holder_is_left() {
-    let mut start = santiago_holding(&[(State::Underground, 5, 0)]);
-    start.spaces[SANTIAGO].cash.push(CashHolder {
-        faction: Faction::Government,
-        kind: Kind::Police,
-        state: State::Ordinary,
-        cash: 1,
-    });
-    // Seed 5 rolls a 3, and 5 Guerrillas attack.
-    let mut attack = played(&start, &["attack", "attack:santiago", "attack:roll"]);
-    let police = offered(&attack, "attack:remove:government:police");
-    assert!(!police.supported);
-    assert!(
-        police.explanation.contains("holds Cash"),
-        "{}",
-        police.explanation
-    );
-    assert_eq!(police.remedies, ["Government transfers its Cash there"]);
-    attack.play(&["attack:remove-no-more", "attack:finish"]);
-    assert_eq!(attack.now().spaces[SANTIAGO].cash.len(), 1);
-    assert_eq!(attack.now().owner, Faction::Directorio);
 }
 
 /// A removal commits March, which then has to move a Guerrilla (local policy). Because a
@@ -937,6 +794,7 @@ fn assassinate_s_question_is_the_only_way_to_move_the_cash_it_asks_about() {
     start.resources[2] = 3;
     let las_villas = &mut start.spaces[LAS_VILLAS];
     las_villas.pieces = vec![
+        group(Faction::Government, Kind::Police, State::Ordinary, 1),
         group(Faction::Directorio, Kind::Guerrilla, State::Underground, 3),
         group(Faction::Syndicate, Kind::Guerrilla, State::Active, 1),
     ];
@@ -956,51 +814,11 @@ fn assassinate_s_question_is_the_only_way_to_move_the_cash_it_asks_about() {
         ],
     );
     assert!(offered(&terror, beside).supported);
-    terror.play(&["directorio:assassinate:target:syndicate:active:1"]);
+    terror.play(&["directorio:assassinate:target:syndicate:active"]);
     assert_eq!(terror.now().owner, Faction::Syndicate);
     let choices = &terror.now().choices;
     assert!(choices.iter().all(|choice| choice.action() != beside));
     assert!(choices.iter().any(|choice| choice.supported));
-}
-
-/// Infiltrate takes Police before Troops (R 4.3.1). Where that cube holds Cash, which this build
-/// does not commandeer yet, the space says so, and with no other cube in reach the offer does.
-#[test]
-fn infiltrate_says_when_cash_is_what_blocks_it() {
-    let mut start = santiago_holding(&[(State::Underground, 2, 0)]);
-    start.spaces[SANTIAGO].cash.push(CashHolder {
-        faction: Faction::Government,
-        kind: Kind::Police,
-        state: State::Ordinary,
-        cash: 1,
-    });
-    // Sierra Maestra, beside Santiago, has another cube to take.
-    let sierra = start.spaces.iter().position(|s| s.id == "sierra-maestra");
-    let troops = group(Faction::Government, Kind::Troops, State::Ordinary, 1);
-    start.spaces[sierra.unwrap()].pieces.push(troops);
-    let march = played(&start, &["march", "infiltrate"]);
-    let reasons = &march.now().space_reasons;
-    let santiago = reasons.iter().find(|r| r.space == "santiago").unwrap();
-    assert!(santiago.reason.contains("Cash"), "{}", santiago.reason);
-    assert!(offered(&march, "infiltrate:sierra-maestra:remove").supported);
-
-    for space in &mut start.spaces {
-        if space.id != "santiago" {
-            space.pieces.retain(|p| p.faction != Faction::Government);
-            space.pieces.retain(|p| p.faction != Faction::M26);
-        }
-    }
-    let march = played(&start, &["march"]);
-    let infiltrate = offered(&march, "infiltrate");
-    assert!(!infiltrate.supported);
-    // In the hands of a Guerrilla there, the Cash leaves the Police to be taken.
-    assert_eq!(infiltrate.refusal, Some(Refusal::EarlierStep));
-    assert_eq!(infiltrate.remedies, ["Government transfers its Cash there"]);
-    assert!(
-        infiltrate.explanation.contains("holds Cash"),
-        "{}",
-        infiltrate.explanation
-    );
 }
 
 /// A March into an economic center costs nothing (R 3.3.2), even when the Guerrilla carries
@@ -1043,11 +861,11 @@ fn infiltrate_is_supported_when_the_free_march_carries_cash() {
     assert_eq!(ec.cash.len(), 1);
 }
 
-/// The same where the cube holds the Cash. 26July's one Guerrilla is in Santiago, from where a
+/// A cube that holds Cash can be replaced too (#805). 26July's one Guerrilla is in Santiago, from where a
 /// March costs 1, and it has nothing. In place of Sierra Maestra's Troop, Infiltrate would put one
 /// that Marches into the economic center beside it for nothing (R 3.3.2, 4.3.1).
 #[test]
-fn infiltrate_says_when_the_free_march_needs_a_troop_that_holds_cash() {
+fn an_infiltrate_of_a_troop_that_holds_cash_gives_a_penniless_march_its_move() {
     let mut start = Start::prepared(5);
     start.resources = [0; 4];
     let troop = CashHolder {
@@ -1067,29 +885,24 @@ fn infiltrate_says_when_the_free_march_needs_a_troop_that_holds_cash() {
             _ => vec![],
         };
     }
-    assert!(offered(&played(&start, &["march"]), "infiltrate").supported);
-
     let sierra = start.spaces.iter_mut().find(|s| s.id == "sierra-maestra");
     sierra.unwrap().cash.push(troop);
-    let held = played(&start, &["march"]);
-    let infiltrate = offered(&held, "infiltrate");
-    assert!(!infiltrate.supported && infiltrate.explanation.contains("holds Cash"));
-    assert_eq!(infiltrate.refusal, Some(Refusal::CashBlocked));
-    assert!(infiltrate.remedies.is_empty(), "nobody there could take it");
-
-    // With a Guerrilla there to take the Cash, and Resources that Syndicate could give for
-    // another March, both ways out are named.
-    let sierra = start.spaces.iter_mut().find(|s| s.id == "sierra-maestra");
-    let taker = group(Faction::Directorio, Kind::Guerrilla, State::Underground, 1);
-    sierra.unwrap().pieces.push(taker);
-    start.resources = [0, 0, 0, 5];
-    let march = played(&start, &["march"]);
-    let infiltrate = offered(&march, "infiltrate");
-    assert_eq!(infiltrate.refusal, Some(Refusal::NeedsTransfer));
-    let [resources, cash] = &infiltrate.remedies[..] else {
-        panic!("{:?}", infiltrate.remedies);
-    };
-    assert!(resources.contains("transfer") && cash == "Government transfers its Cash there");
+    let mut march = played(&start, &["march"]);
+    assert!(offered(&march, "infiltrate").supported);
+    // No other Guerrilla or cube is there to take the Troop's Cash, so Government is not asked. The
+    // Guerrilla that replaces it commandeers it, and carries it on.
+    march.play(&[
+        "infiltrate",
+        "infiltrate:sierra-maestra:replace",
+        "march:origin:sierra-maestra",
+        "march:destination:ec-oriente-sierra",
+        "march:group:1:0:cash:1:0",
+        "march:finish",
+    ]);
+    let mut spaces = march.now().spaces.iter();
+    let center = spaces.find(|s| s.id == "ec-oriente-sierra").unwrap();
+    let held: Vec<_> = center.cash.iter().map(|c| (c.faction, c.cash)).collect();
+    assert_eq!(held, [(Faction::M26, 1)]);
 }
 
 /// The same for one space of the open Infiltrate: La Habana's Cash-holding Guerrilla can

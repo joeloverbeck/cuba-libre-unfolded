@@ -152,39 +152,28 @@ pub(super) fn havana_with_two_cash_holders() -> cuba_libre_unfolded::Start {
     start
 }
 
-/// Government can transfer every marker it holds in Havana to the same Guerrilla
-/// (R 4.5.2). Neither holder's transfer by itself opens Kidnap.
+/// "Transfer 1 Cash marker to a 26July Guerrilla there" (R 4.3.3): Government's other marker stays.
 #[test]
-fn the_cash_remedy_can_take_two_transfers() {
-    use super::{
-        any_role::{offered, open},
-        m26_march::playing,
-    };
-    let mut game = playing(havana_with_two_cash_holders());
-    game.play(&["terror"]);
-    let action = "kidnap:havana:government";
-    for receiver in ["underground", "underground:1"] {
-        let row = offered(&game, action);
-        assert!(!row.supported);
-        assert_eq!(
-            row.remedies,
-            ["Government transfers its Cash there to another faction"]
-        );
-        game.play(&[&format!(
-            "cash-transfer:havana:government:troops:1:to:26july:{receiver}"
-        )]);
+fn a_ransom_takes_one_marker_of_two() {
+    use super::{any_role::open, m26_march::playing};
+    let mut start = havana_with_two_cash_holders();
+    start.resources[Faction::M26.index()] = 1;
+    let mut game = playing(start);
+    game.play(&["terror", "kidnap:havana:government"]);
+    assert!(!open(&game, "kidnap:roll"));
+    game.play(&["kidnap:ransom:government:troops:1:to:26july:underground"]);
+    let havana = game.now().spaces.iter().find(|s| s.id == "havana").unwrap();
+    for faction in [Faction::Government, Faction::M26] {
+        let held = havana.cash.iter().filter(|held| held.faction == faction);
+        assert_eq!(held.map(|held| held.cash).sum::<u8>(), 1, "{faction:?}");
     }
-    assert!(open(&game, action));
 }
 
-/// R 4.3.3, Cash Ransom, including Government (Ruhnke, thread 1599638).
-/// A transfer between Open and Roll can change which target would pay Cash.
+/// Kidnap takes Cash from the target that holds some when it is carried out (R 4.3.3), so a transfer
+/// after it opens changes the roll to a ransom. The other target still pays by the die.
 #[test]
-fn only_the_target_holding_cash_is_blocked_even_after_opening() {
-    use super::{
-        any_role::{offered, open},
-        m26_march::playing,
-    };
+fn a_transfer_after_kidnap_opens_changes_what_it_takes() {
+    use super::{any_role::open, m26_march::playing};
     use cuba_libre_unfolded::{CashHolder, Group, Kind, State};
     let mut start = havana();
     let city = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
@@ -200,24 +189,24 @@ fn only_the_target_holding_cash_is_blocked_even_after_opening() {
         state: State::Ordinary,
         cash: 1,
     });
-    let mut game = playing(start);
-    game.play(&["terror"]);
-    let blocked = |c: &cuba_libre_unfolded::Choice| {
-        assert!(!c.supported && c.explanation.contains("holds Cash"));
-        assert!(!c.explanation.to_lowercase().contains("not built yet"));
-        assert!(c.preview.is_none());
+    // A ransom brings no Resources, so 26July needs its own for the Terror.
+    start.resources[Faction::M26.index()] = 1;
+    let ransom = "kidnap:ransom:syndicate:underground:1:to:26july:underground";
+    let stakes = |game: &super::random_play::Match| {
+        game.now().kidnap_stakes.as_ref().map(|stakes| stakes.cash)
     };
-    blocked(offered(&game, "kidnap:havana:government"));
-    game.play(&[
-        "kidnap:havana:syndicate",
-        "cash-transfer:havana:government:police:1:to:syndicate:underground",
-    ]);
-    blocked(offered(&game, "kidnap:roll"));
-    assert!(game.now().kidnap_stakes.is_none());
-    game.play(&["kidnap:cancel"]);
-    blocked(offered(&game, "kidnap:havana:syndicate"));
-    assert!(open(&game, "kidnap:havana:government"));
-    assert_eq!(game.now().resources, [2, 0, 5, 15]);
+    let mut game = playing(start);
+    game.play(&["terror", "kidnap:havana:syndicate"]);
+    assert_eq!((open(&game, "kidnap:roll"), stakes(&game)), (true, Some(0)));
+    game.play(&["cash-transfer:havana:government:police:1:to:syndicate:underground"]);
+    assert_eq!(
+        (open(&game, "kidnap:roll"), stakes(&game)),
+        (false, Some(1))
+    );
+    assert!(open(&game, ransom));
+    game.play(&["kidnap:cancel", "kidnap:havana:government"]);
+    assert_eq!((open(&game, "kidnap:roll"), stakes(&game)), (true, Some(0)));
+    assert!(!open(&game, ransom));
 }
 
 /// R 3.3.4, 4.3.3. An EC costs nothing even on a roll that pays nothing.
@@ -770,7 +759,7 @@ fn admission_refuses_an_impossible_opened_kidnap() {
     }
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(
-        record["payload"]["position"]["operations"][0]["steps"]["Terror"]["activity"]["Kidnap"]["open"]
+        record["payload"]["position"]["operations"][0]["steps"]["Terror"]["activity"]["Kidnap"]["Open"]
             ["space"],
         "santiago"
     );

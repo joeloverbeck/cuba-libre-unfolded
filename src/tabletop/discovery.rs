@@ -779,15 +779,6 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
     let transfer = remedy() == "Request a Resource transfer";
     let unavailable = |name: &str| ("UNAVAILABLE", format!("{name} is unavailable"));
     let of_limited = row.explanation.contains("A Limited Operation takes no");
-    if let Some(reason) = row.part(crate::Gist::CashBlocks) {
-        assert!(reason.contains("Cash"), "{reason}");
-        if row.remedies.is_empty() {
-            return Some(("UNAVAILABLE", "Cash blocks it".into()));
-        }
-        if remedy().ends_with("transfers its Cash there") {
-            return Some(("NOT YET", remedy()));
-        }
-    }
     Some(match row.action() {
         "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
         | "attack:finish" => ("PAY FIRST", "Pay for one space first".into()),
@@ -883,13 +874,6 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
         "terror:kidnap" if row.explanation.contains("No qualifying Kidnap space") => {
             unavailable("Kidnap")
         }
-        "terror:kidnap" if row.explanation.contains("Every possible target holds Cash") => (
-            "NOT YET",
-            "Choose Terror and transfer the target's Cash".into(),
-        ),
-        "kidnap:roll" if row.explanation.contains("holds Cash") => {
-            ("NOT YET", "The target gives away all its Cash here".into())
-        }
         "terror:kidnap" => (
             "OFFERED ONCE TERROR IS CHOSEN",
             "Kidnap is offered once Terror is chosen".into(),
@@ -904,7 +888,6 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
                 false => "Choose other cubes first".into(),
             },
         ),
-        "bribe:commit" if remedy() == "Clear Bribe's selection" => ("NOT YET", remedy()),
         "bribe:commit" => ("CHOOSE FIRST", "Choose a second piece first".into()),
         "profit:commit" => (
             "CHOOSE FIRST",
@@ -1459,9 +1442,10 @@ fn a_refused_row_says_why_where_no_walk_goes() {
         }
     };
 
-    // Transferring Cash to the selected payer after opening refuses the roll. The
-    // owner can transfer it away, so the button must name that remedy.
+    // 26July opens Kidnap without Resources, since the roll would pay for its Terror. Cash that then
+    // comes to the payer makes it a ransom, which brings none (R 4.3.3).
     let mut blocked = Game::opening();
+    blocked.resources[Faction::M26.index()] = 0;
     let city = blocked
         .spaces
         .iter_mut()
@@ -1482,65 +1466,14 @@ fn a_refused_row_says_why_where_no_walk_goes() {
     }
     reads(
         &blocked,
-        "Cash blocks the roll",
+        "a ransom without Resources",
         &[(
-            "kidnap:roll",
-            ("NOT YET", "The target gives away all its Cash here"),
+            "kidnap:ransom",
+            ("NEED FUNDS", "Request a Resource transfer"),
         )],
     );
     let mut rows = RefusedRows::new();
     read_refused_rows(&mut rows, &blocked.observe());
-    assert!(rows.values().all(Option::is_none), "{rows:?}");
-    blocked.apply("kidnap:cancel").unwrap();
-    blocked.apply("back-to-choice").unwrap();
-    reads(
-        &blocked,
-        "Cash blocks every target",
-        &[(
-            "terror:kidnap",
-            ("NOT YET", "Choose Terror and transfer the target's Cash"),
-        )],
-    );
-    read_refused_rows(&mut rows, &blocked.observe());
-    assert!(rows.values().all(Option::is_none), "{rows:?}");
-
-    // Infiltrate's only target holds Cash with no receiver in the Province (R 4.3.1, 4.5.2; #805).
-    let mut start = crate::Start::prepared(5);
-    for space in &mut start.spaces {
-        match space.id.as_str() {
-            "matanzas" => {
-                space.pieces = vec![crate::Group {
-                    faction: Faction::Government,
-                    kind: Kind::Police,
-                    state: State::Ordinary,
-                    count: 1,
-                }];
-                space.cash.push(crate::CashHolder {
-                    faction: Faction::Government,
-                    kind: Kind::Police,
-                    state: State::Ordinary,
-                    cash: 1,
-                });
-            }
-            "la-habana" => {
-                space.pieces = vec![crate::Group {
-                    faction: Faction::M26,
-                    kind: Kind::Guerrilla,
-                    state: State::Underground,
-                    count: 1,
-                }];
-            }
-            _ => space.pieces.clear(),
-        }
-    }
-    let mut held = start.game().unwrap();
-    held.apply("march").unwrap();
-    reads(
-        &held,
-        "no Cash receiver",
-        &[("infiltrate", ("UNAVAILABLE", "Cash blocks it"))],
-    );
-    read_refused_rows(&mut rows, &held.observe());
     assert!(rows.values().all(Option::is_none), "{rows:?}");
 
     // Without a Guerrilla: 26July at the opening, and Directorio.
@@ -2714,10 +2647,10 @@ fn a_waiting_request_takes_the_place_of_every_attack_instruction() {
     }
 }
 
-/// Where only a piece holding Cash is left to remove, which this build cannot do yet, the
-/// instruction points at the way on and not at a removal that is refused (#787). Seed 5 rolls a 3.
+/// A piece holding Cash is one to remove like any other, and the instruction says so where it is
+/// the only one (R 3.3.3, 4.5.2). Seed 5 rolls a 3.
 #[test]
-fn an_attack_left_with_a_cash_holder_is_told_how_to_go_on() {
+fn an_attack_left_with_a_cash_holder_may_remove_it() {
     use crate::{CashHolder, Group, Kind, State};
     let mut start = crate::Start::prepared(5);
     start.resources[1] = 1;
@@ -2749,7 +2682,7 @@ fn an_attack_left_with_a_cash_holder_is_told_how_to_go_on() {
     };
     assert_eq!(
         line.words.replace('\n', " "),
-        "Only pieces that hold Cash are left to remove in Santiago de Cuba. Choose Remove nothing here."
+        "Choose up to 2 enemy pieces to remove in Santiago de Cuba, or none."
     );
 }
 
@@ -3197,9 +3130,10 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    // Game 425 has a paid Rally whose Base exchange returns Cash; 337 has Garrison carrying Cash;
-    // 2729 has Sweep carrying Cash — multi-step sequences that few random games reach.
-    let seeds: Vec<u64> = (0..220).chain([337, 425, 2729]).collect();
+    // What few random games reach: game 337 has Garrison carrying Cash, 905 a paid Rally whose Base
+    // exchange returns Cash, 925 Kidnap's ransom after an Infiltrate that takes Cash, and 1341 The
+    // Twelve returning a Guerrilla that holds Cash.
+    let seeds: Vec<u64> = (0..220).chain([337, 905, 925, 1341]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3217,8 +3151,11 @@ fn drawn_results_are_what_changed_on_the_board() {
         let mut drawn = BTreeSet::new();
         // The DONE list that the panel showed last, and the action it belonged to.
         let mut last = (None, vec![]);
-        // What Attack changed since it paid for its last space, which its one item tells.
-        let mut attacked = Change::new();
+        // What Attack changed since it paid for its last space, which the items after the DONE list
+        // of then tell: one for the space, and one for each Cash that it took there.
+        let mut attacked = (vec![], Change::new());
+        // What an action changed up to its question about Cash, which hides the DONE list.
+        let mut asked = Change::new();
         for _ in 0..500 {
             let view = game.observe();
             let Some(action) = explore::pick_any(&view, &mut picks) else {
@@ -3235,7 +3172,11 @@ fn drawn_results_are_what_changed_on_the_board() {
             explore::choose(&mut game, &action);
             let after = game.observe();
             // A mode may have hidden the list, so what is new is what the last one had not.
-            let mut old = last.1.clone();
+            let attacks = action.starts_with("attack:") && action != "attack:finish";
+            if attacks && commit.space().is_some() {
+                attacked = (last.1.clone(), Change::new());
+            }
+            let mut old = if attacks { &attacked.0 } else { &last.1 }.clone();
             let mut done = done_results(&after);
             done.retain(|item| match old.iter().position(|was| was == item) {
                 Some(at) => {
@@ -3247,24 +3188,30 @@ fn drawn_results_are_what_changed_on_the_board() {
             // Profit's item says later whether its Cash still lies where Profit put it.
             done.retain(|item| action == "profit:commit" || !item.text.starts_with("Profit · "));
             let change = board_change(&view, &after);
-            let attacks = action.starts_with("attack:") && action != "attack:finish";
             if attacks {
-                if commit.space().is_some() {
-                    attacked.clear();
+                // The Guerrillas that a roll or an Ambush turns keep their Cash, which no line tells.
+                let turns = ["attack:roll", "attack:ambush"].map(|step| action.starts_with(step));
+                let told = |key: &&(String, String, bool)| !(key.2 && turns.contains(&true));
+                for (key, n) in change.iter().filter(|(key, _)| told(key)) {
+                    *attacked.1.entry(key.clone()).or_default() += n;
                 }
-                for (key, n) in &change {
-                    *attacked.entry(key.clone()).or_default() += n;
-                }
-                attacked.retain(|_, n| *n != 0);
+                attacked.1.retain(|_, n| *n != 0);
             }
-            let whole = if attacks { &attacked } else { &change };
+            // A Cash transfer is no part of what is done: only its commit lists it.
+            let transfers = action.starts_with("cash-transfer:");
+            if !transfers {
+                for (key, n) in &change {
+                    *asked.entry(key.clone()).or_default() += n;
+                }
+                asked.retain(|_, n| *n != 0);
+            }
+            let whole = if attacks { &attacked.1 } else { &asked };
             for (list, items, change) in [
                 ("ON COMMIT", commit.on_commit(), &change),
                 ("DONE", &done[..], whole),
             ] {
                 let lines = || items.iter().filter_map(|item| item.piece_lines()).flatten();
-                // A Cash transfer is no part of what is done: only its commit lists it.
-                let elsewhere = action.starts_with("cash-transfer:") && list == "DONE";
+                let elsewhere = transfers && list == "DONE";
                 let undrawn = action == "profit:commit" && lines().next().is_none();
                 if items.is_empty() || elsewhere || undrawn {
                     continue;
@@ -3298,6 +3245,9 @@ fn drawn_results_are_what_changed_on_the_board() {
                 }
             }
             wrong.extend(choice::misdrawn(commit.on_commit(), &done));
+            if after.cash_question.is_none() {
+                asked.clear();
+            }
         }
         (wrong, drawn)
     });
@@ -3316,18 +3266,22 @@ fn drawn_results_are_what_changed_on_the_board() {
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
     // What places, moves or returns Cash. No DONE list has a transfer or a returned piece;
-    // Assassinate, paid Rally Base exchange, and Syndicate's March (Syndicate starts with no
+    // Assassinate, paid Rally Base exchange, Sweep and Syndicate's March (Syndicate starts with no
     // Guerrillas on the map) have their own worked test below.
     for kind in [
         "fangio",
         "profit",
         "reprisal",
         "garrison",
-        "sweep",
         "transport",
         "muscle",
         "assault",
         "air-strike",
+        "attack",
+        "bribe",
+        "infiltrate",
+        "kidnap",
+        "the-twelve",
         "26July's March",
         "Directorio's March",
     ] {
@@ -3421,7 +3375,13 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         "terror:camaguey-province",
         "directorio:assassinate",
         "directorio:assassinate:space:camaguey-province",
-        "directorio:assassinate:target:government:troops:1",
+    ] {
+        explore::choose(&mut assassinate, action);
+    }
+    // The questions about Cash hide the DONE list, which had the Terror.
+    let terror_done = done_results(&assassinate.observe());
+    for action in [
+        "directorio:assassinate:target:government:troops",
         "directorio:assassinate:cash:remove",
     ] {
         explore::choose(&mut assassinate, action);
@@ -3795,10 +3755,7 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
 
     for (mut game, action) in [
         (rally, "rally:sierra-maestra:place:4"),
-        (
-            assassinate,
-            "directorio:assassinate:commandeer:directorio:active",
-        ),
+        (assassinate, "directorio:assassinate:cash:remove"),
         (paid_rally_cash, "paid-rally:exchange:commit"),
         (syndicate_march, "march:finish"),
         (activated_march, "march:resolve-plan"),
@@ -3820,7 +3777,7 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         explore::choose(&mut game, action);
         let after = game.observe();
         let mut done = done_results(&after);
-        done.retain(|item| !old.contains(item));
+        done.retain(|item| !old.contains(item) && !terror_done.contains(item));
         let change = board_change(&before, &after);
         assert!(!change.is_empty(), "{action}");
         for items in [commit.on_commit(), &done] {
@@ -3847,8 +3804,7 @@ fn done_results(view: &Observation) -> Vec<crate::ResultItem> {
         .filter(|list| list.commit.is_none());
     done.flat_map(|list| list.results).collect()
 }
-/// The rows of a group of which only some hold Cash stay on one line, beside the status of the one
-/// that is refused, and so does the commit button. Directorio's and Syndicate's Guerrillas have the
+/// The choices of a group of which only some hold Cash stay on one line of the commit button. Directorio's and Syndicate's Guerrillas have the
 /// longest names.
 #[test]
 fn attack_targets_with_and_without_cash_fit_on_one_line() {
@@ -3883,7 +3839,7 @@ fn attack_targets_with_and_without_cash_fit_on_one_line() {
         explore::choose(&mut game, action);
     }
     let view = game.observe();
-    let holders = |c: &&crate::Choice| c.action().ends_with(":holder");
+    let holders = |c: &&crate::Choice| c.action().contains(":holder:");
     assert_eq!(view.choices.iter().filter(holders).count(), 4);
     assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
 }
@@ -3974,19 +3930,76 @@ fn assassinate_choices_with_and_without_cash_fit_on_one_line() {
         }
         check(&game);
         for target in game.observe().choices {
-            let holder = target.action();
-            let numbered = holder.ends_with(|end: char| end.is_ascii_digit());
-            if !(numbered && holder.starts_with("directorio:assassinate:target:")) {
+            if !target
+                .action()
+                .starts_with("directorio:assassinate:target:")
+            {
+                continue;
+            }
+            let mut game = game.clone();
+            explore::choose(&mut game, target.action());
+            check(&game);
+            if game.observe().cash_question.is_none() {
                 continue;
             }
             assassinated += 1;
-            let mut game = game.clone();
-            explore::choose(&mut game, holder);
-            check(&game);
             explore::choose(&mut game, "directorio:assassinate:cash:remove");
             check(&game);
         }
     }
-    assert_eq!(assassinated, 4 + 2 + 4 + 1);
+    // The four holders that are alike are one choice.
+    assert_eq!(assassinated, 4 + 2 + 1 + 1);
     assert_eq!(wrong, [""; 0]);
+}
+
+/// Each way to take a ransom names the piece that loses the Cash and the Guerrilla that takes it on
+/// one line of its row, and the latter on one line of the commit button, also where both faces and
+/// amounts tell them apart (R 4.3.3, 4.5.2).
+#[test]
+fn ransom_choices_fit_on_one_line() {
+    use crate::{CashHolder, Group, Kind, State};
+    use Faction::{M26, Syndicate};
+    use State::{Active, Open, Underground};
+    let mut start = Start::standard(1);
+    // Operation Fisherman prints 26July first.
+    start.current_card = 14;
+    start.draw_deck.retain(|card| *card != 14);
+    let space = start.spaces.iter_mut().find(|s| s.id == "las-villas");
+    let space = space.unwrap();
+    space.pieces = [
+        (M26, Kind::Guerrilla, Underground, 2),
+        (M26, Kind::Guerrilla, Active, 1),
+        (Syndicate, Kind::Guerrilla, Underground, 2),
+        (Syndicate, Kind::Casino, Open, 1),
+    ]
+    .map(|(faction, kind, state, count)| Group {
+        faction,
+        kind,
+        state,
+        count,
+    })
+    .to_vec();
+    space.cash = [(M26, 1), (Syndicate, 2), (Syndicate, 1)]
+        .map(|(faction, cash)| CashHolder {
+            faction,
+            kind: Kind::Guerrilla,
+            state: Underground,
+            cash,
+        })
+        .to_vec();
+    let mut game = start.game().unwrap();
+    for action in ["terror", "kidnap:las-villas:syndicate"] {
+        explore::choose(&mut game, action);
+    }
+    let view = game.observe();
+    let ransoms = |c: &&crate::Choice| c.action().starts_with("kidnap:ransom:");
+    let labels: Vec<_> = view.choices.iter().filter(ransoms).collect();
+    let mut labels: Vec<_> = labels.iter().map(|c| &*c.label).collect();
+    labels.sort_unstable();
+    let from = ["(1 Cash)", "(2 Cash)"].map(|held| {
+        ["Active", "Underground", "Underground (1 Cash)"]
+            .map(|to| format!("Underground {held} → 26July {to}"))
+    });
+    assert_eq!(labels, from.concat());
+    assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
 }

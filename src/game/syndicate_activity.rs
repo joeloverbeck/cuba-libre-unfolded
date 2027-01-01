@@ -22,7 +22,7 @@ impl SyndicateActivity {
         match self {
             Self::Profit(ProfitState::Committed(_)) => Some(SpecialActivity::Profit),
             Self::Muscle(MuscleState::Committed(_)) => Some(SpecialActivity::Muscle),
-            Self::Bribe(BribeState::Committed(_)) => Some(SpecialActivity::Bribe),
+            Self::Bribe(BribeState::Committed { .. }) => Some(SpecialActivity::Bribe),
             Self::Unused | Self::Profit(_) | Self::Muscle(_) | Self::Bribe(_) => None,
         }
     }

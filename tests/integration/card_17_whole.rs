@@ -1131,26 +1131,24 @@ fn families(
         return match *words.as_slice() {
             // Opening it, and what is still being selected.
             [_] | ["profit" | "muscle" | "bribe", "commit" | "clear"] => base(),
+            ["kidnap", "ransom", ..] => part("takes Cash"),
             ["kidnap", _, _] => base(),
             ["kidnap", "roll"] => match view.kidnap_stakes.as_ref().unwrap().target {
                 Government => part("takes Resources from Government"),
                 Syndicate => part("takes Resources from Syndicate"),
                 _ => Err("Invalid Kidnap target".into()),
             },
-            ["infiltrate", _, "replace"] => part("replaces a cube"),
-            ["infiltrate", _, "remove"] => part("removes a cube"),
+            // Where the Cash of a removed piece goes (R 4.5.2).
+            ["infiltrate" | "bribe" | "air-strike", "cash" | "take", ..] => Ok(vec![]),
+            ["infiltrate", _, "replace", ..] => part("replaces a cube"),
+            ["infiltrate", _, "remove", ..] => part("removes a cube"),
             ["attack", "ambush", ..] | ["subvert", _] | ["transport", "move", ..] => base(),
             ["air-strike", "strike", _, _, "guerrilla", ..] => part("removes a Guerrilla"),
             ["air-strike", "strike", _, _, "base"] => part("removes a Base"),
             ["air-strike", "strike", _, _, "casino"] => part("closes a Casino"),
-            ["air-strike", "cash", ..] => Ok(vec![]),
             ["reprisal", "here", _] => part("finds no Guerrilla"),
             ["reprisal", "move", ..] => part("relocates a Guerrilla"),
-            [
-                "assassinate",
-                "cancel" | "space" | "cash" | "commandeer",
-                ..,
-            ] => Ok(vec![]),
+            ["assassinate", "cancel" | "space" | "cash" | "take", ..] => Ok(vec![]),
             ["assassinate", "target", ..] => base(),
             ["profit", "place", _, "government", "troops", ..] => part("under Troops"),
             ["profit", "place", _, "government", "police", ..] => part("under Police"),
@@ -1159,7 +1157,7 @@ fn families(
             ["profit", "place", _, "syndicate", ..] => part("under a Syndicate Guerrilla"),
             ["profit", "close", _, "casino", _] => part("closes a Casino"),
             ["profit", "close", ..] => part("removes Syndicate Cash"),
-            ["bribe", "remove", _, "troops" | "police"] => part("removes cubes"),
+            ["bribe", "remove", _, "troops" | "police", ..] => part("removes cubes"),
             ["bribe", "remove", _, "26july-base"] => part("removes a Base"),
             ["bribe", "remove", ..] => part("removes a Guerrilla"),
             ["bribe", "flip", ..] => part("flips a Guerrilla"),
@@ -1241,7 +1239,8 @@ fn families(
             Ok(found)
         }
         // Attack: what it removes. Its roll is an outcome.
-        ["attack", "remove", _, piece] => match piece {
+        ["attack", "cash" | "take", ..] => Ok(vec![]),
+        ["attack", "remove", _, piece, ..] => match piece {
             "troops" => named("removes Troops"),
             "police" => named("removes Police"),
             "active" | "underground" => named("removes a Guerrilla"),
@@ -1253,20 +1252,12 @@ fn families(
             let attack = view.attack.as_ref().and_then(|attack| attack.open_space());
             let attacked = attack.expect("a success ends in an open space");
             let removed = &attacked.result.as_ref().unwrap().removed;
-            // Its faction has a Guerrilla or cube without Cash, which nothing protects.
+            // Its faction has a Guerrilla or cube, which nothing protects.
             let there = space(view, &attacked.space);
             let more = |first: &Group| {
                 let loose = [Kind::Guerrilla, Kind::Troops, Kind::Police];
-                let pieces = there
-                    .pieces
-                    .iter()
-                    .filter(|g| g.faction == first.faction && loose.contains(&g.kind));
-                let pieces: usize = pieces.map(|g| usize::from(g.count)).sum();
-                let holders = there
-                    .cash
-                    .iter()
-                    .filter(|held| held.faction == first.faction);
-                pieces > holders.count()
+                let mut pieces = there.pieces.iter();
+                pieces.any(|g| g.faction == first.faction && loose.contains(&g.kind))
             };
             match removed.last() {
                 None => named("stops before the first piece"),
@@ -1519,9 +1510,10 @@ fn pays_for_a_space(turn: &Turn, action: &str) -> bool {
 fn commits_activity(action: &str) -> bool {
     let action = action.strip_prefix("directorio:").unwrap_or(action);
     match *action.split(':').collect::<Vec<_>>().as_slice() {
-        ["profit" | "muscle" | "bribe", "commit"] | ["kidnap", "roll"] => true,
+        ["profit" | "muscle" | "bribe", "commit"] | ["kidnap", "roll" | "ransom", ..] => true,
+        ["infiltrate", "cash" | "take", ..] => false,
         ["attack", "ambush", ..] => true,
-        ["infiltrate", _, _] | ["transport", "move", ..] | ["air-strike", "strike", ..] => true,
+        ["infiltrate", _, _, ..] | ["transport", "move", ..] | ["air-strike", "strike", ..] => true,
         ["reprisal", "here" | "move", ..] | ["assassinate", "target", ..] => true,
         ["subvert", id] => id != "cancel",
         _ => false,
@@ -1532,9 +1524,6 @@ fn commits_activity(action: &str) -> bool {
 pub(super) struct Built {
     /// The texts of the card's Event that it plays, as `menu` names them.
     pub(super) events: &'static [&'static str],
-    /// Whether every action removes a piece that holds Cash (R 4.5.2), which #804 and #805 bring;
-    /// turning and moving Cash holders are complete (#800, #802, #803).
-    pub(super) moves_cash: bool,
 }
 
 /// A card read into cells as it is played, with everything found wrong on the way.
@@ -1677,7 +1666,6 @@ impl Reader {
                     name.starts_with("Event") && !events.contains(&name.as_str())
                 }))
         });
-        let held = view.spaces.iter().any(|space| !space.cash.is_empty());
         for (what, text) in built
             .map(|c| (c.action(), &c.explanation))
             .chain(reasons.map(|r| ("a space", r)))
@@ -1691,8 +1679,7 @@ impl Reader {
                 "not built yet",
                 "not supported",
             ] {
-                let of_cash = !self.built.moves_cash && held && text.contains("cash");
-                if text.contains(blame) && !of_cash {
+                if text.contains(blame) {
                     self.fault(
                         Rule::Playable,
                         format!("the refusal of {what} blames the build: {text}"),
@@ -1701,7 +1688,7 @@ impl Reader {
             }
         }
         let compared = self.compared(view);
-        self.compares(self.without_what_waits_for_cash(compared, view));
+        self.compares(compared);
         for choice in &supported {
             let action = choice.action();
             self.checks_transfer(choice.owner, action);
@@ -1745,49 +1732,6 @@ impl Reader {
                 }]
             }
         }
-    }
-
-    /// `compared` without the missing choices that #804 and #805 bring: turning and moving Cash
-    /// holders are complete (#800, #802, #803), while removals and Seizure still wait for Cash
-    /// handling (R 4.5.2; local policy, "Actions that Cash blocks"). Such a choice has to be
-    /// refused with that reason, in its row or on its space, and Cash has to lie on the map: in
-    /// the space it names or where the piece comes from. That is any space for Infiltrate, whose
-    /// March may start anywhere.
-    fn without_what_waits_for_cash(
-        &self,
-        mut compared: Vec<Compared>,
-        view: &Observation,
-    ) -> Vec<Compared> {
-        if self.built.moves_cash || compared.iter().all(|c| c.legal.is_subset(&c.offered)) {
-            return compared;
-        }
-        let mut waiting = view.clone();
-        for choice in &mut waiting.choices {
-            choice.supported |= choice.explanation.contains("holds Cash")
-                || choice.explanation.contains("hold Cash");
-        }
-        let waiting = self.compared(&waiting);
-        let tags = view.space_reasons.iter();
-        let tags = tags.filter(|tag| tag.reason.starts_with("Cash "));
-        let tags: BTreeSet<&str> = tags.map(|tag| tag.space.as_str()).collect();
-        let from = self.turn.as_ref().map(|turn| turn.from.as_str());
-        for (at, compared) in compared.iter_mut().enumerate() {
-            let Compared {
-                what,
-                offered,
-                legal,
-            } = compared;
-            legal.retain(|choice| {
-                let named = choice.split(':').next().unwrap();
-                let anywhere = what.ends_with(": infiltrate");
-                let is_space = !anywhere && view.spaces.iter().any(|s| s.id == named);
-                let here = |s: &Space| !is_space || s.id == named || Some(s.id.as_str()) == from;
-                let held = view.spaces.iter().any(|s| here(s) && !s.cash.is_empty());
-                let told = waiting[at].offered.contains(choice) || tags.contains(named);
-                offered.contains(choice) || !(held && told)
-            });
-        }
-        compared
     }
 
     /// Counts each comparison and keeps those that differ.
@@ -1950,7 +1894,9 @@ impl Reader {
             }
         };
         match *action.split(':').collect::<Vec<_>>().as_slice() {
-            ["kidnap", "roll"] => turn.from = before.kidnap_stakes.as_ref().unwrap().space.clone(),
+            ["kidnap", "roll" | "ransom", ..] => {
+                turn.from = before.kidnap_stakes.as_ref().unwrap().space.clone()
+            }
             ["march", "origin", id] => turn.origin = id.into(),
             ["march", "destination", id] => turn.destination = id.into(),
             ["march", "group", ..] => {
@@ -1992,7 +1938,7 @@ impl Reader {
                     named.push(turn.part(by, "Rallies in two Base spaces"));
                 }
             }
-            ["bribe", "remove", _, group] => turn.bribed.push((true, group.into())),
+            ["bribe", "remove", _, group, ..] => turn.bribed.push((true, group.into())),
             // The words after the group say how much Cash the Guerrilla holds, which a transfer can
             // change.
             ["bribe", "flip", _, group, ..] => turn.bribed.push((false, group.into())),
@@ -2376,13 +2322,7 @@ type Ending = Vec<(&'static str, String)>;
 impl Play {
     /// `played` at its opening.
     fn new(name: String, match_seed: u64, played: &Match) -> Self {
-        let mut reader = Reader::new(
-            ORDER.to_vec(),
-            Built {
-                events: &TEXTS,
-                moves_cash: true,
-            },
-        );
+        let mut reader = Reader::new(ORDER.to_vec(), Built { events: &TEXTS });
         reader.conserves(played.now());
         Self {
             name,

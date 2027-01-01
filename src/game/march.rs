@@ -293,11 +293,11 @@ impl March {
     }
 
     /// Reconciles `resolved` after Bribe removed or flipped this faction's Guerrillas in
-    /// `bribe.space`, using pre-Bribe face counts `pre_present` (R 3.3.2, 4.5.4): already-moved
+    /// `bribe.space`, which leaves `present` of them there by face (R 3.3.2, 4.5.4): already-moved
     /// Guerrillas never gain a second move, simultaneous opposite flips preserve each piece's
     /// moved identity, unmoved Underground Guerrillas stay Underground where possible, and
     /// uncommitted plans are cleared so counts cannot drift.
-    pub(super) fn reconcile_bribe(&mut self, bribe: &bribe::Bribe, pre_present: [u8; 2]) {
+    pub(super) fn reconcile_bribe(&mut self, bribe: &bribe::Bribe, present: [u8; 2]) {
         let mut removed = [0u8; 2];
         let mut flipped_out = [0u8; 2];
         for row in bribe
@@ -314,6 +314,8 @@ impl March {
         if removed == [0, 0] && flipped_out == [0, 0] {
             return;
         }
+        let before = [0usize, 1]
+            .map(|face| present[face] + removed[face] + flipped_out[face] - flipped_out[1 - face]);
         let moved = [0usize, 1].map(|face| {
             self.resolved
                 .iter()
@@ -321,7 +323,7 @@ impl March {
                 .map(|group| group.remaining_at_destination[face])
                 .sum::<u8>()
         });
-        let unmoved = [0usize, 1].map(|face| pre_present[face] - moved[face]);
+        let unmoved = [0usize, 1].map(|face| before[face] - moved[face]);
         // Removals take moved Guerrillas first, preserving unmoved ones.
         let rem_moved = [0usize, 1].map(|face| removed[face].min(moved[face]));
         let surv_moved = [0usize, 1].map(|face| moved[face] - rem_moved[face]);
@@ -636,10 +638,13 @@ impl Game {
     }
 
     /// Reconciles an open March with Syndicate Guerrillas that Bribe just removed or flipped
-    /// (R 3.3.2, 4.5.4), using the pre-Bribe Syndicate Guerrilla counts in `bribe.space`.
-    pub(super) fn update_march_after_bribe(&mut self, bribe: &bribe::Bribe, pre_present: [u8; 2]) {
+    /// (R 3.3.2, 4.5.4).
+    pub(super) fn update_march_after_bribe(&mut self, bribe: &bribe::Bribe) {
+        let space = self.space_named(&bribe.space);
+        let present = [State::Underground, State::Active]
+            .map(|state| space.count((Faction::Syndicate, Kind::Guerrilla, state)));
         if let Some(march) = self.operations.march_mut() {
-            march.reconcile_bribe(bribe, pre_present);
+            march.reconcile_bribe(bribe, present);
         }
     }
 
@@ -668,6 +673,20 @@ impl Game {
         );
         if touches_from || touches_to {
             march.clear_plan_in(&moved.from.space);
+        }
+    }
+
+    /// Drops an open March's uncommitted plans from `space` where some of the Cash of pieces that left
+    /// it went to one of the marching faction's Guerrillas: a planned group names its Guerrillas by
+    /// the Cash that they held.
+    pub(in crate::game) fn march_received(&mut self, space: &str, cash: &[CashDisposition]) {
+        let Some(march) = self.operations.march_mut() else {
+            return;
+        };
+        let faction = march.faction;
+        let to_it = |went: &CashDisposition| matches!(&went.destination, CashDestination::Holder(to) if to.piece().1 == Kind::Guerrilla && to.faction == faction);
+        if cash.iter().any(to_it) {
+            march.clear_plan_in(space);
         }
     }
 

@@ -1771,10 +1771,23 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
         _ if crate::game::actions::opens_transfer(action) => {
             "Resource transfer open: nothing has moved. Saved.".into()
         }
-        _ if choice.is_some_and(Choice::opens_kidnap) => "Kidnap opened: nothing rolled. Roll the die or cancel. Saved.".into(),
-        "kidnap:cancel" => "Kidnap cancelled: nothing rolled and nothing changed. Saved.".into(),
+        _ if choice.is_some_and(Choice::opens_kidnap) => {
+            let stakes = after.kidnap_stakes.as_ref();
+            if stakes.is_some_and(crate::KidnapStakes::ransom) {
+                "Kidnap opened: nothing taken. Choose who takes 1 Cash or cancel. Saved."
+            } else {
+                "Kidnap opened: nothing rolled. Roll the die or cancel. Saved."
+            }
+            .into()
+        }
+        "kidnap:cancel" => "Kidnap cancelled: nothing changed. Saved.".into(),
         "kidnap:roll" => {
             "Kidnap roll saved. The die is landing: click it or press Space to skip.".into()
+        }
+        _ if action.starts_with("kidnap:ransom:") => {
+            let ransom = after.ransom.as_ref().expect("the ransom just taken");
+            let space = after.space_name(ransom.space());
+            format!("{}. Saved.", ransom.transfer.item(space).text)
         }
         _ if crate::game::actions::opens_removal(action) && owner == Faction::Syndicate => {
             "Piece management is open. Select a Syndicate piece on the map. Saved.".into()

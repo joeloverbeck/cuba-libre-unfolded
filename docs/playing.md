@@ -22,7 +22,7 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet** marks every other Event, *The Twelve*'s unshaded text and Launder. If Cash blocks a choice, including Kidnap for Cash Ransom, its explanation says so and names a transfer where one would open it.
+**Not built yet** marks every other Event, *The Twelve*'s unshaded text and Launder.
 
 ### The prepared test position
 
@@ -89,7 +89,7 @@ Choose **March**, then choose an origin and an adjacent destination on the map. 
 
 ## Infiltrate with Rally or March
 
-Choose **Infiltrate** while 26July is executing Rally or March. In a Limited Operation it is listed refused (R 2.3.5). Choose a highlighted space on the map, then use its popover to remove or replace the eligible Government cube. The popover shows the change before confirmation. Infiltrate is available once. If used before the first Operation space, finish that space before ending the Operation. Fund a first paid Rally space before committing early Infiltrate. An early Infiltrate must leave a March that 26July can pay for, which may be that of the Guerrilla it places.
+Choose **Infiltrate** while 26July is executing Rally or March. In a Limited Operation it is listed refused (R 2.3.5). Choose a highlighted space on the map, then use its popover to remove or replace the eligible Government cube. The popover shows the change before confirmation. Infiltrate is available once. If used before the first Operation space, finish that space before ending the Operation. Fund a first paid Rally space before committing early Infiltrate. An early Infiltrate must leave a March that 26July can pay for, which may be that of the Guerrilla it places. Cash that the cube held goes to a 26July Guerrilla there unless Government [gives it to another piece](#cash-of-a-removed-piece).
 
 To move first during March, confirm **Move groups before Infiltrate**. The confirmed groups move and count against their destinations once. March stays open so you can choose Infiltrate on the changed board, plan any remaining groups, or finish. A Guerrilla that has already moved cannot move again. Finish after Infiltrate to leave the 2nd Eligible faction Pass, a Limited Operation or the Event.
 
@@ -99,7 +99,7 @@ To move first during March, confirm **Move groups before Infiltrate**. The confi
 
 - **Roll for Attack** Activates all the faction's Guerrillas there and rolls one die. It succeeds on their number or less.
 - **Ambush** stands beside the roll while the space has an Underground Guerrilla. It Activates one of them and succeeds without a roll. One space of an Operation can have it, and a Limited Operation none (R 2.3.5).
-- **Removals.** After a success, choose up to two enemy pieces, one after the other. You may take none with **Remove nothing here**, or stop after one with **Remove no more here**. A second piece comes from the same faction while that one has another that you can take. Otherwise it may be another faction's ([policy](local-rule-policies.md#how-many-pieces-attack-removes)). The panel shows the pieces themselves: those that you can remove by owner, to click, and below them those that you cannot, with the reason.
+- **Removals.** After a success, choose up to two enemy pieces, one after the other. You may take none with **Remove nothing here**, or stop after one with **Remove no more here**. A second piece comes from the same faction while that one has another that you can take. Otherwise it may be another faction's ([policy](local-rule-policies.md#how-many-pieces-attack-removes)). The panel shows the pieces themselves: those that you can remove by owner, to click, and below them those that you cannot, with the reason. Pieces that hold Cash stand apart from those that hold none, and a removed one's Cash goes to one of your Guerrillas there unless its owner [gives it to another piece](#cash-of-a-removed-piece).
 - **The captured goods.** A roll of 1 or an Ambush places an Available Guerrilla once the removals are done. With none Available, the panel says so: return one of your Guerrillas from the map first (**Remove own pieces**), or place none.
 
 **Finish Attack** opens once a space is resolved. Until you pay for the first one you can go back to the action choice, and a piece returned before that keeps a space and its Resource for the Attack ([local policy](local-rule-policies.md#committing-a-voluntary-removal-before-paying-for-attack)).
@@ -128,7 +128,7 @@ Before you commit, the popover also says what will not change: a marker that can
 
 A space can be chosen once per Operation, and again in a later one: Terror markers stack. Each result stands before you choose the next space, and the panel lists it under DONE. **Finish Terror** opens once a space is resolved; a Limited Terror takes one space and no Special Activity (R 2.3.5). Until the first effect, a resolved Terror, a Special Activity or a removal, you can go [back to the action choice](local-rule-policies.md#going-back-from-terror).
 
-Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go. 26July can [Kidnap](#kidnap) in one of its Terror spaces. Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap). Syndicate may use [**Bribe**](#syndicates-bribe) before, between or after its Terrors (R 4.5.4), including before its first Terror to flip an Active Syndicate Guerrilla Underground.
+Directorio may use **Assassinate** before, between or after its Terrors, in one space of them where its Guerrillas outnumber Police and an enemy piece can go; a Directorio Guerrilla there takes the piece's Cash unless its owner [gives it to another piece](#cash-of-a-removed-piece). 26July can [Kidnap](#kidnap) in one of its Terror spaces. Using either before its space's Terror [owes that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap). Syndicate may use [**Bribe**](#syndicates-bribe) before, between or after its Terrors (R 4.5.4), including before its first Terror to flip an Active Syndicate Guerrilla Underground.
 
 ## Subvert with Directorio's Rally or March
 
@@ -163,12 +163,14 @@ the flips and each faction's eligibility for card 18. Card 18 stays in preview u
 
 During 26July's Terror, choose a space where its Active and Underground Guerrillas together outnumber Police. You can Kidnap once per Operation, before, between or after its Terrors. Limited Operations have no Special Activity (R 2.3.5, 4.1, 4.3.3).
 
-1. **Open** the target's row in the space's popover. Choose Government in a City or economic center, or Syndicate wherever there is an open Casino. A City with an open Casino offers both. If the target holds Cash there, Kidnap would take Cash instead. This build blocks the roll while the target holds Cash there. The target can give all its Cash in the space to another faction to clear that block.
-2. **Roll** to take the die result in Resources, up to the target's balance. Anything above 49 is lost. Close one open Casino there if present, whichever faction paid. **Cancel** leaves the die unrolled and the activity available.
+1. **Open** the target's row in the space's popover. Choose Government in a City or economic center, or Syndicate wherever there is an open Casino. A City with an open Casino offers both.
+2. **Roll** to take the die result in Resources, up to the target's balance. Anything above 49 is lost.
+   **Where the target holds Cash there**, Kidnap takes 1 Cash as ransom instead and rolls nothing. Choose the piece that loses it and the 26July Guerrilla that takes it. The target is not asked ([local policy](local-rule-policies.md#cash-that-an-action-removes)).
+3. Either way one open Casino there closes, whichever faction paid. Until you roll or take the Cash, **Cancel** leaves the activity available.
 
 The [die](../art/atlas/KIDNAP.md) lands on the saved result. Click the tray or press Space or Enter to land it at once. **Continue Terror** or Enter returns to the Operation.
 
-The proceeds can pay for more Terrors. Even at 0 Resources, 26July can roll first if it can carry out Terror there on every roll. Until [that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap) resolves, keep its last Underground Guerrilla and the Resource it costs. An economic center costs nothing. Finish Terror must wait.
+The proceeds can pay for more Terrors. Even at 0 Resources, 26July can roll first if it can carry out Terror there on every roll. A ransom brings no Resources, so 26July must already be able to pay for the Terror there. Until [that Terror](local-rule-policies.md#owed-terror-after-an-early-kidnap) resolves, keep its last Underground Guerrilla and the Resource it costs. An economic center costs nothing. Finish Terror must wait.
 
 ## Resource transfers
 
@@ -334,6 +336,10 @@ The faction whose piece holds Cash owns it, and on every card of the deck, until
 
 An agent's faction sees and makes its own transfers in its session at any open decision, including during your turn.
 
+### Cash of a removed piece
+
+When an action removes a piece that holds Cash, its owner decides first, one Cash at a time: under another Guerrilla or cube that stays in the space, or let go. The acting faction then places what was let go, where its rules allow it ([local policy](local-rule-policies.md#cash-that-an-action-removes)). A choice with only one possible outcome is not asked. Until both have answered, no other Cash moves in that space.
+
 ## Syndicate's Muscle
 
 Choose **Use Muscle** inside Syndicate's Rally, March or Construct to move 1 or 2 of Government's cubes, from any spaces, to protect a Casino or an economic center (R 4.5.3; [#558](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/558)). The Operation waits while you choose:
@@ -359,7 +365,7 @@ The Operation waits while you choose:
 
 1. Choose a space on the map, then a piece and what happens to it. The space need not be one the Operation pays for.
 2. Choose a second cube or Guerrilla there if you want one. The panel lists each chosen piece, where **×** takes it out, and **Clear selection** starts again.
-3. Commit Bribe. **ON COMMIT** lists the cost, each piece and any change of Control. Removed pieces return to Available Forces.
+3. Commit Bribe. **ON COMMIT** lists the cost, each piece and any change of Control. Removed pieces return to Available Forces. If one held Cash, its owner decides first [where that goes](#cash-of-a-removed-piece); then you may place what it lets go with any Guerrilla or cube there.
 
 **Leave Bribe mode · nothing done** returns to the Operation with Bribe still unused.
 
@@ -407,7 +413,7 @@ A refusal, such as **Remove** before the selection is complete, stays on its sli
 
 While the Event is open, the faction executing it can also pin its own **Remove own pieces** and **Resource transfer** (R 1.4.1, 1.5.1). Removing its own Guerrillas does not count toward the Event's return. If it changes which spaces have the most Guerrillas, the removal's preview says so, and after **Done** the map, the quota and the popover's rows follow the new board. Transfers close when the Event's return is committed.
 
-A Guerrilla that holds Cash is not among those the Event can return yet. Where that leaves no return to make, the Event waits until an owner [transfers its Cash](#transferring-cash) ([local policy](local-rule-policies.md#actions-that-cash-blocks)).
+Guerrillas that hold Cash have a row of their own, which draws what each of them holds. When one returns, its owner decides [where its Cash goes](#cash-of-a-removed-piece); what it lets go returns to Available.
 
 ## Fangio's Event
 

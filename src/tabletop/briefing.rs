@@ -131,9 +131,12 @@ fn operation_briefing(
         | crate::game::reprisal::CANCEL => "REPRISAL",
         crate::game::actions::TRANSFER => "GIVER'S DECISION",
         crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => "VOLUNTARY REMOVAL",
-        _ if view.cash_question.is_some() => match view.cash_question.as_ref().unwrap().phase {
-            crate::CashQuestionPhase::Owner => "CASH DISPOSAL",
-            crate::CashQuestionPhase::Seize => "SEIZURE",
+        _ if let Some(asked) = &view.cash_question => match (asked.phase, asked.taking) {
+            (crate::CashQuestionPhase::Owner, _) | (_, None) => "CASH DISPOSAL",
+            (_, Some(crate::Taking::Seizure)) => "SEIZURE",
+            (_, Some(crate::Taking::CapturedGoods)) => "CAPTURED GOODS",
+            (_, Some(crate::Taking::Commandeer)) => "COMMANDEER",
+            (_, Some(crate::Taking::Contraband)) => "CONTRABAND",
         },
         _ if view.transfer.is_some() => "GIVER'S DECISION",
         _ if option.starts_with("remove:") => "VOLUNTARY REMOVAL",
@@ -317,12 +320,13 @@ fn rally(view: &Observation, m26: u8) -> Option<Briefing> {
     })
 }
 
-/// What Kidnap's roll would take from current Resources (R 4.3.3), before Terror is chosen: a
-/// rule note, since nothing here commits a roll. The words are the roll's, from the builder that
-/// its preview uses ([`crate::KidnapStakes::roll_item`]).
+/// What Kidnap would take as the board stands (R 4.3.3), before Terror is chosen: a rule note,
+/// since nothing here commits it. The words are the commit's, from the builder that
+/// its preview uses ([`crate::KidnapStakes::result_item`]).
 fn kidnap_result(view: &Observation) -> Entry {
     match &view.kidnap_stakes {
-        Some(stakes) => entry("ROLL", stakes.roll_item().text),
+        Some(stakes) if stakes.ransom() => entry("CASH RANSOM", stakes.result_item().text),
+        Some(stakes) => entry("ROLL", stakes.result_item().text),
         None => entry(
             "ROLL",
             "Choose a target on the map to see the possible proceeds.",
@@ -335,17 +339,17 @@ fn kidnap(view: &Observation, m26: u8) -> Option<Briefing> {
     let entries = vec![
         entry(
             "PURPOSE",
-            "Takes Resources from Government (City or economic center) or the Syndicate (open Casino), in a space selected for this Terror.",
+            "Takes Resources, or 1 Cash, from Government (City or economic center) or the Syndicate (open Casino), in a space selected for this Terror.",
         ),
         entry(
             "COST",
             format!(
-                "No Resource · 26July has {m26}. It must accompany Terror in its space; rolling before that Terror makes it owed (accepted commitment policy)."
+                "No Resource · 26July has {m26}. It must accompany Terror in its space; Kidnap before that Terror makes it owed (accepted commitment policy)."
             ),
         ),
         entry(
             "STEPS",
-            "Outnumber Police with 26July Guerrillas. Roll once and take up to the result. Close 1 open Casino there, whichever faction pays. A target holding Cash there is blocked in this build.",
+            "Outnumber Police with 26July Guerrillas. Roll once and take up to the result; from a target that holds Cash there, take 1 Cash marker instead. Close 1 open Casino there, whichever faction pays.",
         ),
         entry("STATUS", "Offered once Terror is chosen."),
         kidnap_result(view),

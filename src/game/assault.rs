@@ -2,13 +2,11 @@
 //! current card's Sequence of Play gives the box Finish records and the decision it
 //! hands over (R 2.3.4–5), and every card offers it.
 use super::activation::pick_allocation_ways;
-use super::cash::{CashRemoval, CashRemovalStart, LetGoPolicy, RemovedPick};
 use super::counts::{ENEMIES, ordered_target_plans};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";
 pub(crate) const FINISH: &str = "end-assault";
-pub(crate) const CASH_PREFIX: &str = "assault:";
 const BACK: &str = super::actions::BACK_TO_CHOICE;
 /// The plan id of the one plan that removes nothing: `assault:<space>:none`.
 const NOTHING: &str = "none";
@@ -16,18 +14,13 @@ const NOTHING: &str = "none";
 /// #521 extends to Limited Assault.
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
 
-/// Whether `action` answers a pending Assault Cash disposal or Seizure question.
-pub(super) fn is_cash_action(action: &str) -> bool {
-    cash::is_disposal_action(CASH_PREFIX, action)
-}
-
+/// A paid space whose pieces leave once their Cash is decided (R 4.5.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PendingAssault {
-    pub(super) space: String,
-    pub(super) paid: u8,
+    space: String,
+    paid: u8,
     detail: AssaultDetail,
-    pub(super) removal: CashRemoval,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,11 +97,6 @@ impl AssaultResolution {
             None => return item,
         }
         item.drawn_as(lines)
-    }
-
-    /// Any Cash transferred or Seized by this Assault space, as drawn result items.
-    pub fn cash_items(&self) -> Vec<ResultItem> {
-        self.cash.iter().map(CashDisposition::done).collect()
     }
 
     /// The space as Finish Assault's explanation states it, with what was removed or
@@ -583,10 +571,7 @@ fn best_outcome(space: &Space) -> String {
 
 fn payment_action(action: &str) -> Option<&str> {
     let (space, _) = action.strip_prefix("assault:")?.split_once(':')?;
-    if matches!(space, "cash" | "seize") {
-        return None;
-    }
-    Some(space)
+    (!cash::answers_cash_question(action)).then_some(space)
 }
 
 impl Game {
@@ -680,18 +665,6 @@ impl Game {
         self.operations.assault().is_some()
     }
 
-    pub(super) fn assault_cash_removal(&self) -> Option<&CashRemoval> {
-        self.operations
-            .assault()?
-            .pending
-            .as_ref()
-            .map(|pending| &pending.removal)
-    }
-
-    pub(crate) fn resolving_assault_cash(&self) -> bool {
-        self.assault_cash_removal().is_some()
-    }
-
     /// Whether the open Assault still owes a paid space: a Limited Assault its one
     /// space (R 2.3.5), an ordinary Assault at least one, since executing nothing in any
     /// space is no Operation (R 2.3.4, 3.1, 4.1; #563).
@@ -744,14 +717,6 @@ impl Game {
     /// The open Assault's decisions. Once it is finished, the current card's Sequence of
     /// Play offers the next faction's responses.
     pub(super) fn assault_choices(&self) -> Vec<Choice> {
-        if let Some(removal) = self.assault_cash_removal() {
-            return removal.choices(
-                self,
-                CASH_PREFIX,
-                "R 3.2.4, 4.5.2",
-                CashQuestionAction::Assault,
-            );
-        }
         if let Some(choices) = self.transfer_choices() {
             return choices;
         }
@@ -951,9 +916,6 @@ impl Game {
     }
 
     pub(super) fn apply_assault(&mut self, action: &str) -> Result<(), String> {
-        if self.resolving_assault_cash() {
-            return self.apply_assault_cash(action);
-        }
         match action {
             OPEN => {
                 self.begin_operation(Steps::Assault(Assault::default()));
@@ -989,133 +951,73 @@ impl Game {
             .ok_or("Unknown Assault targets.")?;
         let paid = self.alliance.coin_cost();
         self.operations.pay(paid, &mut self.resources);
-        let removed_picks: Vec<RemovedPick> =
-            plan.picks.iter().map(RemovedPick::from_pick).collect();
-        match CashRemoval::start(&self.spaces[index], LetGoPolicy::Seize, removed_picks) {
-            CashRemovalStart::NoCash => {
-                self.finish_assault_space(index, paid, plan.detail, &plan.picks, None)?;
-            }
-            CashRemovalStart::Immediate(removal) => {
-                self.finish_assault_space(index, paid, plan.detail, &plan.picks, Some(&removal))?;
-            }
-            CashRemovalStart::Pending(removal) => {
-                let assault = self.operations.assault_mut().expect("Assault is open");
-                assault.pending = Some(PendingAssault {
-                    space: id.to_owned(),
-                    paid,
-                    detail: plan.detail,
-                    removal,
-                });
-            }
+        let assault = self.operations.assault_mut().expect("Assault is open");
+        assault.pending = Some(PendingAssault {
+            space: id.to_owned(),
+            paid,
+            detail: plan.detail,
+        });
+        let removal = CashRemoval::new(
+            &self.spaces[index],
+            CashQuestionAction::Assault,
+            Some(Faction::Government),
+            &plan.picks,
+        );
+        match self.remove_pieces(removal)? {
+            Some(cash) => self.finish_pending_assault(cash),
+            None => Ok(()),
         }
-        Ok(())
     }
 
-    fn apply_assault_cash(&mut self, action: &str) -> Result<(), String> {
-        let mut pending = self
-            .operations
-            .assault()
-            .and_then(|assault| assault.pending.clone())
-            .ok_or("No Assault Cash question is open.")?;
-        let index = self
-            .spaces
-            .iter()
-            .position(|space| space.id == pending.space)
-            .ok_or("Unknown Assault space.")?;
-        pending
-            .removal
-            .apply(&self.spaces[index], CASH_PREFIX, action)?;
-        if pending.removal.is_ready() {
-            let picks: Vec<Pick> = pending
-                .removal
-                .picks
-                .iter()
-                .map(RemovedPick::as_pick)
-                .collect();
-            self.finish_assault_space(
-                index,
-                pending.paid,
-                pending.detail,
-                &picks,
-                Some(&pending.removal),
-            )?;
-        } else {
-            self.operations.assault_mut().unwrap().pending = Some(pending);
-        }
-        Ok(())
-    }
-
-    fn finish_assault_space(
+    /// Finishes the paid space once its Guerrillas have left with their Cash settled: its Bases
+    /// return to Available and its Casinos close.
+    pub(super) fn finish_pending_assault(
         &mut self,
-        index: usize,
-        paid: u8,
-        detail: AssaultDetail,
-        picks: &[Pick],
-        removal: Option<&CashRemoval>,
+        cash: Vec<CashDisposition>,
     ) -> Result<(), String> {
-        let space_id = self.spaces[index].id.clone();
-        let cash = match removal {
-            Some(removal) => removal.commit(&mut self.spaces[index]),
-            None => {
-                for pick in picks {
-                    self.spaces[index]
-                        .take(pick)
-                        .ok_or("Expected Assault Guerrilla is missing.")?;
-                }
-                vec![]
-            }
-        };
-        for returned in &detail.removed {
-            if returned.kind != Kind::Guerrilla {
-                rally::adjust(
-                    &mut self.spaces[index].pieces,
-                    returned.faction,
-                    returned.kind,
-                    returned.state,
-                    -i16::from(returned.count),
-                )?;
-            }
-            let avail_state = match returned.kind {
-                Kind::Guerrilla => State::Underground,
-                _ => State::Ordinary,
-            };
-            rally::adjust(
-                &mut self.available,
-                returned.faction,
-                returned.kind,
-                avail_state,
-                i16::from(returned.count),
-            )?;
+        let assault = self
+            .operations
+            .assault_mut()
+            .ok_or("Assault is not open.")?;
+        let pending = assault.pending.take().ok_or("No Assault space is open.")?;
+        let PendingAssault {
+            space: id,
+            paid,
+            detail,
+        } = pending;
+        let space = self.spaces.iter_mut().find(|space| space.id == id);
+        let space = space.ok_or("Unknown Assault space.")?;
+        // The Guerrillas have left already.
+        let bases = detail.removed.iter().filter(|g| g.kind != Kind::Guerrilla);
+        for &Group {
+            faction,
+            kind,
+            state,
+            count,
+        } in bases
+        {
+            let count = i16::from(count);
+            rally::adjust(&mut space.pieces, faction, kind, state, -count)?;
+            rally::adjust(&mut self.available, faction, kind, State::Ordinary, count)?;
         }
         if detail.closed > 0 {
-            self.spaces[index]
+            space
                 .close_casinos(detail.closed)
                 .expect("A checked Assault Casino target");
         }
-        self.spaces[index].pieces.retain(|p| p.count > 0);
-        let assault = self.operations.assault_mut().expect("Assault is open");
-        assault.pending = None;
+        space.pieces.retain(|p| p.count > 0);
+        let assault = self
+            .operations
+            .assault_mut()
+            .ok_or("Assault is not open.")?;
         assault.paid.push(AssaultResolution {
-            space: space_id,
+            space: id,
             paid,
             returned: detail.removed.iter().map(|group| group.count).sum(),
             detail,
             cash,
         });
         Ok(())
-    }
-
-    /// `ON COMMIT` Cash items when an Assault space finishes (used by `results.rs`).
-    pub(super) fn assault_cash_commit_items(&self, after: &Game) -> Vec<ResultItem> {
-        let before_len = self.assault_paid().len();
-        let after_paid = after.assault_paid();
-        if after_paid.len() <= before_len {
-            return vec![];
-        }
-        after_paid[before_len..]
-            .iter()
-            .flat_map(AssaultResolution::cash_items)
-            .collect()
     }
 }
 
