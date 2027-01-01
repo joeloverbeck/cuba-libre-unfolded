@@ -865,10 +865,7 @@ impl Game {
         let space = self.space_named(&id);
         let pick = Pick::named(space, (faction, kind, state), holder).ok_or(UNKNOWN)?;
         let removal = self.attack_removal(attacker, space, &result, pick);
-        match self.remove_pieces(removal.clone())? {
-            Some(cash) => self.finish_attack_removal(&removal, cash),
-            None => Ok(()),
-        }
+        self.remove_pieces(removal)
     }
 
     /// Records a piece that has left with its Cash settled. A Guerrilla that a 1 or an Ambush

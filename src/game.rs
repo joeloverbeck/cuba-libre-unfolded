@@ -890,8 +890,8 @@ pub struct Game {
     #[serde(deserialize_with = "Option::deserialize")]
     cash_removal: Option<CashRemoval>,
     pub(crate) action: ActionChoice,
-    /// Set by the first real effect: 26July's Pass, a resolved Terror, a Kidnap roll or
-    /// a removal. A Resource transfer is not one (R 1.5.1; #531). `effected` reads it while no
+    /// Set by the first real effect: 26July's Pass, a resolved Terror, a committed Kidnap
+    /// or a removal. A Resource transfer is not one (R 1.5.1; #531). `effected` reads it while no
     /// Operation but the Event's free Rally is in progress and no paid Rally is shown.
     pub(crate) effect: bool,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -1492,7 +1492,7 @@ pub struct Observation {
     #[serde(skip_serializing)]
     pub(crate) event_pending: bool,
     /// Whether the first effect has happened in the open Operation: in Terror, a
-    /// resolved Terror, a Kidnap roll or a removal; in another Operation, a paid space,
+    /// resolved Terror, a committed Kidnap or a removal; in another Operation, a paid space,
     /// a removal or a Casino change. A Resource transfer is not one (R 1.5.1; #530,
     /// #531). Until then the executor may go back to its action choice (local policy,
     /// #58), so a step that waits says whether it still can.
@@ -1976,7 +1976,7 @@ pub struct Preview {
     pub next_card: Option<[CardEndEligibility; 4]>,
     /// The next decision's owner, role and options, when the step hands over play.
     pub next: Option<Next>,
-    /// What a Kidnap roll could take, for opening Kidnap and for its roll. A roll's
+    /// What a Kidnap could take, for opening it, for its roll and for its ransom. A roll's
     /// result is never previewed.
     pub kidnap: Option<KidnapStakes>,
     /// What paying for an Assault space states besides its computed changes, for an
@@ -4616,10 +4616,7 @@ impl Game {
                 self.apply_fangio_shift(action)?;
                 self.record_event_if_complete();
             }
-            _ if the_twelve::resolves(action) => {
-                self.apply_twelve_removal(action)?;
-                self.record_event_if_complete();
-            }
+            _ if the_twelve::resolves(action) => self.apply_twelve_removal(action)?,
             paid_rally::START | paid_rally::LIMITED => {
                 self.begin_operation(Steps::Rally(PaidRally::new(Faction::Directorio)));
             }

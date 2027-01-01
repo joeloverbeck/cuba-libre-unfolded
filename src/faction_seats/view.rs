@@ -344,12 +344,9 @@ impl Decision {
                     (false, crate::CashQuestionPhase::Owner) => format!(
                         "{decider} chooses where its Cash in {space_name} goes before {action} removes its piece ({rule})."
                     ),
-                    (false, crate::CashQuestionPhase::Seize) => format!(
-                        "Government chooses a cube in {space_name} to receive seized Cash ({rule})."
-                    ),
-                    (false, crate::CashQuestionPhase::Take) => format!(
-                        "{decider} chooses who receives the Cash let go in {space_name} ({rule})."
-                    ),
+                    (false, crate::CashQuestionPhase::Seize | crate::CashQuestionPhase::Take) => {
+                        q.taker_note(decider, space_name)
+                    }
                 }
             }
             Stands::Open

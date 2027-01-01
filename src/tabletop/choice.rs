@@ -607,12 +607,7 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 {
                     "Remove the selection".into()
                 }
-                // Its row also names the piece that loses the Cash: "Troop (2 Cash) → 26July
-                // Active".
-                act if act.starts_with("kidnap:ransom:") => match c.label.split_once(" → ") {
-                    Some((_, to)) => format!("Take 1 Cash with {to}"),
-                    None => c.label.clone(),
-                },
+                act if let Some(ransom) = crate::game::terror::ransom_commit(view, act) => ransom,
                 _ => c.label.clone(),
             },
             action: Action::Commit(c.owner, view.revision),

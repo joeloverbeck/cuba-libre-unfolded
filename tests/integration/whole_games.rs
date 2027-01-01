@@ -22,8 +22,8 @@ use super::{
     shuffled_deck::{events, order},
 };
 use cuba_libre_unfolded::{
-    CashHolder, Faction, Game, Group, Kind, Observation, Refusal, Space, Start, State, Terrain,
-    save::Session,
+    BribeEffect, CashHolder, CashQuestionAction, Faction, Game, Group, Kind, Observation, Refusal,
+    Space, Start, State, Terrain, save::Session,
 };
 use serde_json::json;
 use std::{
@@ -547,10 +547,17 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
         );
         return;
     }
+    // A removal may take a holder, unless its choice says that its piece has no Cash.
+    let mut chosen = before.choices.iter().filter(|c| c.action() == action);
+    let bare = chosen.any(|c| c.pick.as_deref() == Some("no Cash"));
+    let mut bribed = before.bribe.iter().flat_map(|bribe| &bribe.pieces);
+    let bribes_a_holder = bribed.any(|p| p.effect == BribeEffect::Remove && p.cash > 0);
     let turns = match words[..] {
-        // These remove pieces, or say where their Cash goes (`cash_goes_by_the_rules`).
-        ["attack", "remove" | "cash" | "take", ..] => false,
-        ["terror" | "attack", ..] | ["bribe", "commit"] | ["resolve-shaded"] => true,
+        // These say where the Cash of a removed piece goes (`cash_goes_by_the_rules`).
+        [_, "cash" | "take", ..] => false,
+        ["attack", "remove", ..] | ["infiltrate", _, _, ..] => bare,
+        ["bribe", "commit"] => !bribes_a_holder,
+        ["terror" | "attack", ..] | ["resolve-shaded"] => true,
         ["garrison" | "sweep", "activate", ..] | ["march", ..] => true,
         ["paid-rally" | "rally", _, how, ..] => how == "flip",
         _ => false,
@@ -574,7 +581,7 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
 
 /// A question about the Cash of pieces that `acting` removes: their owners may give it to a Guerrilla
 /// or cube in the space (R 4.5.2). 26July and Directorio place what is let go with a Guerrilla of
-/// their own there (R 3.3.3, 4.3.1, 4.4.3), Government with its cube (R 3.2.2, 3.2.4, 4.2.2), and
+/// their own there (R 3.3.3, 4.3.1, 4.4.3), Government by Assault with its cube (R 3.2.2, 3.2.4), and
 /// Syndicate with any Guerrilla or cube, or nowhere (R 4.5.4). No answer moves Cash in another space.
 fn cash_goes_by_the_rules(
     before: &Observation,
@@ -605,7 +612,13 @@ fn cash_goes_by_the_rules(
             holds.contains(&kind) && pieces(there, faction, kind, None) > 0
         } else if let Some(at) = at("seize") {
             let (faction, kind) = named(at);
-            acting == Faction::Government && faction == acting && kind != Kind::Guerrilla
+            let assaults = [
+                CashQuestionAction::Assault,
+                CashQuestionAction::GarrisonAssault,
+            ];
+            assaults.contains(&question.action)
+                && faction == Faction::Government
+                && kind != Kind::Guerrilla
         } else if words.ends_with(&["take", "available"]) {
             acting == Faction::Syndicate
         } else if let Some(at) = at("take") {

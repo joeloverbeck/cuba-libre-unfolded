@@ -434,20 +434,18 @@ pub(super) fn draw(
             } else if pinned {
                 cash_transfers::ring(commands, area, INK, s);
             }
-            {
-                let [x, y] = target.drawn();
-                let [w, h] = target.piece.size(at::PIECE[0]);
-                let [below, first, next] = at::CASH;
-                let part = format!("{part}-piece:1");
-                for n in 1..=target.enemy.holds {
-                    let right = x + w + first + f32::from(n - 1) * next;
-                    let place = [right - cash_transfers::CASH, y + below];
-                    let part = format!("{part}-cash:{n}");
-                    cash_transfers::cash(commands, art, n, place, 4, part, s, o);
-                }
-                let place = [x, y + (at::PIECE[0] - h) / 2., w, h];
-                target.piece.draw(commands, art, place, part, s, o);
+            let [x, y] = target.drawn();
+            let [w, h] = target.piece.size(at::PIECE[0]);
+            let [below, first, next] = at::CASH;
+            let part = format!("{part}-piece:1");
+            for n in 1..=target.enemy.holds {
+                let right = x + w + first + f32::from(n - 1) * next;
+                let place = [right - cash_transfers::CASH, y + below];
+                let part = format!("{part}-cash:{n}");
+                cash_transfers::cash(commands, art, n, place, 4, part, s, o);
             }
+            let place = [x, y + (at::PIECE[0] - h) / 2., w, h];
+            target.piece.draw(commands, art, place, part, s, o);
         }
     }
 }

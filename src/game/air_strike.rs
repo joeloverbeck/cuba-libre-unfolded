@@ -533,14 +533,10 @@ impl Game {
                     )
                 })?;
                 let removal = CashRemoval::new(space, CashQuestionAction::AirStrike, None, &[pick]);
-                match self.remove_pieces(removal)? {
-                    Some(cash) => self.finish_air_strike(space_id, faction, target, cash),
-                    None => {
-                        self.operations
-                            .set_activity(Activity::AirStrike(AirStrike::ResolvingCash));
-                        self.operations.mark_side_effect();
-                    }
-                }
+                self.operations
+                    .set_activity(Activity::AirStrike(AirStrike::ResolvingCash));
+                self.operations.mark_side_effect();
+                self.remove_pieces(removal)?;
             }
             AirStrikeTarget::Base => {
                 let mut pieces = self.spaces[index].pieces.clone();

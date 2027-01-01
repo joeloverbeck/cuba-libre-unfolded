@@ -337,13 +337,13 @@ impl Game {
             return vec![offer];
         }
         let space = self.space_named(&target.space);
-        let named = |piece: &CashPlacement| cash::destination_words(piece, space.held_by(piece));
         let choice = |way: CashTransfer| {
             // The line above the rows names the target.
-            let from = named(&way.from).replacen(target.faction.name(), "", 1);
+            let from = cash::own_words(&way.from, space.held_by(&way.from));
+            let to = cash::destination_words(&way.to, space.held_by(&way.to));
             self.offer(
                 &format!("{RANSOM}{}:to:{}", way.from.slug(), way.to.slug()),
-                format!("{} → {}", from.trim_start(), named(&way.to)),
+                format!("{from} → {to}"),
                 true,
                 RULE,
                 Said::words(offer.explanation.clone()),
@@ -468,7 +468,7 @@ impl Game {
         let space = self.space_named(&target.space);
         let at = &space.name;
         let stakes = self.stakes(&target);
-        let taken = self.ransom_way(&target, action);
+        let taken = ransom_way(self.space_named(&target.space), target.faction, action);
         let commits = action == ROLL || taken.is_some();
         let mut preview = if let Some(way) = &taken {
             self.ransom_preview(way, action, before_scores)
@@ -595,7 +595,7 @@ impl Game {
             if action == ROLL {
                 Kidnapping::Rolled(self.roll_kidnap(target, next_revision)?)
             } else if action.starts_with(RANSOM) {
-                let way = self.ransom_way(&target, action);
+                let way = ransom_way(self.space_named(&target.space), target.faction, action);
                 let way = way.ok_or("Choose which Cash 26July takes and with which Guerrilla.")?;
                 Kidnapping::Ransomed(self.take_ransom(way)?)
             } else {
@@ -613,13 +613,6 @@ impl Game {
             self.operations.place_activity_after_its_steps();
         }
         Ok(())
-    }
-
-    /// The ransom of `target` that `action` names.
-    fn ransom_way(&self, target: &Target, action: &str) -> Option<CashTransfer> {
-        let (from, to) = action.strip_prefix(RANSOM)?.split_once(":to:")?;
-        let mut ways = ransoms(self.space_named(&target.space), target.faction).into_iter();
-        ways.find(|way| way.from.slug() == from && way.to.slug() == to)
     }
 
     /// Moves the marker of `transfer` and closes a Casino. The die and Resources stay as they are.
@@ -668,4 +661,22 @@ impl Game {
         self.resources[M26.index()] = roll.m26_after();
         Ok(roll)
     }
+}
+
+/// The ransom that `action` names, from the Cash of `target` in `space`.
+fn ransom_way(space: &Space, target: Faction, action: &str) -> Option<CashTransfer> {
+    let (from, to) = action.strip_prefix(RANSOM)?.split_once(":to:")?;
+    let mut ways = ransoms(space, target).into_iter();
+    ways.find(|way| way.from.slug() == from && way.to.slug() == to)
+}
+
+/// What the commit of a ransom says, whose row also names the piece that loses the Cash: "Take 1
+/// Cash with 26July Underground". None for any other choice.
+#[cfg(feature = "tabletop")]
+pub(crate) fn ransom_commit(view: &Observation, action: &str) -> Option<String> {
+    let stakes = view.kidnap_stakes.as_ref()?;
+    let space = view.spaces.iter().find(|space| space.id == stakes.space)?;
+    let way = ransom_way(space, stakes.target, action)?;
+    let to = cash::destination_words(&way.to, space.held_by(&way.to));
+    Some(format!("Take 1 Cash with {to}"))
 }

@@ -282,10 +282,7 @@ impl Game {
         let cube = Pick::named(space, (Faction::Government, cube, State::Ordinary), holder);
         let cube = cube.ok_or("Unknown Infiltrate choice.")?;
         let removal = self.infiltration(space, procedure == REPLACE, &cube);
-        match self.remove_pieces(removal.clone())? {
-            Some(cash) => self.finish_infiltrate(&removal, cash),
-            None => Ok(()),
-        }
+        self.remove_pieces(removal)
     }
 
     /// Finishes Infiltrate once the cube has left with its Cash settled: the Guerrilla that

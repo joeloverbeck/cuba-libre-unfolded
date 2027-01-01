@@ -11,6 +11,8 @@ mod kidnap;
 pub(crate) use assassinate::{AssassinatePhase, Assassination};
 pub(super) use assassinate::{OPEN as ASSASSINATE, PREFIX as ASSASSINATE_PREFIX};
 pub use kidnap::Ransom;
+#[cfg(feature = "tabletop")]
+pub(crate) use kidnap::ransom_commit;
 pub(super) use kidnap::{OPEN as KIDNAP, PREFIX as KIDNAP_PREFIX, commits_kidnap};
 
 /// Opens 26July's Terror, Directorio's and Syndicate's.

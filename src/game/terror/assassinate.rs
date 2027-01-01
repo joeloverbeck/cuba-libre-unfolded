@@ -332,10 +332,7 @@ impl Game {
         let space = self.space_named(id);
         let pick = Pick::named(space, (faction, kind, state), holder).ok_or(UNKNOWN)?;
         let removal = self.assassinated(space, pick);
-        if let Some(cash) = self.remove_pieces(removal.clone())? {
-            self.finish_assassinate(&removal, cash);
-        }
-        Ok(())
+        self.remove_pieces(removal)
     }
 
     /// Finishes Assassinate once the piece has left with its Cash settled.

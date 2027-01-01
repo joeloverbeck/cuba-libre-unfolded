@@ -25,7 +25,7 @@ impl EnemyPiece {
             Kind::Base | Kind::Casino => target_label(faction, kind, state),
             _ => held_piece((faction, kind, state)),
         };
-        holding(piece, &[self.holds])
+        holding(piece, self.holds)
     }
 }
 

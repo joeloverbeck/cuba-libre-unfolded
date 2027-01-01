@@ -1725,10 +1725,7 @@ impl Game {
             Some(FACTION),
             &plan.picks,
         );
-        match self.remove_pieces(removal)? {
-            Some(cash) => self.finish_pending_garrison_assault(cash),
-            None => Ok(()),
-        }
+        self.remove_pieces(removal)
     }
 
     /// Finishes the free Assault once its Guerrillas have left with their Cash settled.

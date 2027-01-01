@@ -957,11 +957,10 @@ impl Game {
                 let paid = PaidBribe { bribe, before };
                 let resolving = SyndicateActivity::Bribe(BribeState::Resolving(paid));
                 self.set_syndicate_activity(resolving);
-                let cash = match removal {
-                    Some(removal) => self.remove_pieces(removal)?,
-                    None => Some(vec![]),
+                return match removal {
+                    Some(removal) => self.remove_pieces(removal),
+                    None => self.finish_bribe(vec![]),
                 };
-                return cash.map_or(Ok(()), |cash| self.finish_bribe(cash));
             }
             (_, Some(mut bribe)) if let Some(row) = action.strip_prefix(DROP) => {
                 let before = bribe.pieces.len();

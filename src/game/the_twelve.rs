@@ -410,16 +410,14 @@ impl Game {
                 pieces: vec![],
                 cash: vec![],
             });
+            self.record_event_if_complete();
             return Ok(());
         }
         let (space, mix) = mix(action)
             .filter(|_| legal)
             .ok_or("This removal is no longer legal.")?;
         let removal = self.twelve_return(self.space_named(space), &mix);
-        if let Some(cash) = self.remove_pieces(removal.clone())? {
-            self.finish_twelve_removal(&removal, cash);
-        }
-        Ok(())
+        self.remove_pieces(removal)
     }
 
     /// Records the return once the Guerrillas have left with their Cash settled.

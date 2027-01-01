@@ -19,6 +19,7 @@ use Kind::*;
 use State::*;
 
 /// Random states by the first die that each rolls.
+const ROLLS_1: u64 = 19;
 const ROLLS_2: u64 = 0;
 
 /// The supported choices now whose ids begin with `prefix`, without it.
@@ -129,6 +130,62 @@ fn an_attack_takes_the_cash_that_the_owner_of_a_removed_piece_lets_go() {
     );
     taken.play(&["attack:remove:government:police", "attack:finish"]);
     assert_eq!(count(&taken, "camaguey-city", police), 0);
+}
+
+/// "If the roll was a \"1\", place 1 of the executing Faction's Available Guerrillas (1.4.1) there. If a
+/// Cash marker was removed (4.5.2), place it in the space with a Guerrilla of the executing Faction"
+/// (R 3.3.3): the one that a 1 places may take it, as the one that attacked may.
+#[test]
+fn a_guerrilla_that_a_1_places_may_take_the_cash() {
+    let police = (Government, Police, Ordinary);
+    let pieces = &[
+        (Government, Police, Ordinary, 1),
+        (M26, Guerrilla, Underground, 1),
+    ];
+    let mut start = board(&[14, 5], &[("camaguey-city", 1, pieces)]);
+    start.random = ROLLS_1;
+    let start = holding(start, "camaguey-city", &[(police, 2)]);
+    let mut played = playing(start);
+    played.play(&["attack", "attack:camaguey-city", "attack:roll"]);
+
+    // Government could give its 2 Cash only to the attacker, and lets both markers go.
+    played.play(&["attack:remove:government:police"]);
+    assert_eq!(
+        asks(&played),
+        Some((
+            CashQuestionAction::Attack,
+            CashQuestionPhase::Owner,
+            Government
+        ))
+    );
+    played.play(&["attack:cash:remove", "attack:cash:remove"]);
+    assert_eq!(
+        asks(&played),
+        Some((CashQuestionAction::Attack, CashQuestionPhase::Take, M26))
+    );
+    let mut to = answers(&played, "attack:take:");
+    to.sort_unstable();
+    assert_eq!(to, ["26july:active", "26july:underground"]);
+    played.play(&[
+        "attack:take:26july:underground",
+        "attack:take:26july:active",
+    ]);
+    assert_eq!(count(&played, "camaguey-city", police), 0);
+    assert_eq!(count(&played, "camaguey-city", (M26, Guerrilla, Active)), 1);
+    assert_eq!(
+        count(&played, "camaguey-city", (M26, Guerrilla, Underground)),
+        1
+    );
+    let mut held = held_in(&played, "camaguey-city");
+    held.sort_unstable_by_key(|held| held.2 == Underground);
+    assert_eq!(
+        held,
+        [
+            (M26, Guerrilla, Active, 1),
+            (M26, Guerrilla, Underground, 1)
+        ]
+    );
+    assert_cash_clean(played.now());
 }
 
 /// An Ambush succeeds and captures goods as an Attack that rolled a 1 (R 4.3.2, 4.4.2): it places
@@ -470,7 +527,7 @@ fn bribe_hands_what_the_owners_let_go_to_any_guerrilla_or_cube() {
     ]);
     // The commit says who is asked first, in its explanation and on its briefing.
     let commit = offered(&played, "bribe:commit");
-    let first = "Before removal, 26July may transfer each Cash to another piece in Las Villas, ";
+    let first = "Before removal, 26July and Directorio may transfer each Cash to another piece in Las Villas, ";
     assert!(commit.explanation.contains(first), "{commit:?}");
     assert!(commit.rule_notes[0].starts_with(first), "{commit:?}");
     played.play(&["bribe:commit"]);
@@ -545,6 +602,50 @@ fn bribe_hands_what_the_owners_let_go_to_any_guerrilla_or_cube() {
         [(Government, Police, Ordinary, 1)]
     );
     assert_eq!(played.now().cash_available, 3);
+}
+
+/// Syndicate may bribe its own Guerrilla (R 4.5.4, 3.1). It owns the Cash that this Guerrilla holds,
+/// and "may transfer any Cash removed (4.5.2) by Bribe to any Guerrilla or cube in the space", so
+/// it is asked once and not first as the owner.
+#[test]
+fn syndicate_places_the_cash_of_its_own_bribed_guerrilla_in_one_step() {
+    let own = (Syndicate, Guerrilla, Underground);
+    let pieces = &[
+        (Government, Police, Ordinary, 1),
+        (Directorio, Guerrilla, Active, 1),
+        (Syndicate, Guerrilla, Underground, 1),
+    ];
+    let start = board(&[45, 5], &[("las-villas", 0, pieces)]);
+    let mut played = playing(holding(start, "las-villas", &[(own, 1)]));
+    played.play(&[
+        "syndicate:rally",
+        "bribe",
+        "bribe:remove:las-villas:syndicate-underground:cash:1",
+        "bribe:commit",
+    ]);
+    assert_eq!(
+        asks(&played),
+        Some((
+            CashQuestionAction::Bribe,
+            CashQuestionPhase::Take,
+            Syndicate
+        ))
+    );
+    let mut to = answers(&played, "bribe:take:");
+    to.sort_unstable();
+    assert_eq!(to, ["available", "directorio:active", "government:police"]);
+
+    let mut kept = played.clone();
+    kept.play(&["bribe:take:government:police"]);
+    assert_eq!(count(&kept, "las-villas", own), 0);
+    assert_eq!(
+        held_in(&kept, "las-villas"),
+        [(Government, Police, Ordinary, 1)]
+    );
+    assert_cash_clean(kept.now());
+    played.play(&["bribe:take:available"]);
+    assert_eq!(held_in(&played, "las-villas"), []);
+    assert_eq!(played.now().cash_available, 4);
 }
 
 /// A Bribe that only turns a Guerrilla leaves its Cash with it: nothing is removed (R 4.5.2,

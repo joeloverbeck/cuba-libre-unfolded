@@ -303,6 +303,18 @@ impl CashQuestionView {
         }
     }
 
+    /// What `taker` is doing, for everybody else: "Government chooses a cube in Havana to receive
+    /// seized Cash (R 3.2.4, 4.5.2)."
+    pub fn taker_note(&self, taker: &str, space: &str) -> String {
+        let rule = self.action.rule();
+        match self.taking {
+            Some(Taking::Seizure) => {
+                format!("{taker} chooses a cube in {space} to receive seized Cash ({rule}).")
+            }
+            _ => format!("{taker} chooses who receives the Cash let go in {space} ({rule})."),
+        }
+    }
+
     /// Which marker is decided, where there are several: " (marker 1 of 2)".
     pub fn marker_words(&self) -> String {
         match self.total {
@@ -359,17 +371,21 @@ fn distinct_destinations(
 /// Concise piece label for Cash-disposal panel rows and commit buttons (fits one line at
 /// `COMMIT_SIZE` as well as `LABEL_SIZE`, #849).
 pub(in crate::game) fn destination_words(to: &CashPlacement, holds: u8) -> String {
-    let base = match (to.faction, to.kind, to.state) {
-        (Faction::Government, Kind::Troops, _) => "Government Troop".to_owned(),
-        (Faction::Government, Kind::Police, _) => "Government Police".to_owned(),
-        (faction, Kind::Guerrilla, State::Active) => format!("{} Active", faction.name()),
-        (faction, Kind::Guerrilla, _) => format!("{} Underground", faction.name()),
+    format!("{} {}", to.faction.name(), own_words(to, holds))
+}
+
+/// The same, where its faction is named already: "Underground (1 Cash)".
+pub(in crate::game) fn own_words(to: &CashPlacement, holds: u8) -> String {
+    let piece = match (to.kind, to.state) {
+        (Kind::Troops, _) => "Troop",
+        (Kind::Police, _) => "Police",
+        (Kind::Guerrilla, State::Active) => "Active",
+        (Kind::Guerrilla, _) => "Underground",
         _ => unreachable!("cash_holders only yields Guerrillas or Government cubes"),
     };
-    if holds == 0 {
-        base
-    } else {
-        format!("{base} ({holds} Cash)")
+    match holds {
+        0 => piece.to_owned(),
+        holds => format!("{piece} ({holds} Cash)"),
     }
 }
 
@@ -432,12 +448,17 @@ impl CashRemoval {
                 went.collect::<Vec<_>>().join("; ")
             ));
         }
-        let (name, by) = (&space.name, ahead.owner().name());
+        let name = &space.name;
         if ahead.asked_owner().is_none() {
+            let by = ahead.owner().name();
             return Some(format!(
                 "{by} then chooses who receives its Cash in {name} ({rule})."
             ));
         }
+        let asked = ahead.owners[ahead.decisions.len()..].iter();
+        let mut owners: Vec<&str> = asked.map(|owner| owner.name()).collect();
+        owners.dedup();
+        let by = owners.join(" and ");
         let (_, let_go) = ahead.let_go_words(name, &ahead.walked_space(space));
         Some(format!(
             "Before removal, {by} may transfer each Cash to another piece in {name}, or {let_go} ({rule})."
@@ -801,27 +822,23 @@ impl CashRemoval {
 }
 
 impl Game {
-    /// Starts to return the pieces of `removal` to Available. Where nobody is asked about their
-    /// Cash they leave at once, and this gives where the Cash went. Otherwise it gives None: they
-    /// stay until the last answer, and then [`Self::answer_cash_question`] finishes the action.
+    /// Returns the pieces of `removal` to Available, and its action goes on. Where somebody is asked
+    /// about their Cash, both wait for the last answer ([`Self::answer_cash_question`]).
     pub(in crate::game) fn remove_pieces(
         &mut self,
         mut removal: CashRemoval,
-    ) -> Result<Option<Vec<CashDisposition>>, String> {
+    ) -> Result<(), String> {
         removal.auto_advance(self.space_named(&removal.space));
         if removal.is_ready() {
-            return self.finish_cash_removal(&removal).map(Some);
+            return self.finish_removal(&removal);
         }
         self.cash_removal = Some(removal);
-        Ok(None)
+        Ok(())
     }
 
     /// Takes the pieces out of the space, returns them to Available and moves their Cash. What
     /// `removal` says is arriving is the action's to place.
-    fn finish_cash_removal(
-        &mut self,
-        removal: &CashRemoval,
-    ) -> Result<Vec<CashDisposition>, String> {
+    fn take_removed(&mut self, removal: &CashRemoval) -> Result<Vec<CashDisposition>, String> {
         let space = self.spaces.iter_mut().find(|s| s.id == removal.space);
         let space = space.ok_or("Unknown space.")?;
         let dispositions = removal.dispositions(space);
@@ -849,25 +866,30 @@ impl Game {
             return Ok(());
         }
         self.cash_removal = None;
-        let cash = self.finish_cash_removal(&removal)?;
+        self.finish_removal(&removal)
+    }
+
+    /// Removes the pieces, every marker decided, and goes on with the action that removes them.
+    fn finish_removal(&mut self, removal: &CashRemoval) -> Result<(), String> {
+        let cash = self.take_removed(removal)?;
         match removal.action {
             CashQuestionAction::Assault => self.finish_pending_assault(cash),
             CashQuestionAction::GarrisonAssault => self.finish_pending_garrison_assault(cash),
             CashQuestionAction::AirStrike => {
-                self.finish_air_strike_on_guerrilla(&removal, cash);
+                self.finish_air_strike_on_guerrilla(removal, cash);
                 Ok(())
             }
             CashQuestionAction::Attack | CashQuestionAction::Ambush => {
-                self.finish_attack_removal(&removal, cash)
+                self.finish_attack_removal(removal, cash)
             }
-            CashQuestionAction::Infiltrate => self.finish_infiltrate(&removal, cash),
+            CashQuestionAction::Infiltrate => self.finish_infiltrate(removal, cash),
             CashQuestionAction::Assassinate => {
-                self.finish_assassinate(&removal, cash);
+                self.finish_assassinate(removal, cash);
                 Ok(())
             }
             CashQuestionAction::Bribe => self.finish_bribe(cash),
             CashQuestionAction::TheTwelve => {
-                self.finish_twelve_removal(&removal, cash);
+                self.finish_twelve_removal(removal, cash);
                 self.record_event_if_complete();
                 Ok(())
             }
@@ -899,16 +921,12 @@ impl Game {
     pub(in crate::game) fn cash_question_note(&self, removal: &CashRemoval) -> String {
         let space = &self.space_named(&removal.space).name;
         let (owner, rule) = (removal.owner().name(), removal.action.rule());
-        match removal.view().phase {
+        let question = removal.view();
+        match question.phase {
             CashQuestionPhase::Owner => format!(
                 "Before removal, {owner} chooses where Cash in {space} goes or lets it go ({rule})."
             ),
-            CashQuestionPhase::Seize => {
-                format!("Government chooses a cube in {space} to receive seized Cash ({rule}).")
-            }
-            CashQuestionPhase::Take => {
-                format!("{owner} chooses who receives the Cash let go in {space} ({rule}).")
-            }
+            CashQuestionPhase::Seize | CashQuestionPhase::Take => question.taker_note(owner, space),
         }
     }
 }

@@ -146,7 +146,7 @@ impl Receiver {
     /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
     /// alike but for their Cash, so the amount says which one is meant.
     pub(crate) fn label(&self) -> String {
-        holding(held_piece(self.at.piece()), &[self.holds])
+        holding(held_piece(self.at.piece()), self.holds)
     }
 }
 

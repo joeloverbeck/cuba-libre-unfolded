@@ -963,10 +963,7 @@ impl Game {
             Some(Faction::Government),
             &plan.picks,
         );
-        match self.remove_pieces(removal)? {
-            Some(cash) => self.finish_pending_assault(cash),
-            None => Ok(()),
-        }
+        self.remove_pieces(removal)
     }
 
     /// Finishes the paid space once its Guerrillas have left with their Cash settled: its Bases
