@@ -54,6 +54,8 @@ pub(crate) enum CommittedStep {
     /// A space that an Operation has paid for ahead of a Launder and not resolved yet, and its
     /// cost.
     PaidAhead(String, u8),
+    /// A March destination paid for ahead of a Launder that no Guerrilla entered before Finish.
+    PaidUnused(String, u8),
 }
 
 impl OperationInProgress {
@@ -77,9 +79,14 @@ impl OperationInProgress {
                     .moved()
                     .cloned()
                     .map(|group| CommittedStep::MarchMove(march.faction(), group));
-                let ahead = march
-                    .paid_ahead_unmoved()
-                    .map(|space| CommittedStep::PaidAhead(space.to_owned(), 1));
+                let finished = self.is_finished();
+                let ahead = march.paid_ahead_unmoved().map(|space| {
+                    if finished {
+                        CommittedStep::PaidUnused(space.to_owned(), 1)
+                    } else {
+                        CommittedStep::PaidAhead(space.to_owned(), 1)
+                    }
+                });
                 moved.chain(ahead).collect()
             }
             Steps::Terror(terror) => {
@@ -308,9 +315,15 @@ impl OperationProgress {
             Steps::Train(_) => self.paid + usize::from(self.follow_up),
             Steps::Garrison(g) => after_moves(g.moves.len()) + usize::from(self.follow_up),
             Steps::Sweep(s) => after_moves(s.moves.len()),
+            Steps::March(m) => {
+                if self.before_moves && !m.has_moved() {
+                    m.paid_ahead_unmoved().count()
+                } else {
+                    self.paid
+                }
+            }
             Steps::Assault(_)
             | Steps::Rally(_)
-            | Steps::March(_)
             | Steps::Terror(_)
             | Steps::Attack(_)
             | Steps::Construct(_) => self.paid,
@@ -462,6 +475,11 @@ impl CommittedStep {
             Self::Laundered(step) => step.done(spaces),
             Self::PaidAhead(id, paid) => ResultItem::new(format!(
                 "{} · paid {} · not resolved yet",
+                name(id),
+                resources(*paid)
+            )),
+            Self::PaidUnused(id, paid) => ResultItem::new(format!(
+                "{} · paid {} · no Guerrilla moved in",
                 name(id),
                 resources(*paid)
             )),

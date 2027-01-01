@@ -215,46 +215,6 @@ impl March {
             .collect()
     }
 
-    /// A copy of this March with the Cash marker spent by a Launder removed from its planned
-    /// groups when the marker's holder is among the moving Guerrillas (R 2.3.6, 4.5.2).
-    pub(crate) fn without_laundered_cash(&self, spaces: &[Space], cash: &LaunderedCash) -> Self {
-        let mut adjusted = self.clone();
-        let Some(space) = spaces.iter().find(|s| s.id == cash.from.space) else {
-            return adjusted;
-        };
-        let (piece, held) = (cash.from.piece(), cash.held);
-        if piece.0 != self.faction || piece.1 != Kind::Guerrilla {
-            return adjusted;
-        }
-        let face = usize::from(piece.2 == State::Active);
-        let alike = space
-            .holders_of(piece)
-            .into_iter()
-            .filter(|&h| h == held)
-            .count()
-            .saturating_sub(1);
-        let mut planned: Vec<&mut Vec<u8>> = adjusted
-            .groups
-            .iter_mut()
-            .filter(|g| g.origin == cash.from.space)
-            .map(|g| &mut g.cash[face])
-            .filter(|c| c.contains(&held))
-            .collect();
-        let count = |c: &&mut Vec<u8>| c.iter().filter(|&&one| one == held).count();
-        if planned.iter().map(count).sum::<usize>() > alike {
-            let carried = &mut *planned[0];
-            if let Some(at) = carried.iter().position(|&one| one == held) {
-                if held > 1 {
-                    carried[at] -= 1;
-                    carried.sort_unstable_by(|a, b| b.cmp(a));
-                } else {
-                    carried.remove(at);
-                }
-            }
-        }
-        adjusted
-    }
-
     pub(crate) fn resolved_group_count(&self) -> usize {
         self.resolved.len()
     }
@@ -439,9 +399,16 @@ impl March {
     }
 
     /// Keeps `resolved`'s already-moved Guerrilla counts consistent when a Launder's free
-    /// Operation changed `before` into `after`: flips preserve moved identity, and removals or
-    /// departures take moved Guerrillas first so counts never exceed what remains on the board.
-    pub(super) fn reconcile_spaces(&mut self, before: &[Space], after: &[Space]) {
+    /// Operation (`free_op`) changed `before` into `after`: flips preserve moved identity (even
+    /// when a free Attack roll of 1 both activates every Underground Guerrilla and immediately
+    /// places a new Underground Guerrilla), and removals or departures take moved Guerrillas
+    /// first so unmoved Guerrillas keep their move and counts never exceed the board (R 3.3.2).
+    pub(super) fn reconcile_spaces(
+        &mut self,
+        free_op: Operation,
+        before: &[Space],
+        after: &[Space],
+    ) {
         for (was, is) in before.iter().zip(after) {
             if was.pieces == is.pieces {
                 continue;
@@ -466,8 +433,6 @@ impl March {
             if moved == [0, 0] {
                 continue;
             }
-            // Flips between faces (e.g. free Terror/Attack activating Underground, or free Rally
-            // flipping Active Underground) keep already-moved Guerrillas marked as moved.
             let mut shift = |from: usize, to: usize, amount: u8| {
                 let mut left = amount;
                 for group in self
@@ -481,12 +446,29 @@ impl March {
                     group.remaining_at_destination[to] += take;
                 }
             };
-            if b[0] > a[0] && a[1] > b[1] {
-                let flipped = (b[0] - a[0]).min(a[1] - b[1]).min(moved[0]);
-                shift(0, 1, flipped);
-            } else if b[1] > a[1] && a[0] > b[0] {
-                let flipped = (b[1] - a[1]).min(a[0] - b[0]).min(moved[1]);
-                shift(1, 0, flipped);
+            match free_op {
+                // Attack activates every Underground Guerrilla of the attacker in the space
+                // (R 3.3.3), and may also place 1 new Underground Guerrilla on a roll of 1.
+                Operation::Attack if a[1] > b[1] => shift(0, 1, moved[0]),
+                // Terror activates 1 Underground Guerrilla in the space (R 3.3.4), taking
+                // already-moved Underground Guerrillas first.
+                Operation::Terror if a[1] > b[1] => {
+                    shift(0, 1, (a[1] - b[1]).min(moved[0]));
+                }
+                // Rally Recover flips all Active Guerrillas Underground (R 3.3.1).
+                Operation::Rally if b[1] > a[1] && a[0] > b[0] => {
+                    shift(1, 0, (b[1] - a[1]).min(moved[1]));
+                }
+                // Departures (free March), Base exchanges (free Rally), or voluntary removals
+                // take moved Guerrillas first, preserving unmoved Guerrillas' legal March.
+                _ => {
+                    for face in 0..2 {
+                        let departed = b[face].saturating_sub(a[face]);
+                        if departed > 0 {
+                            self.deduct_moved(&is.id, face, departed.min(moved[face]));
+                        }
+                    }
+                }
             }
             for (face, &present) in a.iter().enumerate() {
                 let tracked = moved_here(&self.resolved, face);
@@ -916,7 +898,8 @@ impl Game {
                             march.destination_allowed(origin, destination, limited)
                         })
                     {
-                        let cash_note = march.origin_cash_note(origin);
+                        let eff = self.effective_space(origin);
+                        let cash_note = march.origin_cash_note(&eff);
                         choices.push(
                             self.offer(
                                 &format!("march:origin:{}", origin.id),
@@ -980,14 +963,20 @@ impl Game {
                         || march.has_paid_ahead()
                         || minimum.is_some_and(|minimum| minimum <= balance.saturating_add(gain))
                 };
+                let laundered = self
+                    .operations
+                    .current()
+                    .and_then(OperationInProgress::launder)
+                    .is_some();
                 let before = match march.faction {
                     Faction::M26 => {
                         choices.extend(self.infiltrate_offer());
-                        (!limited && self.may_use_infiltrate()).then_some("Infiltrate")
+                        (!limited && !laundered && self.may_use_infiltrate())
+                            .then_some("Infiltrate")
                     }
                     Faction::Directorio => {
                         choices.extend(self.subvert_offer(limited, can_move));
-                        (!limited && self.may_use_subvert()).then_some("Subvert")
+                        (!limited && !laundered && self.may_use_subvert()).then_some("Subvert")
                     }
                     Faction::Syndicate => {
                         choices.extend(self.use_profit_choice());
@@ -998,7 +987,8 @@ impl Game {
                             choices.push(self.limited_muscle_choice());
                             choices.push(self.limited_bribe_choice());
                         }
-                        (!limited && self.syndicate_activity_unused()).then_some("Special Activity")
+                        (!limited && !laundered && self.syndicate_activity_unused())
+                            .then_some("Special Activity")
                     }
                     _ => None,
                 };
@@ -1095,15 +1085,15 @@ impl Game {
                 count,
                 cash,
             } => {
-                let origin_space = self.march_space(origin);
+                let origin_space = self.effective_space(self.march_space(origin));
                 let dest_space = self.march_space(destination);
                 for (face, label) in ["Underground", "Active"].into_iter().enumerate() {
-                    let remaining = march.remaining(origin_space, face);
+                    let remaining = march.remaining(&origin_space, face);
                     if remaining == 0 {
                         continue;
                     }
-                    let bare = march.unassigned_bare(origin_space, face);
-                    let holders = march.unassigned_cash(origin_space, face);
+                    let bare = march.unassigned_bare(&origin_space, face);
+                    let holders = march.unassigned_cash(&origin_space, face);
                     let has_holders = !holders.is_empty();
                     let selected_bare = count[face] - cash[face].len() as u8;
                     let mut offer_bucket = |held_cash: Option<u8>, selected: u8, available: u8| {
@@ -1220,7 +1210,7 @@ impl Game {
                         &group_action(*count, cash),
                         format!(
                             "Plan · {}",
-                            group_text(origin_space, dest_space, *count, cash)
+                            group_text(&origin_space, dest_space, *count, cash)
                         ),
                         count[0] + count[1] > 0,
                         if total_cash > 0 {
@@ -1276,15 +1266,15 @@ impl Game {
                 origin: (*origin).to_owned(),
             },
             (MarchSelection::Destination { origin }, ["march", "destination", destination]) => {
-                let space = self.march_space(origin);
+                let space = self.effective_space(self.march_space(origin));
                 // Start with every unassigned Guerrilla from this origin up to its remaining
                 // movable limit (when none already moved here, all bare and all Cash holders fit).
                 let mut count = [0u8; 2];
                 let mut cash = [Vec::new(), Vec::new()];
                 for face in 0..2 {
-                    let rem = march.remaining(space, face);
-                    let bare = march.unassigned_bare(space, face);
-                    let holders = march.unassigned_cash(space, face);
+                    let rem = march.remaining(&space, face);
+                    let bare = march.unassigned_bare(&space, face);
+                    let holders = march.unassigned_cash(&space, face);
                     let take_bare = bare.min(rem);
                     let take_holders = usize::from(rem - take_bare).min(holders.len());
                     count[face] = take_bare + take_holders as u8;
@@ -1311,9 +1301,9 @@ impl Game {
                     return Err("Invalid Guerrilla face.".into());
                 }
                 let amount: u8 = amount.parse().map_err(|_| "Invalid Guerrilla quantity.")?;
-                let space = self.march_space(origin);
-                let bare = march.unassigned_bare(space, face);
-                let remaining = march.remaining(space, face);
+                let space = self.effective_space(self.march_space(origin));
+                let bare = march.unassigned_bare(&space, face);
+                let remaining = march.remaining(&space, face);
                 let holders_selected = cash[face].len() as u8;
                 if amount > bare || amount + holders_selected > remaining {
                     return Err("Invalid Guerrilla quantity.".into());
@@ -1342,13 +1332,13 @@ impl Game {
                 }
                 let held_cash: u8 = held_cash.parse().map_err(|_| "Invalid Cash amount.")?;
                 let amount: u8 = amount.parse().map_err(|_| "Invalid Guerrilla quantity.")?;
-                let space = self.march_space(origin);
-                let holders = march.unassigned_cash(space, face);
+                let space = self.effective_space(self.march_space(origin));
+                let holders = march.unassigned_cash(&space, face);
                 let available_c = holders.iter().filter(|&&h| h == held_cash).count() as u8;
                 if held_cash == 0 || available_c == 0 {
                     return Err("Invalid Cash amount.".into());
                 }
-                let remaining = march.remaining(space, face);
+                let remaining = march.remaining(&space, face);
                 let current_c = cash[face].iter().filter(|&&h| h == held_cash).count() as u8;
                 let other_count = count[face] - current_c;
                 if amount > available_c || other_count + amount > remaining {

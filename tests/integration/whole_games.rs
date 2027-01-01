@@ -137,6 +137,10 @@ struct Plan {
     kidnap_cash: bool,
     /// Whether no game has Trained in a Province with a Government Base yet.
     trains_at_base: bool,
+    /// Whether any Cash-removal or Cash-transfer part for Syndicate still needs Cash on the map.
+    syndicate_cash_parts: bool,
+    /// Whether Profit should still prefer closing Syndicate Cash when offered.
+    profit_removes_cash: bool,
     /// Missing Launder parts by `(faction, base operation)`: free Limited Operation names or
     /// `"ahead"` for pay-ahead Launder, and whether any non-Launder part of that operation is
     /// still missing (so Launder steering does not starve Construct Cash transfers or similar).
@@ -204,6 +208,18 @@ impl Plan {
             M26.name(),
             "Terror with Kidnap: takes Cash".into(),
         ));
+        let syndicate_cash_parts = missing.iter().any(|item| {
+            matches!(
+                item,
+                Wanted::Part("Syndicate", part) if part.contains("Cash")
+            )
+        });
+        let profit_removes_cash = missing.iter().any(|item| {
+            matches!(
+                item,
+                Wanted::Part("Syndicate", part) if part.ends_with(": removes Syndicate Cash")
+            )
+        });
         let mut launders: BTreeMap<(&'static str, String), (Vec<String>, bool)> = BTreeMap::new();
         for item in missing {
             if let Wanted::Part(by, part) = item
@@ -260,6 +276,8 @@ impl Plan {
             late_activity,
             two_cash,
             kidnap_cash,
+            syndicate_cash_parts,
+            profit_removes_cash,
             trains_at_base: missing.contains(&Wanted::Part(
                 Government.name(),
                 "Train: in a Province with a Government Base".into(),
@@ -484,7 +502,15 @@ impl Plan {
             return Some(ransom);
         }
         if wanted == Some("Profit")
-            && self.launders.keys().any(|(by, _)| *by == "Syndicate")
+            && self.profit_removes_cash
+            && let Some(close) = explore::pick_any_of(now, picks, |action| {
+                action.starts_with("profit:close:") && action.contains(":cash:")
+            })
+        {
+            return Some(close);
+        }
+        if wanted == Some("Profit")
+            && (self.launders.keys().any(|(by, _)| *by == "Syndicate") || self.syndicate_cash_parts)
             && !now
                 .spaces
                 .iter()
@@ -492,6 +518,19 @@ impl Plan {
                 .any(|h| h.faction == Faction::Syndicate)
             && let Some(place) = explore::pick_any_of(now, picks, |action| {
                 action.starts_with("profit:place:") && action.contains(":syndicate:")
+            })
+        {
+            return Some(place);
+        }
+        if wanted == Some("Profit")
+            && self.kidnap_cash
+            && picks.below(3) > 0
+            && let Some(place) = explore::pick_any_of(now, picks, |action| {
+                action.starts_with("profit:place:")
+                    && (action.contains(":havana:")
+                        || action.contains(":santiago:")
+                        || action.contains(":camaguey-city:"))
+                    && !action.contains(":26july:")
             })
         {
             return Some(place);

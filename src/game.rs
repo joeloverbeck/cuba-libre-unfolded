@@ -1482,7 +1482,7 @@ pub struct Observation {
     /// Finish until the card turns, even when another faction acts next (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
-    /// Government's Launder, from its opening until the card turns (R 2.3.6, #806).
+    /// A faction's Launder, from its opening until the card turns (R 2.3.6, #806, #807).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launder: Option<LaunderView>,
     /// The space whose Cash no transfer changes now, for the table.
@@ -1507,6 +1507,11 @@ pub struct Observation {
     /// and published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective).
     #[serde(skip_serializing)]
     pub(crate) active_operation: Option<ActiveOperation>,
+    /// The Sequence of Play status of the currently open Operation (1st Eligible, 2nd Eligible
+    /// after Event, Limited Operation, or free Limited Operation of a Launder), decided once by
+    /// `Game` (`CODING_STANDARDS.md`, "One authority").
+    #[serde(skip_serializing)]
+    pub(crate) operation_sequence: Option<OperationSequence>,
     pub removal: Option<Removal>,
     /// Whether card 17's Event or the Manifesto is open (`Game::event_pending`).
     #[serde(skip_serializing)]
@@ -1549,6 +1554,15 @@ pub struct Observation {
 /// retrospective). Exhaustive matching replaces negative boolean chains across game
 /// and tabletop logic so adding a future Operation fails at compile time wherever a
 /// surface does not handle it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+pub(crate) enum OperationSequence {
+    FirstEligible,
+    SecondEligibleAfterEvent,
+    Limited,
+    FreeLimited,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveOperation {
     Terror,
@@ -2379,6 +2393,7 @@ impl Game {
             assassinate_phase: self.assassinate_phase(),
             assassination: self.assassination().cloned(),
             active_operation: self.active_operation(),
+            operation_sequence: self.operation_sequence(),
             subvert_open: self.selecting_subvert(),
             transport: self.transport_view(),
             air_strike: self.air_strike_view(),

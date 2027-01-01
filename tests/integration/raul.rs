@@ -1382,8 +1382,8 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
     let dir = tempfile::tempdir().unwrap();
 
     // Test a funded Rally that places nothing, paid Rally (no Cash), and Cash-bearing paid Rally
-    // after declining Launder, all from played Fangio histories where Directorio Passed.
-    for route in ["paid-nothing", "paid-no-cash", "paid-cash-decline-launder"] {
+    // finished directly without laundering, all from played Fangio histories where Directorio Passed.
+    for route in ["paid-nothing", "paid-no-cash", "paid-cash-no-launder"] {
         let path = dir.path().join(format!("raul-dir-handoff-{route}.json"));
         let mut session = match route {
             "paid-nothing" => {
@@ -1404,7 +1404,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
                 }
                 s
             }
-            "paid-cash-decline-launder" => {
+            "paid-cash-no-launder" => {
                 let mut s = Session::create_seeded(&path, 6_976_242_631_109_477_033).unwrap();
                 for action in HAVANA_TIE_DECISIONS {
                     act(&mut s, action);
@@ -1427,7 +1427,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
         };
 
         let before = session.observe();
-        let has_cash = route == "paid-cash-decline-launder";
+        let has_cash = route == "paid-cash-no-launder";
         let syn_before = before.resources[Faction::Syndicate.index()];
         assert_eq!(before.current_card, 22);
         assert_eq!(before.preview_card, Some(23));

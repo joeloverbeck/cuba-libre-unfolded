@@ -366,6 +366,27 @@ impl Game {
                 )
                 .refused_as(Refusal::NoSpace);
         }
+        if !self.has_free_rally_space(faction) {
+            let anchor = if faction == Faction::Syndicate {
+                "an open Casino"
+            } else {
+                "a Base or 2 Guerrillas to exchange for a Base"
+            };
+            return self
+                .offer(
+                    id,
+                    "Rally · Limited Operation",
+                    false,
+                    "R 2.3.5–6, 3.3.1",
+                    Said::words(format!(
+                        "{} has no Guerrilla in Available Forces and no eligible space with {anchor} before the Launder's first effect",
+                        faction.name()
+                    ))
+                    .cites()
+                    .then("(local policy, #806, #807)."),
+                )
+                .refused_as(Refusal::NoSpace);
+        }
         self.launder_opening(Operation::Rally, id, "R 2.3.5–6, 3.3.1", does)
     }
 
@@ -483,6 +504,24 @@ impl Game {
             Said::stop("Construct may never be executed as a free Operation."),
         )
         .refused_as(Refusal::Rules)
+    }
+
+    /// The Sequence of Play status of the open Operation, decided once here for the table
+    /// (`CODING_STANDARDS.md`, "One authority").
+    pub(super) fn operation_sequence(&self) -> Option<OperationSequence> {
+        let op = self.operations.current()?;
+        if matches!(op.steps(), Steps::EventRally(_)) {
+            return None;
+        }
+        Some(if op.laundered() {
+            OperationSequence::FreeLimited
+        } else if op.limited() {
+            OperationSequence::Limited
+        } else if self.sequence.offered() == Offered::AfterEvent {
+            OperationSequence::SecondEligibleAfterEvent
+        } else {
+            OperationSequence::FirstEligible
+        })
     }
 
     /// What finishing the Operation in progress records and hands over.

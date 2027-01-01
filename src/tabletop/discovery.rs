@@ -831,7 +831,12 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
             ("UNAVAILABLE", "No space for Terror".into())
         }
         "attack:ambush" | "directorio:ambush"
-            if of_limited || row.explanation.contains(" Underground ") && remedy().is_empty() =>
+            if of_limited
+                || view
+                    .launder
+                    .as_ref()
+                    .is_some_and(|l| l.phase == crate::LaunderPhase::Done)
+                || row.explanation.contains(" Underground ") && remedy().is_empty() =>
         {
             unavailable("Ambush")
         }
@@ -3167,10 +3172,9 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    // What few random games reach: game 325 has Reprisal moving Cash, 337 Garrison carrying Cash,
-    // 905 a paid Rally whose Base exchange returns Cash, 925 Kidnap's ransom after an Infiltrate
-    // that takes Cash, and 1341 The Twelve returning a Guerrilla that holds Cash.
-    let seeds: Vec<u64> = (0..220).chain([325, 337, 905, 925, 1341]).collect();
+    // Extra seeds beyond `0..320` kept from earlier Cash-coverage runs (#804–#807) so rare
+    // Cash paths stay covered in random play alongside the worked positions below.
+    let seeds: Vec<u64> = (0..320).chain([325, 337, 905, 925, 1341]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
@@ -3307,16 +3311,21 @@ fn drawn_results_are_what_changed_on_the_board() {
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
     // What places, moves or returns Cash. No DONE list has a transfer or a returned piece;
-    // Assassinate, Kidnap ransom, paid Rally Base exchange, Sweep, Syndicate's March (Syndicate
-    // starts with no Guerrillas on the map), and insurgent Launder have their own worked test
-    // below.
+    // Assassinate and Sweep (and worked Kidnap ransom, paid Rally Base exchange, and insurgent
+    // Launder fixtures) also have their own worked test below.
     for kind in [
         "fangio",
+        "kidnap",
         "profit",
         "reprisal",
         "garrison",
-        // Train moves no Cash but the marker of a Launder that it is the free Operation of.
+        // Operations that move no Cash of their own (except paid Rally Base exchange), and remove
+        // a Launder's Cash marker on their first effect (#806, #807).
         "train",
+        "paid-rally",
+        "26July's Terror",
+        "Directorio's Terror",
+        "Syndicate's Terror",
         "transport",
         "muscle",
         "assault",
@@ -3327,6 +3336,7 @@ fn drawn_results_are_what_changed_on_the_board() {
         "the-twelve",
         "26July's March",
         "Directorio's March",
+        "Syndicate's March",
     ] {
         every.extend(["ON COMMIT", "DONE"].map(|list| format!("{list} {kind} with Cash")));
     }
@@ -3851,9 +3861,129 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         "syndicate:march",
         "march:origin:pinar-del-rio",
         "march:destination:ec-pinar-la-habana",
-        "march:group:1:0:cash:2:0",
+        "march:group:1:0:cash:1:0",
     ] {
         explore::choose(&mut syndicate_launder_march, action);
+    }
+
+    // #807: Free Limited Rally, Directorio's free Terror, and Syndicate's free Terror removing a
+    // Launder Cash marker on first effect, so every insurgent Operation that can remove Cash via
+    // Launder has its ON COMMIT and DONE piece lines compared against the board.
+    let mut m26_launder_rally = Game::opening();
+    m26_launder_rally.resources[Faction::M26.index()] = 5;
+    {
+        let sierra = m26_launder_rally
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "sierra-maestra")
+            .unwrap();
+        sierra.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            count: 1,
+        });
+        sierra.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+        m26_launder_rally
+            .available
+            .iter_mut()
+            .find(|g| {
+                g.faction == Faction::M26
+                    && g.kind == crate::Kind::Guerrilla
+                    && g.state == crate::State::Underground
+            })
+            .unwrap()
+            .count -= 1;
+    }
+    for action in [
+        "rally",
+        "paid-rally:sierra-maestra:place:1",
+        "launder",
+        "rally",
+    ] {
+        explore::choose(&mut m26_launder_rally, action);
+    }
+
+    let mut directorio_launder_terror = Game::opening();
+    directorio_launder_terror.resources[Faction::Directorio.index()] = 5;
+    {
+        let las_villas = directorio_launder_terror
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "las-villas")
+            .unwrap();
+        las_villas.pieces.push(crate::Group {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            count: 2,
+        });
+        las_villas.cash.push(crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+        directorio_launder_terror
+            .available
+            .iter_mut()
+            .find(|g| {
+                g.faction == Faction::Directorio
+                    && g.kind == crate::Kind::Guerrilla
+                    && g.state == crate::State::Underground
+            })
+            .unwrap()
+            .count -= 2;
+    }
+    for action in [
+        "pass",
+        "directorio:terror",
+        "terror:las-villas",
+        "launder",
+        "directorio:terror",
+    ] {
+        explore::choose(&mut directorio_launder_terror, action);
+    }
+
+    let mut syndicate_launder_terror_start = Start {
+        current_card: 17,
+        draw_deck: vec![1],
+        ..Start::standard(1)
+    };
+    syndicate_launder_terror_start.resources[Faction::Syndicate.index()] = 10;
+    let matanzas = syndicate_launder_terror_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "matanzas")
+        .unwrap();
+    matanzas.pieces.push(crate::Group {
+        faction: Faction::Syndicate,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        count: 2,
+    });
+    matanzas.cash.push(crate::CashHolder {
+        faction: Faction::Syndicate,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        cash: 1,
+    });
+    let mut syndicate_launder_terror = syndicate_launder_terror_start.game().unwrap();
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:terror",
+        "terror:matanzas",
+        "launder",
+        "syndicate:terror",
+    ] {
+        explore::choose(&mut syndicate_launder_terror, action);
     }
 
     let mut m26_launder_terror = Game::opening();
@@ -3918,6 +4048,9 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         ),
         (syndicate_launder_march, "march:finish"),
         (m26_launder_terror, "terror:sierra-maestra:neutral"),
+        (m26_launder_rally, "paid-rally:sierra-maestra:place:1"),
+        (directorio_launder_terror, "terror:las-villas"),
+        (syndicate_launder_terror, "terror:matanzas"),
     ] {
         let before = game.observe();
         let id = format!("{}:{action}", before.revision);

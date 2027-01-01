@@ -589,9 +589,42 @@ pub(super) fn launder_menu(actor: Faction, view: &Observation) -> Compared {
                 }
             })
             .collect();
+        let has_free_rally = |actor: Faction| -> bool {
+            let avail_g = available(view, actor, Guerrilla) > 0;
+            let avail_b = available(view, actor, Base) > 0;
+            view.spaces.iter().any(|s| {
+                let excluded = match actor {
+                    M26 => s.terrain == Terrain::EconomicCenter || s.support > 0,
+                    Directorio => s.terrain == Terrain::EconomicCenter || s.support.abs() == 2,
+                    Syndicate => s.terrain == Terrain::EconomicCenter,
+                    Government => true,
+                };
+                if excluded {
+                    return false;
+                }
+                let flip = if actor == Syndicate {
+                    pieces(s, Syndicate, Casino, Some(Open)) > 0
+                } else {
+                    all(s, actor, Base) > 0
+                };
+                let exchange = actor != Syndicate
+                    && avail_b
+                    && all(s, actor, Guerrilla) >= 2
+                    && (all(s, Government, Base)
+                        + all(s, M26, Base)
+                        + all(s, Directorio, Base)
+                        + all(s, Syndicate, Casino))
+                        < 2;
+                avail_g || flip || exchange
+            })
+        };
         let legal: BTreeSet<String> = legal_menu(actor, true, view)
             .into_iter()
-            .filter(|name| name != "Pass" && name != "Limited Construct")
+            .filter(|name| {
+                name != "Pass"
+                    && name != "Limited Construct"
+                    && (name != "Limited Rally" || has_free_rally(actor))
+            })
             .chain(["launder:back".to_owned()])
             .collect();
         (offered, legal)

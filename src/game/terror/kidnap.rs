@@ -522,7 +522,9 @@ impl Game {
             ));
         }
         if stakes.owes_terror {
-            let payment = if cost(space) == 0 {
+            let paid_ahead = self.operations.terror().and_then(|t| t.ahead.as_deref())
+                == Some(space.id.as_str());
+            let payment = if cost(space) == 0 || paid_ahead {
                 ""
             } else {
                 "1 Resource and "

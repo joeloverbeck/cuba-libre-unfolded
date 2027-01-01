@@ -1095,7 +1095,7 @@ const NAVIGATION: &[&str] = &[
     "train:place:cancel",
     "train:followup:base",
     "train:followup:civic-action",
-    // Government's Launder, which `Reader::launders` follows.
+    // Launder, which `Reader::launders` follows across all four factions.
     "launder",
 ];
 /// The same, for actions that go on to name a space, a piece or a count.
@@ -1591,7 +1591,7 @@ pub(super) struct Reader {
     /// The record of the card as the decisions alone give it.
     pub(super) record: Vec<(Faction, String, Option<&'static str>)>,
     pub(super) turn: Option<Turn>,
-    /// The Operation that Government's Launder interrupts. `turn` is then its free one, or none
+    /// The Operation that a faction's Launder interrupts. `turn` is then its free one, or none
     /// while that is being chosen.
     pub(super) interrupted: Option<Turn>,
     pub(super) role: Role,

@@ -104,7 +104,7 @@ impl ConstructPlan {
         match self {
             Self::Open => "opened 1 closed Casino",
             Self::Place => "placed 1 closed Casino",
-            Self::None => "no Casino placed or opened",
+            Self::None => "placed or opened no Casino",
         }
     }
 

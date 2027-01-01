@@ -639,7 +639,7 @@ enum Item {
     },
     /// A step of the free Operation that a Launder played.
     Laundered(Box<Item>),
-    /// What Government paid for `what`, which it resolves later.
+    /// What a faction paid ahead for `what`, which it resolves later.
     PaidAhead {
         what: String,
         paid: u8,
@@ -908,17 +908,12 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
                 available: (before.cash_available, after.cash_available),
             });
         }
-        if let Some(march) = &before.march
+        if spent(after)
+            && let Some(march) = &before.march
             && march.destinations().next().is_some()
         {
             let faction = march.faction();
-            let adjusted = spent_cash
-                .as_ref()
-                .map(|cash| march.without_laundered_cash(&before.spaces, cash));
-            let groups = adjusted
-                .as_ref()
-                .unwrap_or(march)
-                .group_texts(&before.spaces);
+            let groups = march.group_texts(&before.spaces);
             items.push(Item::Laundered(Box::new(Item::March {
                 destinations: march.destinations().map(name).collect(),
                 groups,

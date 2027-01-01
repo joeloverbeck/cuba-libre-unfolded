@@ -228,9 +228,14 @@ impl OperationInProgress {
 
     /// Keeps waiting steps consistent after a Launder's free Operation changed `before` into
     /// `after`.
-    pub(super) fn reconcile_waiting(&mut self, before: &[Space], after: &[Space]) {
+    pub(super) fn reconcile_waiting(
+        &mut self,
+        free_op: Operation,
+        before: &[Space],
+        after: &[Space],
+    ) {
         if let Steps::March(march) = &mut self.steps {
-            march.reconcile_spaces(before, after);
+            march.reconcile_spaces(free_op, before, after);
         }
     }
 

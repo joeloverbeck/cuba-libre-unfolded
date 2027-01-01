@@ -645,17 +645,22 @@ impl Game {
         })
     }
 
-    /// The space whose Terror is owed, and what it will cost.
+    /// The space whose Terror is owed, and what it will still cost (0 if already paid ahead).
     fn terror_reserve(&self, terror: &Terror) -> Option<(&Space, u8)> {
         let space = self.space_named(terror.owed()?);
-        Some((space, cost(space)))
+        let needed = if terror.ahead.as_deref() == Some(space.id.as_str()) {
+            0
+        } else {
+            cost(space)
+        };
+        Some((space, needed))
     }
 
     /// What the open Terror keeps of its faction's Resources: the cost of the space that it owes,
     /// or after a removal or early Bribe that committed it, of its cheapest first space (local policy, #563).
     pub(super) fn terror_resource_reserve(&self, terror: &Terror) -> Option<(u8, Bound)> {
         if let Some((_, cost)) = self.terror_reserve(terror) {
-            return Some((cost, Bound::Reserve));
+            return (cost > 0).then_some((cost, Bound::Reserve));
         }
         if !self.operations.committed() || !terror.resolved.is_empty() || terror.ahead.is_some() {
             return None;

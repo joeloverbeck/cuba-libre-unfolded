@@ -5344,7 +5344,7 @@ mod reader {
                     position.add(space, payer, Kind::Casino, State::Closed, 1);
                     "Syndicate placed 1 closed Casino."
                 }
-                _ => "Syndicate no Casino placed or opened.",
+                _ => "Syndicate placed or opened no Casino.",
             };
             let mut expected = vec![outcome.to_owned()];
             expected.extend(constructed.effects.iter().cloned());

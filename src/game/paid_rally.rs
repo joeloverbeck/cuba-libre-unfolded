@@ -664,6 +664,21 @@ impl Game {
             })
     }
 
+    /// Whether `faction` has at least one immediately playable free Limited Rally space without
+    /// first returning a piece to Available Forces (which waits until after a Launder's first
+    /// effect; local policy, #806, #807).
+    pub(super) fn has_free_rally_space(&self, faction: Faction) -> bool {
+        let available = total(&self.available, faction, Kind::Guerrilla);
+        let available_bases = total(&self.available, faction, Kind::Base);
+        self.spaces.iter().any(|space| {
+            exclusion(space, faction).is_none()
+                && (available > 0
+                    || may_flip(space, faction)
+                    || !exchange_rows(&self.effective_space(space), faction, available_bases)
+                        .is_empty())
+        })
+    }
+
     /// Why `faction` cannot open a Rally, or `None` where it can.
     pub(super) fn rally_opening_refusal(&self, faction: Faction, limited: bool) -> Option<Said> {
         (self.no_rally_space(faction))

@@ -668,19 +668,16 @@ mod tests {
     /// How many items each page of DONE holds, the newest first, and each page of PLANNED.
     type Pages<'a> = [&'a [usize]; 2];
 
-    /// #844: while a March that has moved some groups plans others, DONE and PLANNED share the
-    /// room above the option rows, so the panel ends above the seat cards on every page of both,
-    /// and every item stands on one that Tab reaches. Both are whole where they fit. Otherwise
-    /// each may have half of the lines, and what one does not need is the other's.
+    /// #844 / #807: while a March that has moved some groups plans others, DONE and PLANNED share
+    /// the room above the option rows, so the panel ends above the seat cards on every page of
+    /// both, and every item stands on one that Tab reaches. Both are whole where they fit.
+    /// Otherwise each may have half of the lines, and what one does not need is the other's.
     ///
-    /// The lines there are with a person and with an agent deciding, from
-    /// `planned::lines_below` in a throwaway test for #844 on 2026-12-31: 14 and 11 beside 4
-    /// cubes, 17 and 14 beside 2, and 10 and 14 beside the marching faction's tallest lines (12
-    /// and 9 beside another's). Syndicate, with two more option rows, has 9 and 6 beside the
-    /// cubes, 5 and 10 beside its own tallest lines, and 8 and 5 beside another's. The two rows
-    /// that go once 26July has used Infiltrate, or Directorio Subvert, make 4 more lines. Beside
-    /// another's tallest lines there is most of a line more from the 9th group moved, or
-    /// Syndicate's 3rd: 26July then has 14 after Infiltrate, with an agent deciding.
+    /// Under Layout E (#807), every Operation groups its Special Activity and Launder into a
+    /// single two-up card row above Table Actions, giving Syndicate's ordinary March the same
+    /// option-block height as 26July's and Directorio's and leaving enough lines for both lists
+    /// beside the tallest Cash transfers (verified by the page counts below and by
+    /// `layout_e_syndicate_march_with_launder_and_submenu_fits_above_seat_cards`).
     #[test]
     fn a_march_partly_moved_beside_cash_divides_the_room_between_its_lists() {
         use Faction::{Directorio, M26, Syndicate};

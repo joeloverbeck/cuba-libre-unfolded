@@ -1115,7 +1115,8 @@ fn sa_short_name(choice: &Choice) -> &str {
     stripped.split(" · ").next().unwrap_or(stripped)
 }
 
-/// Concise subtitle for the Launder card in Layout E.
+/// Concise subtitle for the Launder card in Layout E, read directly from published
+/// [`Observation`] fields (`CODING_STANDARDS.md`, "One authority").
 fn launder_card_subtitle(view: &Observation, choice: &Choice) -> String {
     if choice.supported {
         return "1 Cash · free Limited Op".into();
@@ -1130,13 +1131,23 @@ fn launder_card_subtitle(view: &Observation, choice: &Choice) -> String {
             "Pay for a space first".into()
         };
     }
-    if choice.explanation.contains("already used Launder") {
+    if view
+        .launder
+        .as_ref()
+        .is_some_and(|l| l.faction == choice.owner && l.phase == crate::LaunderPhase::Done)
+    {
         return "Already used on card".into();
     }
-    if choice.explanation.contains("without a Special Activity") {
+    if view.special_activity.is_some() {
         return "Special Activity used".into();
     }
-    if choice.explanation.contains("holds Cash") {
+    let owns_cash = view.spaces.iter().any(|space| {
+        space
+            .cash
+            .iter()
+            .any(|holder| holder.faction == choice.owner && holder.cash > 0)
+    });
+    if !owns_cash {
         return format!("No {} Cash", choice.owner.name());
     }
     "Unavailable".into()
@@ -1153,14 +1164,14 @@ fn single_sa_card_subtitle(view: &Observation, choice: &Choice) -> String {
     refusal_words(view, choice)
 }
 
-/// Partition of an open Operation's non-listed panel options into Layout E's four buckets:
-/// `(op_steps, activities, launder, table_actions)`, or `None` where Layout E does not apply.
-type Sectioned<'a> = (
-    Vec<&'a Choice>,
-    Vec<&'a Choice>,
-    Option<&'a Choice>,
-    Vec<&'a Choice>,
-);
+/// Partition of an open Operation's non-listed panel options into Layout E's four buckets, or
+/// `None` where Layout E does not apply.
+struct Sectioned<'a> {
+    op_steps: Vec<&'a Choice>,
+    activities: Vec<&'a Choice>,
+    launder: Option<&'a Choice>,
+    table_actions: Vec<&'a Choice>,
+}
 
 fn sectioned_options(view: &Observation) -> Option<Sectioned<'_>> {
     if !compact_rows(view)
@@ -1198,18 +1209,23 @@ fn sectioned_options(view: &Observation) -> Option<Sectioned<'_>> {
     if activities.is_empty() && launder.is_none() {
         return None;
     }
-    Some((op_steps, activities, launder, table_actions))
+    Some(Sectioned {
+        op_steps,
+        activities,
+        launder,
+        table_actions,
+    })
 }
 
 /// Whether `view` shows Layout E's multi-Special-Activity gate (`Special Activity` card/row).
 pub(super) fn has_activity_gate(view: &Observation) -> bool {
-    sectioned_options(view).is_some_and(|(_, activities, ..)| activities.len() > 1)
+    sectioned_options(view).is_some_and(|sectioned| sectioned.activities.len() > 1)
 }
 
 /// The briefing for Layout E's `Special Activity` gate or its submenu's `Back to <Operation>`
 /// row, or `None` for any other option.
 pub(super) fn activity_menu_briefing(view: &Observation, option: &str) -> Option<Briefing> {
-    let (_, activities, _, _) = sectioned_options(view)?;
+    let Sectioned { activities, .. } = sectioned_options(view)?;
     if activities.len() <= 1 {
         return None;
     }
@@ -1252,16 +1268,28 @@ pub(super) fn activity_menu_briefing(view: &Observation, option: &str) -> Option
             .collect::<Vec<_>>()
             .join(" · ")
     };
-    let executor = view.executing.unwrap_or(view.owner);
-    let sequence = if view.eligibility.first == executor {
-        "Executing an Operation with a Special Activity records Operation & Special Activity, opening the Event to the 2nd Eligible (R 2.3.4)."
-    } else {
-        "A 2nd Eligible after the Event may accompany its Operation with a Special Activity (R 2.3.4)."
+    let (rule, sequence) = match view.operation_sequence {
+        Some(crate::game::OperationSequence::FreeLimited) => (
+            "R 2.3.5, 2.3.6",
+            "A Launder's free Limited Operation takes no Special Activity and records no Sequence of Play box (R 2.3.5–6).",
+        ),
+        Some(crate::game::OperationSequence::Limited) => (
+            "R 2.3.5",
+            "A Limited Operation takes no Special Activity (R 2.3.5).",
+        ),
+        Some(crate::game::OperationSequence::SecondEligibleAfterEvent) => (
+            "R 2.3.4, 2.3.6, 4.1",
+            "A 2nd Eligible after the Event may accompany its Operation with a Special Activity; finishing records Operation after Event (R 2.3.4).",
+        ),
+        Some(crate::game::OperationSequence::FirstEligible) | None => (
+            "R 2.3.4, 2.3.6, 4.1",
+            "Executing an Operation with a Special Activity records Operation + Special Activity, opening the Event to the 2nd Eligible (R 2.3.4).",
+        ),
     };
     Some(Briefing {
         option: option.into(),
         title: "Special Activity".into(),
-        rule: "R 2.3.4, 2.3.6, 4.1",
+        rule,
         entries: vec![
             briefing::entry("OPTIONS", summary),
             briefing::entry("SEQUENCE OF PLAY", sequence),
@@ -1270,7 +1298,7 @@ pub(super) fn activity_menu_briefing(view: &Observation, option: &str) -> Option
                 "An Operation may take a Special Activity or Launder, not both (R 2.3.6, 4.1).",
             ),
         ],
-        rules: "Click to view and choose among the listed Special Activities; nothing commits yet."
+        rules: "Click to view the listed Special Activities and their status; nothing commits yet."
             .into(),
     })
 }
@@ -1312,7 +1340,13 @@ fn build_panel_layout<'a>(view: &'a Observation, ui: &Interface, first: f32) -> 
     let pitch = fig::ROWS[2] - fig::ROWS[1];
     let row_gap = pitch - fig::ROW_H;
 
-    if let Some((op_steps, activities, launder, table_actions)) = sectioned_options(view) {
+    if let Some(Sectioned {
+        op_steps,
+        activities,
+        launder,
+        table_actions,
+    }) = sectioned_options(view)
+    {
         if ui.choice.activity_menu && activities.len() > 1 {
             let mut headings = vec![SectionHeading {
                 part: "section:special-activity".into(),
@@ -2345,9 +2379,18 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
         .into();
     }
     if let Some(ahead) = view.terror.as_ref().and_then(|t| t.ahead.as_deref()) {
-        return format!(
-            "Terror in {} on the map. It is paid for.",
-            view.space_name(ahead)
+        let kidnap = view.choices.iter().any(|c| c.supported && c.opens_kidnap());
+        let also = if kidnap {
+            " You may also use Kidnap."
+        } else {
+            ""
+        };
+        return also_special_activities(
+            view,
+            format!(
+                "Terror in {} on the map. It is paid for.{also}",
+                view.space_name(ahead)
+            ),
         );
     }
     if let Some(owed) = &view.owed_terror {
@@ -3902,7 +3945,9 @@ fn done_parts(view: &Observation, step: &CommittedStep, moves: &mut usize) -> (S
             let cash = cash.into_iter().map(|(part, item)| (named(part), item));
             (named(part), cash.collect())
         }
-        CommittedStep::PaidAhead(space, _) => (format!("paid-ahead:{space}"), vec![]),
+        CommittedStep::PaidAhead(space, _) | CommittedStep::PaidUnused(space, _) => {
+            (format!("paid-ahead:{space}"), vec![])
+        }
         CommittedStep::Kidnap(_) => ("kidnap-done".to_owned(), vec![]),
         CommittedStep::Ransom(ransom) => {
             let space = view.spaces.iter().find(|space| space.id == ransom.space());
@@ -4896,7 +4941,7 @@ pub(super) fn panel(
                     },
                     label,
                     None,
-                    true,
+                    ui.plays(view.owner),
                     true,
                     s,
                     o,
@@ -5057,24 +5102,24 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
     ui.dirty = true;
 }
 
-/// Draws one standard full-width option row (`atlas-choice-row.png` when offered).
+/// Shared plate, label, and refusal-pill drawing for full-width option and gate rows.
 #[allow(clippy::too_many_arguments)]
-fn draw_option_row(
+fn draw_full_row(
     commands: &mut Commands,
     art: &Art,
-    view: &Observation,
-    ui: &Interface,
-    choice: &Choice,
     top: f32,
-    is_withdrawal: bool,
+    name: &str,
+    control: Control,
+    label: &str,
+    pill: Option<&'static str>,
+    offered: bool,
+    supported: bool,
+    accompanies: bool,
+    wide_pill: bool,
     s: f32,
     o: Vec2,
 ) {
-    let act = choice.action();
-    let name = format!("option:{act}");
-    let (label, pill) = row_presentation(view, choice);
     let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
-    let offered = ui.can_confirm(choice);
     let node = if offered {
         let plate = picture(commands, art, "atlas-choice-row.png", row, s, o, 3);
         commands.entity(plate).remove::<Pickable>();
@@ -5095,24 +5140,10 @@ fn draw_option_row(
             ))
             .id()
     };
-    let control = if is_withdrawal {
-        Control {
-            name: choice.id.clone(),
-            choice: true,
-            action: Action::Decision(choice.owner, view.revision),
-        }
-    } else {
-        Control {
-            name: name.clone(),
-            choice: false,
-            action: Action::Pin(act.into()),
-        }
-    };
     commands
         .entity(node)
-        .insert((control, Part(name.clone())))
+        .insert((control, Part(name.into())))
         .observe(super::click);
-    let accompanies = choice.accompanies.is_some();
     let (lx, ly, size) = if offered {
         (fig::LABEL[0], fig::LABEL[1], fig::LABEL_SIZE)
     } else if accompanies {
@@ -5132,7 +5163,6 @@ fn draw_option_row(
             5,
         );
     }
-    let wide_pill = act == "terror:kidnap";
     let pill_width = if wide_pill {
         fig::PILL_WIDE
     } else {
@@ -5157,10 +5187,11 @@ fn draw_option_row(
     );
     commands
         .entity(words)
-        .insert(TextColor(if choice.supported { INK } else { QUIET }));
+        .insert(TextColor(if supported { INK } else { QUIET }));
     style(commands, words, art, offered, rs(size) * s, 0., None);
     commands.entity(words).insert(Part(format!("{name}-label")));
     if let Some(pill) = pill {
+        let slug = name.strip_prefix("option:").unwrap_or(name);
         let left = fig::ROW_X + fig::PILL_RIGHT - pill_width;
         let plate = picture(
             commands,
@@ -5175,7 +5206,7 @@ fn draw_option_row(
             o,
             5,
         );
-        commands.entity(plate).insert(Part(format!("pill:{act}")));
+        commands.entity(plate).insert(Part(format!("pill:{slug}")));
         let words = text(
             commands,
             art,
@@ -5200,8 +5231,56 @@ fn draw_option_row(
         );
         commands
             .entity(words)
-            .insert(Part(format!("pill:{act}-label")));
-    } else if Faction::from_pass_action(act).is_some() {
+            .insert(Part(format!("pill:{slug}-label")));
+    }
+}
+
+/// Draws one standard full-width option row (`atlas-choice-row.png` when offered).
+#[allow(clippy::too_many_arguments)]
+fn draw_option_row(
+    commands: &mut Commands,
+    art: &Art,
+    view: &Observation,
+    ui: &Interface,
+    choice: &Choice,
+    top: f32,
+    is_withdrawal: bool,
+    s: f32,
+    o: Vec2,
+) {
+    let act = choice.action();
+    let name = format!("option:{act}");
+    let (label, pill) = row_presentation(view, choice);
+    let offered = ui.can_confirm(choice);
+    let control = if is_withdrawal {
+        Control {
+            name: choice.id.clone(),
+            choice: true,
+            action: Action::Decision(choice.owner, view.revision),
+        }
+    } else {
+        Control {
+            name: name.clone(),
+            choice: false,
+            action: Action::Pin(act.into()),
+        }
+    };
+    draw_full_row(
+        commands,
+        art,
+        top,
+        &name,
+        control,
+        label,
+        pill,
+        offered,
+        choice.supported,
+        choice.accompanies.is_some(),
+        act == "terror:kidnap",
+        s,
+        o,
+    );
+    if pill.is_none() && Faction::from_pass_action(act).is_some() {
         let value = choice.label.split_once(" · ").map_or("", |(_, gain)| gain);
         let words = text(
             commands,
@@ -5237,96 +5316,9 @@ fn draw_gate_row(
     s: f32,
     o: Vec2,
 ) {
-    let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
-    let node = if offered {
-        let plate = picture(commands, art, "atlas-choice-row.png", row, s, o, 3);
-        commands.entity(plate).remove::<Pickable>();
-        plate
-    } else {
-        commands
-            .spawn((
-                UiRoot,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(o.x + row[0] * s),
-                    top: px(o.y + row[1] * s),
-                    width: px(row[2] * s),
-                    height: px(row[3] * s),
-                    ..default()
-                },
-                GlobalZIndex(3),
-            ))
-            .id()
-    };
-    commands
-        .entity(node)
-        .insert((control, Part(name.into())))
-        .observe(super::click);
-    let (lx, ly, size) = if offered {
-        (fig::LABEL[0], fig::LABEL[1], fig::LABEL_SIZE)
-    } else {
-        (fig::QUIET_LABEL[0], fig::QUIET_LABEL[1], fig::QUIET_SIZE)
-    };
-    let label_right = if pill.is_some() {
-        fig::PILL_RIGHT - fig::PILL_W - fig::PILL_TEXT[0]
-    } else {
-        fig::ROW_W
-    };
-    let words = text(
-        commands,
-        art,
-        Prose::named(label),
-        rx(fig::ROW_X + lx),
-        ry(top + ly),
-        rs(label_right - lx),
-        rs(size),
-        s,
-        o,
-        5,
+    draw_full_row(
+        commands, art, top, name, control, label, pill, offered, supported, false, false, s, o,
     );
-    commands
-        .entity(words)
-        .insert(TextColor(if supported { INK } else { QUIET }));
-    style(commands, words, art, offered, rs(size) * s, 0., None);
-    commands.entity(words).insert(Part(format!("{name}-label")));
-    if let Some(pill) = pill {
-        let left = fig::ROW_X + fig::PILL_RIGHT - fig::PILL_W;
-        let plate = picture(
-            commands,
-            art,
-            "atlas-choice-pill.png",
-            rect(left, top + fig::PILL_TOP, fig::PILL_W, fig::PILL_H),
-            s,
-            o,
-            5,
-        );
-        commands.entity(plate).insert(Part(format!("pill:{name}")));
-        let words = text(
-            commands,
-            art,
-            Prose::named(pill),
-            rx(left + fig::PILL_TEXT[0]),
-            ry(top + fig::PILL_TOP + fig::PILL_TEXT[1]),
-            rs(fig::PILL_W - fig::PILL_TEXT[0]),
-            rs(fig::PILL_SIZE),
-            s,
-            o,
-            6,
-        );
-        commands.entity(words).insert(TextColor(QUIET));
-        style(
-            commands,
-            words,
-            art,
-            true,
-            rs(fig::PILL_SIZE) * s,
-            rs(fig::PILL_SPACING) * s,
-            None,
-        );
-        commands
-            .entity(words)
-            .insert(Part(format!("pill:{name}-label")));
-    }
 }
 
 /// Draws one Layout E two-up card (`Special Activity` / sole SA on the left, `Launder` on the
@@ -11027,5 +11019,233 @@ mod tests {
             );
             check(&format!("Muscle to {dest} from {origin}"), &view);
         }
+    }
+
+    #[test]
+    fn activity_menu_briefing_matches_operation_sequence_and_terror_ahead_keeps_sa_instruction() {
+        use crate::{CashHolder, Faction, Group, Kind, Start, State as PieceState};
+
+        let seq_entry = |view: &Observation| -> String {
+            let b = activity_menu_briefing(view, layout_e::SPECIAL_ACTIVITY)
+                .expect("Special Activity gate briefing");
+            b.entries
+                .into_iter()
+                .find(|e| e.label == "SEQUENCE OF PLAY")
+                .expect("SEQUENCE OF PLAY entry")
+                .text
+        };
+
+        let mut s = Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        s.resources[Faction::Government.index()] = 15;
+        s.resources[Faction::Syndicate.index()] = 15;
+        s.resources[Faction::M26.index()] = 10;
+        s.spaces
+            .iter_mut()
+            .find(|sp| sp.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: PieceState::Ordinary,
+                cash: 1,
+            });
+        // 1st Eligible Government Sweep (after 26July and DR Pass) -> Operation + Special Activity.
+        let mut gov_first = s.clone().game().unwrap();
+        for a in ["pass", "directorio:pass", "government:sweep"] {
+            decide(&mut gov_first, a);
+        }
+        let first_seq = seq_entry(&gov_first.observe());
+        assert!(
+            first_seq.contains("Operation + Special Activity"),
+            "must use glossary term 'Operation + Special Activity': {first_seq}"
+        );
+        assert!(
+            !first_seq.contains("Operation & Special Activity"),
+            "must not use non-glossary 'Operation & Special Activity': {first_seq}"
+        );
+
+        // 1st Eligible Government Launder -> Free Limited Sweep: must NOT claim it records a box.
+        decide(&mut gov_first, "sweep:dest:add:la-habana");
+        decide(&mut gov_first, "launder");
+        decide(&mut gov_first, "government:sweep");
+        let free_seq = seq_entry(&gov_first.observe());
+        assert!(
+            free_seq.contains("free Limited Operation takes no Special Activity"),
+            "free Limited Op briefing must reflect R 2.3.5-6: {free_seq}"
+        );
+
+        // 2nd Eligible Government Limited Sweep (after 26July Rally Only + DR Pass): must NOT
+        // claim "after the Event".
+        let mut gov_lim = s.clone().game().unwrap();
+        for a in [
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+            "paid-rally:finish",
+            "directorio:pass",
+            "government:sweep",
+        ] {
+            decide(&mut gov_lim, a);
+        }
+        let lim_seq = seq_entry(&gov_lim.observe());
+        assert!(
+            lim_seq.contains("Limited Operation takes no Special Activity"),
+            "2nd-Eligible Limited Op briefing must reflect R 2.3.5: {lim_seq}"
+        );
+
+        // 2nd Eligible Syndicate after Event (card 17 shaded Event by 26July, DR Pass, Gov Pass?
+        // Actually 26July Event -> DR 2nd Eligible; use DR Pass -> Gov 2nd Eligible after Event).
+        let mut gov_after_event = s.clone().game().unwrap();
+        for a in [
+            "event:shaded",
+            "resolve-shaded",
+            "directorio:pass",
+            "government:sweep",
+        ] {
+            decide(&mut gov_after_event, a);
+        }
+        let after_seq = seq_entry(&gov_after_event.observe());
+        assert!(
+            after_seq.contains("Operation after Event"),
+            "2nd-Eligible after Event briefing must name Operation after Event: {after_seq}"
+        );
+
+        // Standards #2: Paid-ahead Terror + `launder:back` keeps Bribe / Kidnap in instruction!
+        let mut syn_start = s.clone();
+        let matanzas = syn_start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "matanzas")
+            .unwrap();
+        matanzas.pieces.push(Group {
+            faction: Faction::Syndicate,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            count: 2,
+        });
+        matanzas.cash.push(CashHolder {
+            faction: Faction::Syndicate,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            cash: 1,
+        });
+        let mut syn_terror = syn_start.game().unwrap();
+        for a in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:terror",
+            "launder:terror:matanzas",
+            "launder:back",
+        ] {
+            decide(&mut syn_terror, a);
+        }
+        let syn_instr = terror_instruction(&syn_terror.observe(), Faction::Syndicate);
+        assert!(
+            syn_instr.contains("Bribe"),
+            "Syndicate paid-ahead Terror after launder:back must still mention Bribe: {syn_instr}"
+        );
+
+        let mut m26_start = s;
+        let santiago = m26_start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "santiago")
+            .unwrap();
+        if let Some(g) = santiago.pieces.iter_mut().find(|g| {
+            g.faction == Faction::M26
+                && g.kind == Kind::Guerrilla
+                && g.state == PieceState::Underground
+        }) {
+            g.count += 2;
+        } else {
+            santiago.pieces.push(Group {
+                faction: Faction::M26,
+                kind: Kind::Guerrilla,
+                state: PieceState::Underground,
+                count: 2,
+            });
+        }
+        santiago.cash.push(CashHolder {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            cash: 1,
+        });
+        let mut m26_terror = m26_start.game().unwrap();
+        for a in ["terror", "launder:terror:santiago", "launder:back"] {
+            decide(&mut m26_terror, a);
+        }
+        let m26_instr = terror_instruction(&m26_terror.observe(), Faction::M26);
+        assert!(
+            m26_instr.contains("Kidnap"),
+            "26July paid-ahead Terror after launder:back must still mention Kidnap: {m26_instr}"
+        );
+
+        // Spec c.5: Finished March with an unmoved paid-ahead destination no longer says
+        // "not resolved yet" in DONE.
+        let mut march_start = Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        march_start.resources[Faction::M26.index()] = 10;
+        for sp in &mut march_start.spaces {
+            sp.pieces.retain(|g| g.faction != Faction::M26);
+            sp.cash.clear();
+        }
+        let oriente = march_start
+            .spaces
+            .iter_mut()
+            .find(|sp| sp.id == "oriente")
+            .unwrap();
+        oriente.pieces.push(Group {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            count: 1,
+        });
+        oriente.cash.push(CashHolder {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: PieceState::Underground,
+            cash: 1,
+        });
+        let mut unused_march = march_start.game().unwrap();
+        for a in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:camaguey-province",
+            "march:group:1:0:cash:1:0",
+            "launder",
+            "march",
+            "march:origin:oriente",
+            "march:destination:sierra-maestra",
+            "march:group:1:0",
+            "march:finish",
+            "march:finish",
+        ] {
+            decide(&mut unused_march, a);
+        }
+        let ended_done: Vec<String> = unused_march
+            .observe()
+            .committed_steps
+            .iter()
+            .map(|step| step.done(&unused_march.observe().spaces).text)
+            .collect();
+        assert!(
+            ended_done
+                .iter()
+                .any(|t| t.contains("Camagüey Province") && t.contains("no Guerrilla moved in")),
+            "finished March with unmoved paid-ahead space must report 'no Guerrilla moved in': {ended_done:?}"
+        );
+        assert!(
+            !ended_done.iter().any(|t| t.contains("not resolved yet")),
+            "finished March must not keep saying 'not resolved yet': {ended_done:?}"
+        );
     }
 }

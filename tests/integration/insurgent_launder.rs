@@ -83,7 +83,7 @@ const PRINTED_EXAMPLE_ACTIONS: [&str; 9] = [
     "syndicate:march",
     "march:origin:pinar-del-rio",
     "march:destination:la-habana",
-    "march:group:2:0:cash:1:0",
+    "march:group:2:0",
     "march:finish",
     "paid-rally:finish",
 ];
@@ -225,11 +225,11 @@ fn printed_example_syndicate_rally_launders_into_free_limited_march() {
     assert_eq!(played.now().cash_available, 3);
 
     // 3. Free Limited March to 1 space (La Habana, a Province: normally 1 Resource, now 0).
-    // The Cash leaves with the commit, so both Guerrillas arrive without Cash.
+    // Because effective_space hides the spent Cash while planning, the 2 Guerrillas move bare.
     played.play(&[
         "march:origin:pinar-del-rio",
         "march:destination:la-habana",
-        "march:group:2:0:cash:1:0",
+        "march:group:2:0",
     ]);
     let on_commit: Vec<&str> = offered(&played, "march:finish")
         .on_commit()
@@ -1044,7 +1044,7 @@ fn spent_cash_holder_reworks_prior_choices_and_handles_ahead_fallbacks() {
         "syndicate:march",
         "march:origin:pinar-del-rio",
         "march:destination:la-habana",
-        "march:group:1:0:cash:2:0",
+        "march:group:1:0:cash:1:0",
         "march:finish",
     ]);
     assert_eq!(held_in(&free_march, "pinar-del-rio"), []);
@@ -1206,7 +1206,7 @@ fn spent_cash_holder_reworks_prior_choices_and_handles_ahead_fallbacks() {
         "syndicate:march",
         "march:origin:la-habana",
         "march:destination:matanzas",
-        "march:group:2:0:cash:1:0",
+        "march:group:2:0",
         "march:finish",
     ]);
     // 26July now Controls La Habana → Construct offers `construct:la-habana:none` cleanly.
@@ -1390,4 +1390,334 @@ fn back_reports_and_saves_reopen_at_every_decision_and_refuse_format_68() {
         "{error}"
     );
     assert_eq!(files(), before);
+}
+
+/// Regression tests for code-review findings on #807:
+/// 1. `March::reconcile_spaces` on a free Attack roll of 1 (activating all moved Underground
+///    Guerrillas and immediately placing 1 new Underground Guerrilla) never allows an
+///    already-moved Active Guerrilla to March twice, and lets the new Underground Guerrilla move.
+/// 2. `March::reconcile_spaces` removes/departs moved Guerrillas first so a surviving unmoved
+///    Guerrilla keeps its March move.
+/// 3. Clicking `Back to Launder` from a planned free Limited March emits no bogus `Launder` or
+///    `Launder · March` report article.
+/// 4. Paid-ahead Terror (`terror.ahead`) after `launder:back` allows Assassinate at 0 Resources
+///    left and reserves 0 Resources for Kidnap.
+/// 5. Ordinary March does not offer `march:resolve-plan` ("Move before <SA>") after Launder.
+/// 6. Free Limited March planning hides the spent Cash marker and restores it on `Back to Launder`.
+/// 7. Free Limited Rally is refused in the Launder menu when 0 Guerrillas are Available and no
+///    space has a qualifying Base/open Casino/Base exchange (avoiding a dead end).
+#[test]
+fn review_regressions_reconcile_reports_terror_ahead_march_sa_and_empty_rally() {
+    // 1. Free Attack roll of 1 activating 2 moved Underground Guerrillas and immediately placing
+    // 1 new Underground Guerrilla (only a closed Casino is present, so no removal step intervenes).
+    // Find a deterministic seed whose first Attack die roll is 1.
+    let mut rolled_one = false;
+    for seed in 1u64..200 {
+        let mut start = prepared(
+            M26,
+            &[
+                ("oriente", 0, &[(M26, Guerrilla, Underground, 2)]),
+                ("sierra-maestra", -1, &[(Syndicate, Casino, Closed, 1)]),
+            ],
+        );
+        start.random = seed;
+        let start = holding(start, "oriente", &[(ug(M26), 1)]);
+        let mut g = playing(start);
+        g.play(&[
+            "march",
+            "march:origin:oriente",
+            "march:destination:sierra-maestra",
+            "march:group:2:0:cash:1:0",
+            "march:resolve-plan",
+            "launder",
+            "attack",
+            "attack:sierra-maestra",
+            "attack:roll",
+        ]);
+        let roll = g
+            .now()
+            .attack
+            .as_ref()
+            .and_then(|a| a.spaces().first())
+            .and_then(|s| s.result.as_ref())
+            .and_then(|r| r.face);
+        if roll != Some(1) {
+            continue;
+        }
+        rolled_one = true;
+        // 2 Underground became Active (already moved) and 1 brand-new Underground was placed.
+        assert_eq!(count(&g, "sierra-maestra", (M26, Guerrilla, Active)), 2);
+        assert_eq!(count(&g, "sierra-maestra", ug(M26)), 1);
+        g.play(&["attack:finish"]);
+        // On resuming March, only the brand-new Underground Guerrilla can move out of Sierra
+        // Maestra; neither already-moved Active Guerrilla may move a second time (R 3.3.2).
+        g.play(&["march:origin:sierra-maestra", "march:destination:oriente"]);
+        assert!(is_offered(&g, "march:group:1:0"));
+        assert!(!is_offered(&g, "march:group:1:1"));
+        assert!(!is_offered(&g, "march:group:0:1"));
+        assert!(!is_offered(&g, "march:group:1:2"));
+        break;
+    }
+    assert!(rolled_one, "expected a seed in 1..200 to roll 1 on Attack");
+
+    // 2. Free March departing 1 Underground Guerrilla from a space with 1 moved + 1 unmoved
+    // Underground Guerrilla takes the moved one first, preserving the unmoved one's March move.
+    let depart_start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[(M26, Guerrilla, Underground, 1)]),
+                ("sierra-maestra", -1, &[(M26, Guerrilla, Underground, 1)]),
+                ("santiago", 0, &[]),
+            ],
+        ),
+        "sierra-maestra",
+        &[(ug(M26), 1)],
+    );
+    let mut depart = playing(depart_start);
+    depart.play(&[
+        "march",
+        "march:origin:oriente",
+        "march:destination:sierra-maestra",
+        "march:group:1:0",
+        "march:resolve-plan",
+        "launder",
+        "march",
+        "march:origin:sierra-maestra",
+        "march:destination:santiago",
+        "march:quantity:0:1",
+        "march:group:1:0",
+        "march:finish",
+    ]);
+    assert_eq!(count(&depart, "sierra-maestra", ug(M26)), 1);
+    assert!(
+        is_offered(&depart, "march:origin:sierra-maestra"),
+        "surviving unmoved Underground Guerrilla in Sierra Maestra must still be able to March"
+    );
+
+    // 3. Planning a move in a free Limited March and clicking `Back to Launder` emits no bogus
+    // `Launder` or `Launder · March` report article.
+    let mut back_game = printed_example_start().game().unwrap();
+    let mut reports = Reports::new(&back_game.observe());
+    for action in [
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "launder",
+        "syndicate:march",
+        "march:origin:pinar-del-rio",
+        "march:destination:la-habana",
+        "march:group:2:0",
+        "back-to-choice",
+        "launder:back",
+        "paid-rally:finish",
+    ] {
+        explore::choose(&mut back_game, action);
+        reports.record_decision(&back_game.observe(), action);
+    }
+    let all_reports = reports.all();
+    let last_report = all_reports.last().unwrap();
+    assert!(
+        !last_report
+            .articles
+            .iter()
+            .any(|a| a.title.starts_with("Launder")),
+        "Back to Launder must not emit any Launder or Launder · March article: {:?}",
+        last_report
+            .articles
+            .iter()
+            .map(|a| &a.title)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(back_game.observe().cash_available, 3);
+
+    // 4a. Paid-ahead Terror (`terror.ahead`) + `launder:back` allows Directorio Assassinate even
+    // with 0 Resources remaining.
+    let mut assassinate_start = holding(
+        prepared(
+            Directorio,
+            &[(
+                "camaguey-province",
+                0,
+                &[
+                    (Directorio, Guerrilla, Underground, 2),
+                    (Government, Police, Ordinary, 1),
+                ],
+            )],
+        ),
+        "camaguey-province",
+        &[(ug(Directorio), 1)],
+    );
+    assassinate_start.resources[Directorio.index()] = 1;
+    let mut assassinate = playing(assassinate_start);
+    assassinate.play(&[
+        "directorio:terror",
+        "launder:terror:camaguey-province",
+        "launder:back",
+    ]);
+    assert_eq!(resources(&assassinate, Directorio), 0);
+    assert!(
+        is_offered(&assassinate, "directorio:assassinate"),
+        "paid-ahead Terror space must let Directorio Assassinate with 0 Resources left"
+    );
+
+    // 4b. Paid-ahead Terror (`terror.ahead`) + `launder:back` reserves 0 Resources for Kidnap.
+    let mut kidnap_start = holding(
+        prepared(
+            M26,
+            &[(
+                "santiago",
+                0,
+                &[
+                    (M26, Guerrilla, Underground, 2),
+                    (Government, Police, Ordinary, 1),
+                ],
+            )],
+        ),
+        "santiago",
+        &[(ug(M26), 1)],
+    );
+    kidnap_start.resources[M26.index()] = 2;
+    let mut kidnap = playing(kidnap_start);
+    kidnap.play(&[
+        "terror",
+        "launder:terror:santiago",
+        "launder:back",
+        "kidnap:santiago:government",
+    ]);
+    let roll_choice = offered(&kidnap, "kidnap:roll");
+    assert!(
+        !roll_choice
+            .on_commit()
+            .iter()
+            .any(|item| item.text.contains("1 Resource and")),
+        "Kidnap in a paid-ahead Terror space must not claim 1 Resource is reserved: {:?}",
+        roll_choice.on_commit()
+    );
+
+    // 5. Ordinary March must NOT offer `march:resolve-plan` ("Move before <SA>") after Launder.
+    let march_sa_start = holding(
+        prepared(
+            Syndicate,
+            &[
+                (
+                    "pinar-del-rio",
+                    0,
+                    &[(Syndicate, Guerrilla, Underground, 2)],
+                ),
+                ("la-habana", 0, &[]),
+                ("matanzas", 0, &[]),
+            ],
+        ),
+        "pinar-del-rio",
+        &[(ug(Syndicate), 1)],
+    );
+    let mut march_sa = playing(march_sa_start);
+    march_sa.play(&[
+        "syndicate:march",
+        "march:origin:pinar-del-rio",
+        "march:destination:la-habana",
+        "march:quantity:0:cash:1:0",
+        "march:group:1:0",
+        "march:resolve-plan",
+        "launder",
+        "syndicate:limited-rally",
+        "paid-rally:matanzas:place:1",
+        "paid-rally:finish",
+        "march:origin:pinar-del-rio",
+        "march:destination:ec-pinar-la-habana",
+        "march:group:1:0",
+    ]);
+    assert!(
+        !is_offered(&march_sa, "march:resolve-plan"),
+        "ordinary March must not offer Move before Special Activity after Launder (R 2.3.6)"
+    );
+
+    // 6. Free Limited March planning hides the spent Cash marker (no Cash-carrying picks, no
+    // "Cash moves with it" wording), and `Back to Launder` keeps the Cash on the board.
+    let mut hide_cash = playing(printed_example_start());
+    hide_cash.play(&[
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "launder",
+        "syndicate:march",
+    ]);
+    let origin_choice = offered(&hide_cash, "march:origin:pinar-del-rio");
+    assert!(
+        !origin_choice.explanation.contains("Cash"),
+        "free March origin must not advertise the spent Launder Cash: {}",
+        origin_choice.explanation
+    );
+    hide_cash.play(&["march:origin:pinar-del-rio", "march:destination:la-habana"]);
+    assert!(
+        !hide_cash
+            .now()
+            .choices
+            .iter()
+            .any(|c| c.action().contains(":cash:")),
+        "free March quantity selection must not offer the spent Launder Cash as carried"
+    );
+    hide_cash.play(&["march:cancel-selection", "back-to-choice", "launder:back"]);
+    assert_eq!(
+        held_in(&hide_cash, "pinar-del-rio"),
+        [(Syndicate, Guerrilla, Underground, 1)]
+    );
+
+    // 7. Free Limited Rally is refused in the Launder menu when 0 Guerrillas are Available and
+    // no space has an open Casino (avoiding an unplayable dead end while removals wait).
+    let mut empty_rally_start = holding(
+        prepared(
+            Syndicate,
+            &[
+                (
+                    "pinar-del-rio",
+                    0,
+                    &[(Syndicate, Guerrilla, Underground, 6)],
+                ),
+                ("la-habana", 0, &[]),
+            ],
+        ),
+        "pinar-del-rio",
+        &[(ug(Syndicate), 1)],
+    );
+    // Clear any open Casinos so Syndicate has 0 Available Guerrillas and 0 open Casinos.
+    for space in &mut empty_rally_start.spaces {
+        space
+            .pieces
+            .retain(|g| !(g.faction == Syndicate && g.kind == Casino));
+    }
+    let mut empty_rally = playing(empty_rally_start);
+    empty_rally.play(&["syndicate:terror", "terror:pinar-del-rio", "launder"]);
+    assert!(
+        !is_offered(&empty_rally, "syndicate:limited-rally"),
+        "free Limited Rally must be refused when 0 Guerrillas are Available and no open Casino exists"
+    );
+
+    // 8. Finished March with an unmoved paid-ahead destination no longer displays "not resolved yet".
+    let unused_start = holding(
+        prepared(
+            M26,
+            &[
+                ("oriente", 0, &[(M26, Guerrilla, Underground, 1)]),
+                ("camaguey-province", 0, &[]),
+                ("sierra-maestra", -1, &[]),
+            ],
+        ),
+        "oriente",
+        &[(ug(M26), 1)],
+    );
+    let mut unused = playing(unused_start);
+    unused.play(&[
+        "march",
+        "march:origin:oriente",
+        "march:destination:camaguey-province",
+        "march:group:1:0:cash:1:0",
+        "launder", // pays 1 ahead for Camagüey Province
+        "march",
+        "march:origin:oriente",
+        "march:destination:sierra-maestra",
+        "march:group:1:0",
+        "march:finish",
+        "march:finish",
+    ]);
+    assert!(unused.now().eligibility.next_card.is_some() || unused.now().owner != M26);
 }

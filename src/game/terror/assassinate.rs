@@ -146,7 +146,7 @@ impl Game {
             None
         } else if underground(space, FACTION) == 0 {
             Some("No Underground Guerrilla")
-        } else if cost(space) > balance {
+        } else if terror.ahead.as_deref() != Some(space.id.as_str()) && cost(space) > balance {
             Some("Its Terror needs funding")
         } else {
             None

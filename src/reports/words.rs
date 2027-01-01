@@ -903,8 +903,8 @@ fn laundered(faction: Faction, action: Action, step: &Item) -> Option<Article> {
     })
 }
 
-/// What Government paid for a step: now, by an earlier decision, or nothing in a Launder's free
-/// Operation. No Government Operation costs 0 otherwise (R 6.3.1).
+/// What a faction paid for a step: now, by an earlier decision, or nothing in a Launder's free
+/// Operation.
 fn settles(faction: Faction, paid: u8, balance: Balance) -> String {
     if paid == 0 {
         return "Free (R 3.1.2).".into();

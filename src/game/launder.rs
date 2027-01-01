@@ -705,6 +705,13 @@ impl Game {
     ) -> Result<(), String> {
         let interrupted = self.operations.waiting().is_some();
         let before = interrupted.then(|| self.spaces.clone());
+        let free_op = interrupted
+            .then(|| {
+                self.operations
+                    .current()
+                    .map(OperationInProgress::operation)
+            })
+            .flatten();
         let unspent_free = (self.operations.laundered() && !self.operations.committed())
             .then(|| self.operations.current_index())
             .flatten();
@@ -714,16 +721,16 @@ impl Game {
             if spent.apply_decision(action, next_revision).is_ok()
                 && spent.operations.is_committed_laundered_at(at)
             {
-                if let Some(before) = before {
-                    spent.update_interrupted_operation(&before);
+                if let (Some(free_op), Some(before)) = (free_op, before) {
+                    spent.update_interrupted_operation(free_op, &before);
                 }
                 *self = spent;
                 return Ok(());
             }
         }
         self.apply_decision(action, next_revision)?;
-        if let Some(before) = before {
-            self.update_interrupted_operation(&before);
+        if let (Some(free_op), Some(before)) = (free_op, before) {
+            self.update_interrupted_operation(free_op, &before);
         }
         Ok(())
     }
@@ -788,7 +795,7 @@ impl Game {
 
     /// Checks what is left of the Operation that a Launder interrupts against the board that the
     /// free one leaves (R 2.3.6). `before` is the board before its last step.
-    fn update_interrupted_operation(&mut self, before: &[Space]) {
+    fn update_interrupted_operation(&mut self, free_op: Operation, before: &[Space]) {
         let changed: Vec<String> = (before.iter().zip(&self.spaces))
             .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
             .map(|(was, _)| was.id.clone())
@@ -797,12 +804,12 @@ impl Game {
         // March keeps its already-moved Guerrilla counts within what remains on the board.
         if let Some(interrupted) = self.operations.waiting_mut() {
             interrupted.clear_plans_in(&changed);
-            interrupted.reconcile_waiting(before, &self.spaces);
+            interrupted.reconcile_waiting(free_op, before, &self.spaces);
             return;
         }
         if let Some(resumed) = self.operations.current_mut() {
             resumed.clear_plans_in(&changed);
-            resumed.reconcile_waiting(before, &self.spaces);
+            resumed.reconcile_waiting(free_op, before, &self.spaces);
         }
         // It goes on now: what it still has to resolve is read from the board.
         self.update_garrison_after_activity(false);
