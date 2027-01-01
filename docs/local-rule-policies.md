@@ -509,6 +509,21 @@ It applies to Syndicate's Rally with Profit on card 17 too ([#556](https://githu
 
 **Decided:** the owner's spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785) and its ticket [#805](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/805) ask for the questions and the ransom. The agent implementing #805 adopted the order of Bribe, the rule for a question with one outcome and the readings above.
 
+### Launder before its first effect
+
+**Rules:** R 2.3.6: a faction that pays Resources to execute an Operation "may remove a Cash marker that it owns (4.5.2) to immediately execute an additional, free, Limited Operation". Volko Ruhnke lets that Operation come between two spaces of the first, and Oerjan Ariander between paying for a space and resolving it ([research page](research/launder-and-cash-ransom.md#launder)).
+
+**Policy:**
+
+- The marker stays with its piece until the free Operation's first effect and leaves with it. Until then Government may go back and keep it. A payment that the Operation made stays made.
+- While a marker is chosen and has not left, no Cash in its space is transferred and Government removes no piece of its own. Both are open again after the first effect, or after going back.
+- An Assault or a Train has at most one space paid for and not resolved when it Launders, and resolves that space before any other. Garrison and Sweep pay for the whole Operation at once, as always.
+- A space that the free Operation changes loses the first Operation's planned moves out of it, which are planned again.
+
+**Narrowing and scope (`EVID-9`):** Ariander notes that a faction may pay for several spaces at once. In an Assault or a Train, paying for two spaces, Laundering and then resolving both reaches nothing that this build excludes: Government may pay for one, Launder, resolve it, and pay for the other then. Its Resources are the same at each step, since the free Operation costs nothing, except that Civic Action in a free Train could spend what the second space costs, which is Government's own choice. The pause on transfers and removals leaves both open before the Launder, after its first effect and after going back. Not examined: a position where a transfer or a removal between the choice of the marker and the first effect would gain something that the same step earlier or later does not. Rechecked by `tests/integration/government_launder.rs`, and by the random games of `whole_games`, where an independent reading of the rules lists what each step of a Launder may offer.
+
+**Decided:** the owner's spec [#785](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/785) asks for Launder at any point after a payment, and its ticket [#806](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/806) for the marker to leave with the first effect. The agent implementing #806 adopted the rest.
+
 ### Committing a voluntary removal before paying for Attack
 
 **Rules:** The executing player may return its own forces to Available (R 1.4.1). Attack selects spaces with a friendly Guerrilla and an enemy piece and costs 1 Resource for each (R 3.1, 3.3.3). See the [printed examples and developer clarifications](research/zero-space-attack.md).

@@ -502,7 +502,7 @@ impl Game {
         } else {
             ""
         };
-        let then = match finishing.next {
+        let then = match &finishing.next {
             Some(next) => format!("{} then decides as {}.", next.faction.name(), next.role),
             None => format!("Card {} settles.", self.current_card),
         };
@@ -513,7 +513,7 @@ impl Game {
             "R 2.3.4, 2.3.7",
             format!(
                 "Record {} for the Attack {spaces}{ambush}. {name} becomes Ineligible{}. {then}",
-                finishing.box_taken.record_words(),
+                finishing.box_taken().record_words(),
                 self.for_preview_card()
             ),
         )

@@ -8,7 +8,7 @@ use super::{
     reports::assert_report,
     shuffled_deck::{deal, dealt, events, order, pass},
 };
-use cuba_libre_unfolded::{Choice, Faction, Kind, Refusal, SequenceBox, Start, State};
+use cuba_libre_unfolded::{Choice, Faction, Kind, Refusal, SequenceBox, Space, Start, State};
 use std::collections::BTreeSet;
 
 /// How many of a faction's pieces of this kind and state stand in a space.
@@ -578,7 +578,12 @@ fn an_owner_may_hand_over_its_cash_at_every_decision_on_any_card() {
         let mut expected = BTreeSet::new();
         let mut choices = view.choices.iter().filter(|c| c.supported);
         let open = choices.any(|c| c.action() != "advance-card");
-        for space in view.spaces.iter().filter(|_| open) {
+        // The marker that pays for an open Launder stays where it is (local policy, #806).
+        let launder = view.launder.as_ref().filter(|launder| !launder.spent);
+        let paying = launder.and_then(|launder| launder.cash.as_ref());
+        let paying = paying.map(|cash| cash.from.space.as_str());
+        let others = |space: &&Space| open && Some(space.id.as_str()) != paying;
+        for space in view.spaces.iter().filter(others) {
             for held in &space.cash {
                 let from = group(held.faction, held.kind, held.state).unwrap();
                 let same_holders = space

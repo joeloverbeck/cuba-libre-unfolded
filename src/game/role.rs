@@ -5,10 +5,17 @@ use super::*;
 
 /// What Finish does once the Operation in progress is recorded.
 pub(super) struct Finishing {
-    /// The box it is recorded in (R 2.3.4).
-    pub(super) box_taken: SequenceBox,
+    ending: Ending,
     /// The decision it hands over, or `None` where it settles the card (R 2.3.7).
     pub(super) next: Option<Next>,
+}
+
+/// What becomes of a finished Operation.
+enum Ending {
+    /// It takes this box of the Sequence of Play (R 2.3.4).
+    Records(SequenceBox),
+    /// It was the free one of a Launder, and this one goes on (R 2.3.6).
+    Resumes(Operation),
 }
 
 impl Game {
@@ -343,11 +350,17 @@ impl Game {
 
     /// The same of an Operation that `faction` has just finished in this match.
     pub(super) fn finished_by(&self, faction: Faction) -> Finishing {
+        // A Launder's free Operation is recorded nowhere: the one that it interrupted goes on.
+        let ending = match self.operations.current() {
+            Some(resumed) => Ending::Resumes(resumed.operation()),
+            None => Ending::Records(
+                self.sequence
+                    .sequence_box(faction)
+                    .expect("Finish records the Operation"),
+            ),
+        };
         Finishing {
-            box_taken: self
-                .sequence
-                .sequence_box(faction)
-                .expect("Finish records the Operation"),
+            ending,
             next: self.next(),
         }
     }
@@ -367,11 +380,38 @@ impl Game {
 }
 
 impl Finishing {
+    /// The box that it is recorded in. A Launder's free Operation takes none.
+    pub(super) fn taken(&self) -> Option<SequenceBox> {
+        match self.ending {
+            Ending::Records(taken) => Some(taken),
+            Ending::Resumes(_) => None,
+        }
+    }
+
+    /// The same for an Operation that no Launder plays.
+    pub(super) fn box_taken(&self) -> SequenceBox {
+        self.taken().expect("only Government plays Launder")
+    }
+
+    /// The rule that its Finish follows.
+    pub(super) fn rule(&self) -> &'static str {
+        match self.ending {
+            Ending::Records(taken) => taken.rule(),
+            Ending::Resumes(_) => "R 2.3.6",
+        }
+    }
+
     /// "Finish to record Operation Only and give Syndicate Pass or Limited Operation as 2nd
     /// Eligible (R 2.3.4)."
     pub(super) fn to_record(&self) -> String {
-        let record = self.box_taken.record_words();
-        let rule = self.box_taken.rule();
+        let taken = match self.ending {
+            Ending::Records(taken) => taken,
+            Ending::Resumes(first) => {
+                return format!("Finish to go on with {}.", first.name());
+            }
+        };
+        let record = taken.record_words();
+        let rule = taken.rule();
         match &self.next {
             Some(next) => format!(
                 "Finish to record {record} and give {} {} as {} ({rule}).",
@@ -385,7 +425,15 @@ impl Finishing {
 
     /// "Records Operation Only. Syndicate then decides as 2nd Eligible (R 2.3.4)."
     pub(super) fn records(&self, card: u8) -> String {
-        let records = self.box_taken.records();
+        let records = match self.ending {
+            Ending::Records(taken) => taken.records(),
+            Ending::Resumes(first) => {
+                return format!(
+                    "{} goes on where it stopped. The free Operation takes no box (R 2.3.6).",
+                    first.name()
+                );
+            }
+        };
         match &self.next {
             Some(next) => format!(
                 "{records}. {} then decides as {} (R 2.3.4).",

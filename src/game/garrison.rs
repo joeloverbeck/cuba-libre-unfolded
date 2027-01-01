@@ -16,6 +16,7 @@
 //!    #551).
 use super::activation::{Activation, pick_allocation_ways};
 use super::counts::{ENEMIES, ordered_target_plans};
+use super::launder::Price;
 use super::train::{cube_mix_words, short_cube_mix_words};
 use super::*;
 
@@ -282,11 +283,14 @@ pub(crate) enum GarrisonPhase {
 #[serde(deny_unknown_fields)]
 pub(super) struct Garrison {
     pub(super) phase: GarrisonPhase,
-    /// Uncommitted planned moves while `paid.is_none()`, or committed moves after payment.
+    /// Uncommitted planned moves until `moved`, and committed moves from then on.
     pub(super) moves: Vec<GarrisonMove>,
-    /// Flat US Alliance payment once committed (`None` during Phase 1 planning).
+    /// The flat US Alliance payment once made, 0 for a free Garrison. It comes with the moves, or
+    /// before them where a Launder may come between the two (R 2.3.6).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) paid: Option<u8>,
+    /// Whether the cubes have moved, which ends the planning.
+    pub(super) moved: bool,
     /// Single movement destination when cubes moved (governs Limited Garrison Assault).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) limited_destination: Option<String>,
@@ -342,6 +346,7 @@ impl Garrison {
             phase,
             moves: self.moves.clone(),
             paid: self.paid,
+            moved: self.moved,
             limited_destination: self.limited_destination.clone(),
             origin,
             planning,
@@ -402,7 +407,7 @@ impl Garrison {
         }
     }
 
-    fn clear_plan_in(&mut self, space: &str) {
+    pub(super) fn clear_plan_in(&mut self, space: &str) {
         self.moves.retain(|m| m.origin != space);
         if matches!(&self.phase, GarrisonPhase::PlanningQuantity { origin, .. } if origin == space)
         {
@@ -432,6 +437,8 @@ pub struct GarrisonView {
     pub moves: Vec<GarrisonMove>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid: Option<u8>,
+    /// Whether the cubes have moved. Until then `moves` are plans, paid for or not.
+    pub moved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limited_destination: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -534,6 +541,14 @@ pub(super) fn target_plan_label(verb: &str, allocation: &[(Faction, u8)]) -> Str
     format!("{verb} {}", parts.join(" + "))
 }
 
+/// What Garrison or Sweep paid, as its Finish opens: "Paid 3 Resources", or "Free".
+pub(super) fn paid_line(paid: u8) -> String {
+    match paid {
+        0 => "Free".into(),
+        paid => format!("Paid {}", resources(paid)),
+    }
+}
+
 impl Game {
     pub(super) fn garrison_open(&self) -> bool {
         self.operations.garrison().is_some()
@@ -553,8 +568,8 @@ impl Game {
         let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
-        if garrison.paid.is_none() {
-            // Prepayment voluntary removal clears any uncommitted plan.
+        if !garrison.moved {
+            // A voluntary removal clears any uncommitted plan.
             garrison.moves.clear();
             garrison.phase = GarrisonPhase::PlanningOrigin;
         } else if matches!(garrison.phase, GarrisonPhase::Activating { .. }) {
@@ -567,7 +582,7 @@ impl Game {
         let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
-        if garrison.paid.is_some() {
+        if garrison.moved {
             return;
         }
         garrison.clear_plan_in(space_id);
@@ -605,14 +620,14 @@ impl Game {
         }
     }
 
-    /// Before payment, Transport clears the move plans that its Troops made stale. After it, a
+    /// Before the moves, Transport clears the move plans that its Troops made stale. After them, a
     /// Special Activity opens the Activation of every Economic Center that has not had one,
     /// until the free Assault is taken (R 3.2.2, 4.1).
     pub(super) fn update_garrison_after_activity(&mut self, moved_troops: bool) {
         let Some(mut garrison) = self.operations.garrison().cloned() else {
             return;
         };
-        if garrison.paid.is_none() {
+        if !garrison.moved {
             if moved_troops {
                 garrison.moves.clear();
                 garrison.phase = GarrisonPhase::PlanningOrigin;
@@ -635,6 +650,14 @@ impl Game {
     }
 
     pub(super) fn garrison_opening(&self, limited: bool) -> Choice {
+        if self.operations.open_launder().is_some() {
+            return self.launder_opening(
+                Operation::Garrison,
+                OPEN,
+                "R 2.3.5, 2.3.6, 3.2.2",
+                "Move cubes from any spaces into 1 City or Economic Center, Activate 1 Guerrilla per cube in every Economic Center, then optionally Assault in the destination Economic Center.",
+            );
+        }
         let alliance = self.alliance;
         let balance = self.resources[FACTION.index()];
         let cost = alliance.coin_cost();
@@ -667,6 +690,9 @@ impl Game {
     }
 
     pub(super) fn garrison_back_choice(&self) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice(BACK);
+        }
         let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
@@ -719,7 +745,8 @@ impl Game {
         }
         let garrison = self.operations.garrison().expect("Garrison is open");
         let limited = self.operations.limited();
-        let cost = self.coin_cost();
+        let price = self.price(garrison.paid.is_some());
+        let cost = price.due();
         let balance = self.resources[FACTION.index()];
         let fundable = self.balance_after_transfers(FACTION) >= cost;
         let policy = self.garrison_policy();
@@ -754,9 +781,14 @@ impl Game {
                 }
                 let funded = balance >= cost;
                 let commit_label = if garrison.moves.is_empty() {
-                    format!("Move no cubes · pay {}", resources(cost))
+                    format!("Move no cubes · {}", price.label())
                 } else {
-                    format!("Move cubes · pay {}", resources(cost))
+                    format!("Move cubes · {}", price.label())
+                };
+                let pay = match price {
+                    Price::Pays(cost) => format!("Pay {} total", resources(cost)),
+                    Price::Paid => "Garrison is paid".into(),
+                    Price::Free => "Garrison is free (R 3.1.2)".into(),
                 };
                 let commit_explanation = if !funded {
                     format!(
@@ -768,19 +800,16 @@ impl Game {
                 } else if garrison.moves.is_empty() {
                     if limited {
                         format!(
-                            "Pay {} total and move no cubes. Activates 1 Guerrilla per cube in every Economic Center; moving no cubes leaves no destination EC for Limited Garrison Assault (local policy, #551).",
-                            resources(cost)
+                            "{pay}. Move no cubes. Activates 1 Guerrilla per cube in every Economic Center; moving no cubes leaves no destination EC for Limited Garrison Assault (local policy, #551)."
                         )
                     } else {
                         format!(
-                            "Pay {} total and move no cubes. Then Activate 1 Guerrilla per cube in every Economic Center and optionally Assault in 1 Economic Center (R 3.2.2).",
-                            resources(cost)
+                            "{pay}. Move no cubes. Then Activate 1 Guerrilla per cube in every Economic Center and optionally Assault in 1 Economic Center (R 3.2.2)."
                         )
                     }
                 } else {
                     format!(
-                        "Pay {} total, move all planned cube groups simultaneously, and proceed to all-EC Activation (R 3.2.2).",
-                        resources(cost)
+                        "{pay}. Move all planned cube groups simultaneously, and proceed to all-EC Activation (R 3.2.2)."
                     )
                 };
                 let mut commit = self
@@ -805,7 +834,7 @@ impl Game {
                         format!("Remove plan · {}", group.summary(from, to)),
                         true,
                         RULE,
-                        "Release this planned cube move before payment.",
+                        "Release this planned cube move before the cubes move.",
                     ));
                 }
             }
@@ -1107,6 +1136,7 @@ impl Game {
         choices.extend(self.air_strike_offer());
         // Reprisal Special Activity (R 4.1, 4.2.3; before, during, or after Garrison)
         choices.extend(self.reprisal_offer());
+        choices.extend(self.launder_offer());
 
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(
@@ -1146,7 +1176,7 @@ impl Game {
         if unpaid_short && fundable {
             remove.needs_transfer();
         }
-        choices.push(remove);
+        choices.push(self.laundered_removal_refusal().unwrap_or(remove));
 
         if self.operation_may_go_back() {
             choices.push(self.garrison_back_choice());
@@ -1162,11 +1192,11 @@ impl Game {
         let mut summary = vec![];
         if let Some(paid) = garrison.paid {
             if garrison.moves.is_empty() {
-                summary.push(format!("Paid {} · moved no cubes", resources(paid)));
+                summary.push(format!("{} · moved no cubes", paid_line(paid)));
             } else {
                 summary.push(format!(
-                    "Paid {} · moved {} {}",
-                    resources(paid),
+                    "{} · moved {} {}",
+                    paid_line(paid),
                     garrison.moves.len(),
                     if garrison.moves.len() == 1 {
                         "group"
@@ -1291,12 +1321,15 @@ impl Game {
 
     pub(super) fn garrison_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
         if action == COMMIT_MOVES {
-            let cost = after.coin_cost();
-            let mut notes = vec![format!(
-                "R 3.2.2, 6.3.1: {} US Alliance costs {} total for Garrison.",
-                after.alliance.name(),
-                resources(cost)
-            )];
+            let paid_before = self.operations.garrison()?.paid.is_some();
+            let mut notes = vec![];
+            if let Price::Pays(cost) = self.price(paid_before) {
+                notes.push(format!(
+                    "R 3.2.2, 6.3.1: {} US Alliance costs {} total for Garrison.",
+                    after.alliance.name(),
+                    resources(cost)
+                ));
+            }
             if let Some(g) = after.operations.garrison() {
                 if let GarrisonPhase::Activating { pending_ecs } = &g.phase {
                     let names: Vec<&str> = pending_ecs
@@ -1565,8 +1598,9 @@ impl Game {
         Ok(())
     }
 
-    fn commit_garrison_moves(&mut self) -> Result<(), String> {
-        let cost = self.coin_cost();
+    /// Pays once for the whole Garrison (R 3.2.2), or nothing where it is free.
+    pub(super) fn pay_for_garrison(&mut self) -> Result<(), String> {
+        let cost = self.operation_cost();
         if self.resources[FACTION.index()] < cost {
             return Err(format!(
                 "Garrison costs {} total ({} US Alliance, R 6.3.1).",
@@ -1574,6 +1608,13 @@ impl Game {
                 self.alliance.name()
             ));
         }
+        self.operations.pay(cost, &mut self.resources);
+        let garrison = self.operations.garrison_mut();
+        garrison.ok_or("Garrison is not open.")?.paid = Some(cost);
+        Ok(())
+    }
+
+    fn commit_garrison_moves(&mut self) -> Result<(), String> {
         let limited = self.operations.limited();
         let garrison = self.operations.garrison().ok_or("Garrison is not open.")?;
         if garrison.phase != GarrisonPhase::PlanningOrigin {
@@ -1647,8 +1688,10 @@ impl Game {
                 &group.police_cash,
             );
         }
+        if self.garrison_payment_owed() {
+            self.pay_for_garrison()?;
+        }
         self.spaces = spaces;
-        self.operations.pay(cost, &mut self.resources);
         let phase = self.garrison_after_activations(&[]);
         let limited_destination = if limited {
             moves.first().map(|m| m.destination.clone())
@@ -1656,7 +1699,7 @@ impl Game {
             None
         };
         let garrison = self.operations.garrison_mut().unwrap();
-        garrison.paid = Some(cost);
+        garrison.moved = true;
         garrison.limited_destination = limited_destination;
         garrison.phase = phase;
         Ok(())

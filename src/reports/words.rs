@@ -521,6 +521,30 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 lines = with_cash(lines, &outcome.cash);
                 Some(article(format!("Assassinate in {space}"), lines))
             }
+            Item::Launder {
+                space,
+                cash,
+                available: (from, to),
+            } => Some(article(
+                format!("Launder in {space}"),
+                vec![
+                    format!(
+                        "1 Cash leaves {}'s {} to pay for a free Limited Operation.",
+                        faction.name(),
+                        crate::game::cash::holder_kind(cash.from.kind)
+                    ),
+                    format!("Cash Available {from} → {to}."),
+                ],
+            )),
+            Item::Laundered(step) => laundered(faction, action, step),
+            Item::PaidAhead {
+                what,
+                paid,
+                balance,
+            } => Some(article(
+                format!("Payment for {what}"),
+                vec![pays(faction, *paid, *balance)],
+            )),
             Item::TrainPlace {
                 space,
                 paid,
@@ -528,7 +552,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 troops,
                 police,
             } => {
-                let mut lines = vec![pays(faction, *paid, *balance)];
+                let mut lines = vec![settles(faction, *paid, *balance)];
                 if *troops + *police == 0 {
                     lines.push("No cubes placed.".into());
                 } else {
@@ -587,7 +611,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 moves,
                 ..
             } => {
-                let mut lines = vec![pays(faction, *paid, *balance)];
+                let mut lines = vec![settles(faction, *paid, *balance)];
                 if moves.is_empty() {
                     lines.push("No cubes moved.".into());
                 } else {
@@ -632,7 +656,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 moves,
                 destinations,
             } => {
-                let mut lines = vec![pays(faction, *paid, *balance)];
+                let mut lines = vec![settles(faction, *paid, *balance)];
                 if !destinations.is_empty() {
                     lines.push(format!("Swept {}.", destinations.join(", ")));
                 }
@@ -669,7 +693,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 closed,
                 cash,
             } => {
-                let mut lines = vec![pays(faction, *paid, *balance)];
+                let mut lines = vec![settles(faction, *paid, *balance)];
                 lines.extend(removed.iter().map(|group| {
                     format!(
                         "{}: {} {} to Available Forces.",
@@ -850,6 +874,25 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
     articles
 }
 
+/// What the free Operation of a Launder did, under its own name.
+fn laundered(faction: Faction, action: Action, step: &Item) -> Option<Article> {
+    let step = std::slice::from_ref(step);
+    let told = articles(faction, action, step).pop();
+    told.map(|told| article(format!("Launder · {}", told.title), told.lines))
+}
+
+/// What Government paid for a step: now, by an earlier decision, or nothing in a Launder's free
+/// Operation. No Government Operation costs 0 otherwise (R 6.3.1).
+fn settles(faction: Faction, paid: u8, balance: Balance) -> String {
+    if paid == 0 {
+        return "Free (R 3.1.2).".into();
+    }
+    if balance.from == balance.to {
+        return format!("{} had paid {} before.", faction.name(), resources(paid));
+    }
+    pays(faction, paid, balance)
+}
+
 fn pays(faction: Faction, paid: u8, balance: Balance) -> String {
     format!(
         "{} pays {}, {}.",
@@ -881,7 +924,7 @@ fn assaults_that_changed_no_piece(faction: Faction, items: &[Item]) -> Option<Ar
         [] => None,
         [(space, paid, balance)] => Some(article(
             format!("Assault in {space}"),
-            vec![pays(faction, paid, balance), NOTHING.into()],
+            vec![settles(faction, paid, balance), NOTHING.into()],
         )),
         [(_, paid, _), ..] => {
             let names: Vec<String> = here.iter().map(|(space, ..)| (*space).clone()).collect();

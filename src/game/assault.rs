@@ -3,6 +3,7 @@
 //! hands over (R 2.3.4–5), and every card offers it.
 use super::activation::pick_allocation_ways;
 use super::counts::{ENEMIES, ordered_target_plans};
+use super::launder::{paid_brief, paid_words};
 use super::*;
 
 pub(super) const OPEN: &str = "government:assault";
@@ -34,11 +35,15 @@ pub(super) struct Assault {
     /// (and then Government for Seizure) answer where the Cash goes (R 3.2.4, 4.5.2).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) pending: Option<PendingAssault>,
+    /// The space that Government has paid for and not yet Assaulted, so that a Launder may come
+    /// between the two (R 2.3.6). It is Assaulted before any other.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(super) ahead: Option<String>,
 }
 
 impl Assault {
     pub(super) fn committed(&self) -> bool {
-        !self.paid.is_empty() || self.pending.is_some()
+        !self.paid.is_empty() || self.pending.is_some() || self.ahead.is_some()
     }
 }
 
@@ -70,7 +75,7 @@ impl AssaultResolution {
     /// The space and what it paid, such as "Havana · paid 2 Resources": the one wording
     /// of a paid space that its record and Finish Assault's explanation both begin with.
     fn paid_line(&self) -> String {
-        format!("{} · paid {}", self.space_name(), resources(self.paid))
+        format!("{} · {}", self.space_name(), paid_words(self.paid))
     }
 
     /// The record of this space: its name, what it paid and what was removed or
@@ -93,7 +98,7 @@ impl AssaultResolution {
             lines.push(PieceLine::closed(self.space_name(), self.detail.closed));
         }
         match lines.first_mut() {
-            Some(first) => first.words.push(format!("paid {}", self.paid)),
+            Some(first) => first.words.push(paid_brief(self.paid)),
             None => return item,
         }
         item.drawn_as(lines)
@@ -575,14 +580,22 @@ fn payment_action(action: &str) -> Option<&str> {
 }
 
 impl Game {
-    /// What each paid space paid and what was removed or closed there, in the order paid.
+    /// What each paid space paid and what was removed or closed there, in the order paid. A
+    /// Launder's free Assault is in [`LaunderView`] once it has finished.
     pub(super) fn assault_paid(&self) -> Vec<AssaultResolution> {
         self.operations
-            .latest(|steps| match steps {
+            .newest_first()
+            .filter(|operation| !(operation.laundered() && operation.is_finished()))
+            .find_map(|operation| match operation.steps() {
                 Steps::Assault(assault) => Some(assault.paid.clone()),
                 _ => None,
             })
             .unwrap_or_default()
+    }
+
+    /// The space that Government has paid for and not Assaulted yet.
+    pub(super) fn assault_ahead(&self) -> Option<String> {
+        self.operations.assault()?.ahead.clone()
     }
 
     /// Why `space` is in its map state while the Assault is open (#170), from the
@@ -593,14 +606,20 @@ impl Game {
     pub(super) fn assault_reason(&self, space: &Space, here: &[&Choice]) -> Option<String> {
         let assault = self.operations.assault()?;
         if let Some(paid) = assault.paid.iter().find(|paid| paid.space == space.id) {
-            return Some(format!("Assaulted · paid {}", resources(paid.paid)));
+            return Some(format!("Assaulted · {}", paid_words(paid.paid)));
         }
         if !assault.paid.is_empty() && self.operations.limited() {
             return Some("One space paid · Finish Assault".into());
         }
+        if let Some(ahead) = &assault.ahead
+            && *ahead != space.id
+        {
+            return Some("Assault the paid space first".into());
+        }
         let effective: Vec<_> = here
             .iter()
             .filter(|c| c.site.as_ref().is_some_and(|site| site.effect))
+            .filter(|c| payment_action(c.action()).is_some())
             .collect();
         if effective.iter().any(|c| c.supported) {
             return Some(best_outcome(space));
@@ -644,6 +663,10 @@ impl Game {
             return notes;
         };
         let balance = after.resources[Faction::Government.index()];
+        // A free Assault takes its one space and pays nothing (R 2.3.5, 3.1.2).
+        if after.operations.free() {
+            return notes;
+        }
         let cost = after.coin_cost();
         let paid_count = assault.paid.len() + usize::from(assault.pending.is_some());
         if balance < cost && paid_count < after.spaces.len() {
@@ -671,7 +694,7 @@ impl Game {
     pub(super) fn assault_payment_owed(&self) -> bool {
         self.operations
             .assault()
-            .is_some_and(|assault| assault.paid.is_empty() && assault.pending.is_none())
+            .is_some_and(|assault| !assault.committed())
     }
 
     /// The local policy an open Assault's Back and removal wait cite.
@@ -684,6 +707,14 @@ impl Game {
     }
 
     pub(super) fn assault_opening(&self) -> Choice {
+        if self.operations.open_launder().is_some() {
+            return self.launder_opening(
+                Operation::Assault,
+                OPEN,
+                "R 2.3.5, 2.3.6, 3.2.4",
+                "Assault in 1 space on the map. Its popover shows the plans first.",
+            );
+        }
         let alliance = self.alliance;
         let balance = self.resources[Faction::Government.index()];
         let cost = self.coin_cost();
@@ -740,13 +771,16 @@ impl Game {
             return vec![];
         }
         let balance = self.resources[Faction::Government.index()];
-        let cost = self.coin_cost();
+        let price = self.price(assault.ahead.is_some());
+        let cost = price.due();
         let funded = balance >= cost;
         let transfer_helps = !funded && self.balance_after_transfers(Faction::Government) >= cost;
         self.spaces
             .iter()
             .filter(|space| assault.paid.iter().all(|paid| paid.space != space.id))
+            .filter(|space| assault.ahead.as_ref().is_none_or(|ahead| *ahead == space.id))
             .flat_map(|space| {
+                let launder = self.launder_before_assault(space, cost);
                 let arithmetic = capacity(space).1;
                 plans(space).into_iter().map(move |plan| {
                     let effect = plan.detail.effect(false);
@@ -754,10 +788,9 @@ impl Game {
                     let cash_note = if has_cash { cash::SEIZE_CASH_NOTE } else { "" };
                     let explanation = if funded {
                         format!(
-                            "{arithmetic} {} Government pays {} ({balance} → {}). {effect}.{cash_note}",
+                            "{arithmetic} {} {} {effect}.{cash_note}",
                             plan.protection,
-                            resources(cost),
-                            balance - cost
+                            price.sentence(balance)
                         )
                     } else {
                         format!(
@@ -782,6 +815,7 @@ impl Game {
                     }
                     choice
                 })
+                .chain(launder)
             })
             .collect()
     }
@@ -796,7 +830,16 @@ impl Game {
         let limited = self.operations.limited();
         let owed = self.assault_payment_owed();
         let policy = self.assault_policy();
-        let result = if owed && limited {
+        // A space paid ahead is Assaulted before the Operation ends.
+        let ahead = assault
+            .ahead
+            .as_deref()
+            .map(|id| &self.space_named(id).name);
+        let result = if let Some(ahead) = ahead {
+            format!("Assault {ahead}, which Government has paid for, before finishing (R 3.1).")
+        } else if self.operations.free() && owed {
+            "Assault 1 space on the map before finishing (R 2.3.5).".to_owned()
+        } else if owed && limited {
             "Pay for one space on the map before finishing Limited Assault (R 2.3.5).".to_owned()
         } else if owed {
             format!("Pay for a space on the map before finishing Assault ({NEEDS_A_SPACE_SOURCE}).")
@@ -819,18 +862,24 @@ impl Game {
             .offer(
                 FINISH,
                 "Finish Assault",
-                !owed,
+                !owed && ahead.is_none(),
                 if owed && !limited {
                     NEEDS_A_SPACE_RULE
                 } else {
-                    finishing.box_taken.rule()
+                    finishing.rule()
                 },
                 format!("{result} {handoff}"),
             )
             .refused_as(Refusal::PayFirst);
-        let cost = self.coin_cost();
+        let cost = self.operation_cost();
         let fundable = self.balance_after_transfers(Faction::Government) >= cost;
-        if owed && (balance >= cost || fundable) {
+        if let Some(ahead) = ahead {
+            finish.refusal = Some(Refusal::EarlierStep);
+            finish.remedies.push(format!("Assault {ahead} first"));
+        } else if owed && self.operations.free() {
+            finish.refusal = Some(Refusal::EarlierStep);
+            finish.remedies.push("Assault 1 space first".to_owned());
+        } else if owed && (balance >= cost || fundable) {
             finish.remedies.push("Pay for one space".to_owned());
         }
         // Removing pieces commits the Assault, so before its first committed effect it
@@ -869,6 +918,7 @@ impl Game {
         }
         steps.extend(self.air_strike_offer());
         steps.extend(self.reprisal_offer());
+        steps.extend(self.launder_offer());
         steps.push(self.offer(
             "transfer",
             "Resource transfer",
@@ -876,7 +926,7 @@ impl Game {
             TRANSFER_RULE,
             Said::words("Government may give Resources or ask another faction for Resources. The giver decides how much to transfer.").cites(),
         ));
-        steps.push(remove);
+        steps.push(self.laundered_removal_refusal().unwrap_or(remove));
         if self.operation_may_go_back() {
             steps.push(self.assault_back_choice());
         }
@@ -887,6 +937,9 @@ impl Game {
     /// Limited Construct, and to ordinary Assault by #563). Offered to Government also
     /// while its request awaits the giver, which it withdraws.
     pub(super) fn assault_back_choice(&self) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice(BACK);
+        }
         let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
@@ -949,8 +1002,12 @@ impl Game {
             .into_iter()
             .find(|plan| plan.action == action)
             .ok_or("Unknown Assault targets.")?;
-        let paid = self.alliance.coin_cost();
-        self.operations.pay(paid, &mut self.resources);
+        // What the space costs, whether it is paid now or was before.
+        let paid = self.operation_cost();
+        let assault = self.operations.assault_mut().expect("Assault is open");
+        if assault.ahead.is_none() {
+            self.operations.pay(paid, &mut self.resources);
+        }
         let assault = self.operations.assault_mut().expect("Assault is open");
         assault.pending = Some(PendingAssault {
             space: id.to_owned(),
@@ -1007,6 +1064,7 @@ impl Game {
             .operations
             .assault_mut()
             .ok_or("Assault is not open.")?;
+        assault.ahead = None;
         assault.paid.push(AssaultResolution {
             space: id,
             paid,
@@ -1051,7 +1109,10 @@ impl Game {
         }
         if action == FINISH {
             let done = after.finished_by(Faction::Government);
-            let records = done.box_taken.records();
+            let Some(taken) = done.taken() else {
+                return Some(vec![done.records(self.current_card)]);
+            };
+            let records = taken.records();
             return Some(vec![match done.next {
                 Some(next) => format!(
                     "{records}. {} may {} as {} (R 2.3.4–5).",
@@ -1059,7 +1120,7 @@ impl Game {
                     may(&next.options),
                     next.role
                 ),
-                None => format!("{records} ({}).", done.box_taken.rule()),
+                None => format!("{records} ({}).", taken.rule()),
             }]);
         }
         (self.assault_open() && action.starts_with("remove:"))

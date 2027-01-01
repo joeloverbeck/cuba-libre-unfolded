@@ -479,7 +479,7 @@ impl Game {
                 });
             format!(
                 "Record {} after paying in {spaces} {unit}{used}. {name} becomes Ineligible{} (R 2.3.4, 2.3.7).",
-                self.finishing().box_taken.record_words(),
+                self.finishing().box_taken().record_words(),
                 self.for_preview_card(),
             )
         };
@@ -516,7 +516,7 @@ impl Game {
                 true,
                 format!(
                     "{} after paying in {}. {name} becomes Ineligible, and card {} settles (R 2.3.5, 2.3.7).",
-                    self.finishing().box_taken.records(),
+                    self.finishing().box_taken().records(),
                     self.space_named(&step.space).name,
                     self.current_card
                 ),

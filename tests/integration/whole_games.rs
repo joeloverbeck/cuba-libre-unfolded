@@ -250,6 +250,8 @@ impl Plan {
 
     fn pick(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
         let steered = match &reader.turn {
+            // The marker and the free Operation of a Launder.
+            None if reader.interrupted.is_some() => None,
             None => self.opens(now, reader, picks),
             Some(turn) => {
                 self.spent += 1;
@@ -417,6 +419,8 @@ impl Plan {
             (activity.is_none() || (!wait_for_space && activity == wanted))
                 && (goes_back || action != "back-to-choice")
                 && (gives_up || !aside)
+                // A Launder leaves no Special Activity (R 2.3.6).
+                && !(wanted.is_some() && action.starts_with("launder"))
                 && !(wanted.is_some() && finishes(action) && activity.is_none())
         })
     }
@@ -467,6 +471,29 @@ fn event_moves_resources(before: &Observation, by: Faction, action: &str, after:
         _ => {}
     }
     assert_eq!(after.resources, expected, "Resources after {action}");
+}
+
+/// The board of `before`, without the marker that pays for a Launder where the decision that leads
+/// to `after` is the first effect of its free Operation (R 2.3.6, #806).
+fn without_laundered_cash(before: &Observation, after: &Observation) -> Observation {
+    let mut without = before.clone();
+    let spent = |view: &Observation| view.launder.as_ref().is_some_and(|launder| launder.spent);
+    if spent(before) || !spent(after) {
+        return without;
+    }
+    let cash = before.launder.as_ref().and_then(|l| l.cash.clone());
+    let cash = cash.expect("a chosen marker");
+    assert_eq!(cash.from.faction, Government, "the marker's owner");
+    let space = without.spaces.iter_mut().find(|s| s.id == cash.from.space);
+    let held = &mut space.unwrap().cash;
+    let holder = |h: &CashHolder| {
+        (h.faction, h.kind, h.cash) == (cash.from.faction, cash.from.kind, cash.held)
+    };
+    let at = held.iter().position(holder).expect("a holder there");
+    held[at].cash -= 1;
+    held.retain(|holder| holder.cash > 0);
+    without.cash_available += 1;
+    without
 }
 
 /// A piece that only turns over keeps its Cash (R 4.5.2): the actions that turn pieces leave under
@@ -772,7 +799,7 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         let by = choice.owner;
         game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
-        keeps_cash_with_its_piece(&now, &action, &after);
+        keeps_cash_with_its_piece(&without_laundered_cash(&now, &after), &action, &after);
         if let Some(turn) = &reader.turn {
             cash_goes_by_the_rules(&now, turn.actor, &action, &after);
         }

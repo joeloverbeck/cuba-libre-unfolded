@@ -15,14 +15,14 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 
 | Faction | Operations | Special Activities |
 | --- | --- | --- |
-| Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
+| Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations), and [Launder](#launder-with-governments-operations) instead of one |
 | 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush), [Kidnap](#kidnap) |
 | Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), [Assassinate](#terror) |
 | Syndicate | [Rally](#syndicates-rally), [March](#march), [Terror](#terror), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
-**Not built yet** marks every other Event, *The Twelve*'s unshaded text and Launder.
+**Not built yet** marks every other Event, *The Twelve*'s unshaded text and the insurgents' Launder.
 
 ### The prepared test position
 
@@ -299,6 +299,18 @@ Government may accompany an ordinary (non-Limited) **Garrison**, **Sweep** or **
 
 A Reprisal changes what the Operation can still do: Garrison's and Sweep's pending Activations and an Assault's targets re-read the board, so a Guerrilla moved away is no longer there to Activate or remove. When Government acts as 1st Eligible, finishing the Operation records **Operation + Special Activity** with Reprisal and opens the Event to the 2nd Eligible faction (R 2.3.4).
 
+## Launder with Government's Operations
+
+Government can spend one of its Cash markers for a free Limited Operation in the middle of a Train, Garrison, Sweep or Assault, a Limited one included, once that Operation has paid Resources and while it has no Special Activity (R 2.3.6).
+
+1. Open **Launder** inside the Operation, between two spaces or after the last. To Launder after paying for a space and before resolving it, choose **Launder · pay N first**, which pays for the space that Train has open, for Garrison or for Sweep's selected spaces. In an Assault, choose **Pay N, then Launder** in the space's popover.
+2. Where more than one kind of piece holds Government's Cash, choose on the map whose Cash pays.
+3. Choose **Train**, **Garrison**, **Sweep** or **Assault**. It costs nothing, takes one space or one destination and no Special Activity, and may repeat the first Operation's type and spaces. A free Garrison has its own free Assault, and Civic Action in a free Train still costs 4 Resources a step (R 3.2.1).
+4. The Cash returns to Available with the free Operation's first effect. Until then **Back to Launder**, then **Back to** the first Operation, leave the Cash where it is ([local policy](local-rule-policies.md#launder-before-its-first-effect)). What was paid stays paid.
+5. Finish the free Operation. The first one goes on where it stopped: what it resolved stays, and what is left is read from the new board.
+
+Launder is used once on a card, and the Operation then takes no Special Activity. The record on the track is the first Operation's alone. While Launder is closed, its row says why.
+
 ## Syndicate's Construct
 
 Construct costs 5 Resources per City or Province that Government or Syndicate Controls, chosen on the map, with Resource transfers and **Manage own pieces**. Inside it, **Use Profit** opens [Profit's two sides](#syndicates-profit), **Use Muscle** opens [Muscle](#syndicates-muscle) ([#558](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/558)) and **Use Bribe** opens [Bribe](#syndicates-bribe) ([#559](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/559)); one Construct takes one of them, before, between or after its paid spaces. Construct is unavailable while no such space has a Casino to place or open and no one step that Syndicate may take first gives it one (R 1.4.1, 3.3.5, 4.1; [policy](local-rule-policies.md#an-ordinary-operation-needs-an-executed-space)).
@@ -311,7 +323,7 @@ Construct costs 5 Resources per City or Province that Government or Syndicate Co
 
 An unpaid Limited Construct can refuse a piece action that would leave no affordable legal payment. The popover explains when to pay first. Management stays available after payment, and a paid space remains used even when its Casino changes.
 
-Launder is not built yet: after a Rally without a Special Activity, while Cash is on the map, it is listed and **Finish without laundering** ends the Rally. In the action choice Syndicate's Profit and Muscle say to choose Rally, March or Construct first, and Bribe says to choose Rally, March, Terror or Construct first.
+The insurgents' Launder is not built yet: after a Rally without a Special Activity, while Cash is on the map, it is listed and **Finish without laundering** ends the Rally. In the action choice Syndicate's Profit and Muscle say to choose Rally, March or Construct first, and Bribe says to choose Rally, March, Terror or Construct first.
 
 ## Syndicate's Profit
 

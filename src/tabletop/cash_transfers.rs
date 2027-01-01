@@ -221,8 +221,7 @@ fn lines<'a>(view: &'a Observation, ui: &Interface) -> Vec<Line<'a>> {
     let order = |at: &CashPlacement| (at.faction.index(), at.kind as u8, at.state as u8);
     let mut lines = vec![];
     for space in &view.spaces {
-        let paused = view.cash_question.as_ref().map(|q| q.space.as_str());
-        let mut holders = cash_transfer::held(space, paused);
+        let mut holders = cash_transfer::held(space, view.paused_cash());
         holders.sort_by_key(|held| (order(&held.at), held.cash));
         for held in holders {
             let holder = held.action(None);

@@ -347,6 +347,9 @@ impl Game {
         if !self.government_activity_phase() {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(OPEN, "Air Strike") {
+            return Some(refused);
+        }
         if let Some((rule, why)) = self.air_strike_refusal() {
             let mut choice = self.offer(OPEN, "Air Strike", false, rule, why);
             if !self.air_strike_after_back() {

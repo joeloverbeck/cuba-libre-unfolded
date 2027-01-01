@@ -181,7 +181,8 @@ impl Game {
         if action == construct::PROFIT_COMMIT {
             return self.profit_commit_items();
         }
-        let mut items = self.preview_items(after, action, preview);
+        let mut items = self.launder_items(after);
+        items.extend(self.preview_items(after, action, preview));
         items.extend(self.cash_transfer_items(action));
         items.extend(self.garrison_commit_items(action));
         items.extend(self.sweep_commit_items(action));
@@ -349,6 +350,8 @@ impl Game {
             notes = self.pass_rule_notes(faction, preview);
         } else if action == assault::FINISH {
             notes = self.assault_rule_notes(preview);
+        } else if self.launder_pays(action) {
+            notes.push(self.launder_note());
         } else if let Some(rally) = self.rally_commit_rule_notes(action) {
             notes = rally;
         } else if let Some(manifesto) = self.manifesto_rule_notes(action, choice.owner, preview) {

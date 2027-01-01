@@ -22,7 +22,7 @@ pub(crate) mod fangio;
 pub(crate) mod fangio_shaded;
 mod infiltrate;
 pub(crate) use infiltrate::Infiltrated;
-mod launder;
+pub(crate) mod launder;
 mod operation;
 use operation::{Activity, OperationInProgress, Operations, Steps};
 use terror::Terror;
@@ -72,6 +72,7 @@ pub(crate) mod government_activity;
 pub(crate) mod special_activities;
 mod turning;
 pub use government_activity::{FinishedOperationView, OperationProgress};
+pub use launder::{LaunderPhase, LaunderView, LaunderedCash};
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
 /// (#552 retrospective: keeps UI dispatch from drifting onto invented string literals).
@@ -1416,6 +1417,10 @@ pub struct Observation {
     /// What Government paid in each space it Assaulted on this card and what was
     /// removed or closed there, in the order paid (#169). Empty outside an Assault.
     pub assault_paid: Vec<AssaultResolution>,
+    /// The space that Government has paid for in its open Assault and not Assaulted yet, so
+    /// that a Launder may come between the two (R 2.3.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assault_ahead: Option<String>,
     /// Open Government Train Operation state (R 3.2.1), present only while Train is open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub train: Option<TrainView>,
@@ -1472,6 +1477,9 @@ pub struct Observation {
     /// Finish until the card turns, even when another faction acts next (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_operation: Option<FinishedOperationView>,
+    /// Government's Launder, from its opening until the card turns (R 2.3.6, #806).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launder: Option<LaunderView>,
     /// The Terror in progress and the spaces where it resolved.
     pub terror: Option<TerrorView>,
     /// What the card's newest Operation has done, in the order it happened (R 4.1), whether it
@@ -1723,8 +1731,8 @@ pub struct Choice {
     pub preview: Option<Preview>,
     /// The rule notes that follow the commit's ON COMMIT list (`Preview::on_commit`),
     /// for Profit's, Muscle's and Bribe's commits, the Passes, Finish Assault, Construct and Rally, the
-    /// card 17 shaded Event, and any commit that turns pieces with their Cash
-    /// (`Game::commit_notes`). The explanation or the preview states the same facts.
+    /// card 17 shaded Event, a Launder that pays first, and any commit that turns pieces with
+    /// their Cash (`Game::commit_notes`). The explanation or the preview states the same facts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rule_notes: Vec<String>,
     /// What tells the pieces that it takes from others of their kind by their Cash, where it is one
@@ -2328,6 +2336,7 @@ impl Game {
             next: self.next(),
             operation: self.status(),
             assault_paid: self.assault_paid(),
+            assault_ahead: self.assault_ahead(),
             train: self.train_view(),
             garrison: self.garrison_view(),
             sweep: self.sweep_view(),
@@ -2359,12 +2368,13 @@ impl Game {
             reprisal: self.reprisal_view(),
             cash_question: self.cash_question_view(),
             finished_operation: self.finished_operation_view(),
+            launder: self.launder_view(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self
                 .operations
                 .current()
-                // What a free Operation does is the effect of the Event that granted it.
-                .filter(|operation| !operation.free())
+                // What an Event's free Operation does is the effect of that Event.
+                .filter(|operation| !operation.free() || operation.laundered())
             {
                 operation.committed()
             } else {
@@ -2408,7 +2418,9 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if self.selecting_infiltrate() {
+                let reason = if self.operations.open_launder().is_some() {
+                    here.is_empty().then(|| "No Government Cash here".into())
+                } else if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
                     Some(self.subvert_reason(space))
@@ -2585,6 +2597,7 @@ impl Game {
                 || action.starts_with(garrison::ASSAULT_PREFIX)
                 || action == sweep::COMMIT
                 || action == sweep::FINISH
+                || self.launder_pays(action)
                 || action.starts_with(sweep::ACTIVATE_PREFIX)
                 || self.train_select_commits_immediately(action)
                 || Self::base_mix_commits_immediately(action)
@@ -3290,7 +3303,11 @@ impl Game {
     /// Opens the Operation with these steps for its faction, in the role that the card's
     /// Sequence of Play gives it: a Limited Operation after another faction's Operation
     /// (R 2.3.4–5).
+    /// An open Launder opens it as its additional, free, Limited one instead (R 2.3.6).
     fn begin_operation(&mut self, steps: Steps) {
+        if self.operations.open_launder().is_some() {
+            return self.operations.open_free(true, steps);
+        }
         let limited = self.sequence.next_is_limited();
         self.operations.open(limited, steps);
     }
@@ -3320,7 +3337,13 @@ impl Game {
             .expect("an Operation is in progress");
         let faction = finished.faction();
         let kind = self.sequence.completed(finished.operation(), activity);
+        let laundered = finished.laundered();
         self.operations.finish();
+        // The Operation that it interrupted is the one in the box (R 2.3.6).
+        if laundered {
+            self.transfer = None;
+            return;
+        }
         // No Operation finishes without an effect.
         self.effect = true;
         self.sequence.record(faction, kind);
@@ -3902,6 +3925,9 @@ impl Game {
         }
         if self.selecting_subvert() {
             return self.subvert_choices();
+        }
+        if let Some(launder) = self.operations.open_launder() {
+            return self.open_launder_choices(launder);
         }
         match operation.steps() {
             Steps::Construct(_) => self.construct_choices(),
@@ -4562,7 +4588,7 @@ impl Game {
             .revision
             .checked_add(1)
             .ok_or("Match revision exhausted.")?;
-        self.apply_decision(offered.action(), next_revision)?;
+        self.apply_with_launder(offered.action(), next_revision)?;
         self.revision = next_revision;
         // Every test that plays a route, the seat-reference explorer's included, checks
         // the recorded Cash holders against `cash_violation`'s conditions: at most four
@@ -4714,13 +4740,21 @@ impl Game {
                 return self.apply_construct(action);
             }
             _ if self.construct_is_open() => return self.apply_construct(action),
+            launder::OPEN | launder::BACK => return self.apply_launder(action),
+            _ if [launder::CASH, launder::ASSAULT]
+                .iter()
+                .any(|id| action.starts_with(id)) =>
+            {
+                return self.apply_launder(action);
+            }
+            // A Launder opens one of these inside another.
             assault::OPEN => return self.apply_assault(action),
-            _ if self.assault_open() => return self.apply_assault(action),
             train::OPEN => return self.apply_train(action),
-            _ if self.train_open() => return self.apply_train(action),
             garrison::OPEN => return self.apply_garrison(action),
-            _ if self.garrison_open() => return self.apply_garrison(action),
             sweep::OPEN => return self.apply_sweep(action),
+            _ if self.assault_open() => return self.apply_assault(action),
+            _ if self.train_open() => return self.apply_train(action),
+            _ if self.garrison_open() => return self.apply_garrison(action),
             _ if self.sweep_open() => return self.apply_sweep(action),
             "march" => self.begin_operation(Steps::March(March::open(Faction::M26))),
             "directorio:march" => {

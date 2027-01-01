@@ -1859,6 +1859,7 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
                 faction.name()
             )
         }
+        crate::game::actions::BACK_TO_CHOICE if after.launder.is_some() => "Back at the Launder. The free Operation had no effect, and the Cash stays where it is; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         // An Operation's Back: a transfer made before it stays (R 1.5.1; #530, #531).
         crate::game::actions::BACK_TO_CHOICE => "Back at the action choice. No Operation effect had happened; any pending request is withdrawn, and Resources already transferred stay (R 1.5.1). Saved.".into(),
         // Card 17's texts have a step of their own next; the others' spaces are chosen on the map.

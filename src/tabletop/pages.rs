@@ -465,14 +465,10 @@ mod tests {
         sound(&[
             ("1 holder", &|| with_cash(1), &[15, 15, 1]),
             ("2 holders", &|| with_cash(2), &[15, 15, 1]),
-            ("3 holders", &|| with_cash(3), &[15, 15, 1]),
-            ("4 holders", &|| with_cash(4), &[13, 13, 5]),
+            ("3 holders", &|| with_cash(3), &[13, 13, 5]),
+            ("4 holders", &|| with_cash(4), &[11, 11, 9]),
             ("the longest list, with 4 holders", &longest, &[15, 15, 6]),
-            (
-                "the fullest panel, with 4 holders",
-                &fullest,
-                &[11, 11, 11, 2],
-            ),
+            ("the fullest panel, with 4 holders", &fullest, &[9, 9, 9, 8]),
         ]);
     }
 
@@ -786,6 +782,67 @@ mod tests {
             let (mut wrong, found) = faults_together(&what, &game);
             if found != pages.map(|lists| lists.map(<[usize]>::to_vec)) {
                 wrong.push(format!("{what}: pages of {found:?}, not {pages:?}"));
+            }
+            wrong
+        });
+    }
+
+    /// #806: Government's first Operation stays in DONE while it Launders, above the free Garrison's
+    /// plan, and a Garrison that has paid lists that above its own. Beside the tallest Cash lines
+    /// that the spent marker leaves, the two lists still share the room as a March's do (#844).
+    #[test]
+    fn a_launder_divides_the_room_between_what_is_done_and_a_garrisons_plan() {
+        let troops = (Faction::Government, Kind::Troops, State::Ordinary);
+        let guerrilla = |faction| (faction, Kind::Guerrilla, State::Underground);
+        let directorio = guerrilla(Faction::Directorio);
+        let m26 = guerrilla(Faction::M26);
+        let beside = |held: [&[Holder]; 2]| {
+            let mut start = position(7, Faction::Government, &[Kind::Troops, Kind::Police]);
+            hold_cash_in_centers(&mut start, held);
+            // One cube of each kind in every other space, for the game's limits.
+            for space in &mut start.spaces {
+                if !CENTERS.contains(&space.id.as_str()) {
+                    space.pieces.iter_mut().for_each(|group| group.count = 1);
+                }
+            }
+            start.game().unwrap()
+        };
+        let trained = |mut game: Game, spaces: usize| {
+            for _ in 0..spaces {
+                game = stepped(&game, &["train:select:"]).unwrap();
+                game = submitted(game, &["train:place:confirm"]);
+            }
+            game
+        };
+        let laundering = |game: Game| {
+            let game = submitted(game, &["launder"]);
+            stepped(&game, &["launder:cash:ec-pinar"]).unwrap_or(game)
+        };
+        let mut positions = vec![];
+        for held in [
+            [&[troops][..], &[troops, directorio][..]],
+            [&[troops], &[troops, directorio, m26]],
+            [&[troops], &[directorio, m26]],
+            [&[troops, directorio], &[troops, directorio]],
+        ] {
+            for spaces in [1, 4, 9] {
+                let game = submitted(beside(held), &["government:train"]);
+                let game = laundering(trained(game, spaces));
+                positions.push(("a free Garrison", submitted(game, &["government:garrison"])));
+            }
+            let paid = laundering(submitted(beside(held), &["government:garrison"]));
+            let free = trained(submitted(paid.clone(), &["government:train"]), 1);
+            let resumed = submitted(free, &["train:finish"]);
+            positions.push(("a Garrison after a Launder", resumed));
+        }
+        none_wrong(&positions, |(what, game)| {
+            let planned = with_plan(game.clone(), "garrison", 10);
+            let (mut wrong, found) = faults_together(what, &planned);
+            for [done, plan] in &found {
+                let few = |pages: &[usize]| pages.len() > 1 && pages[0] < 2;
+                if few(done) || few(plan) {
+                    wrong.push(format!("{what}: pages of {found:?}"));
+                }
             }
             wrong
         });

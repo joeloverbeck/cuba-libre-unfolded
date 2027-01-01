@@ -153,7 +153,8 @@ impl Reports {
     pub fn record_decision(&mut self, seen: &Observation, action: &str) {
         let mut moment = Moment::of(seen);
         moment.withdrawn_request = action == crate::game::actions::WITHDRAW;
-        moment.went_back = action == crate::game::actions::BACK_TO_CHOICE;
+        // Back from a Launder's free Operation leads to its Launder, and undoes nothing.
+        moment.went_back = action == crate::game::actions::BACK_TO_CHOICE && seen.launder.is_none();
         moment.returned_cash = self.moments.last().and_then(|before| {
             crate::game::returned_cash(&before.spaces, before.executing?, action)
         });
@@ -278,6 +279,9 @@ struct Moment {
     garrison: Option<crate::GarrisonView>,
     sweep: Option<crate::SweepView>,
     assault_paid: Vec<AssaultResolution>,
+    assault_ahead: Option<String>,
+    /// Government's Launder (R 2.3.6), from its opening until the card turns.
+    launder: Option<crate::LaunderView>,
     construct_paid: Vec<ConstructResolution>,
     /// This action's committed Profit (R 4.5.1–4.5.2).
     profit: Option<CommittedProfit>,
@@ -343,6 +347,8 @@ impl Moment {
             garrison: seen.garrison.clone(),
             sweep: seen.sweep.clone(),
             assault_paid: seen.assault_paid.clone(),
+            assault_ahead: seen.assault_ahead.clone(),
+            launder: seen.launder.clone(),
             construct_paid: seen.construct_paid.clone(),
             profit: seen
                 .profit
@@ -370,6 +376,12 @@ impl Moment {
     /// Whether the action open at `other` is open here too.
     fn in_action_of(&self, other: &Self) -> bool {
         (self.actor, self.card) == (other.actor, other.card)
+    }
+
+    /// The open free Operation of a Launder, whose steps this position tells.
+    fn laundering(&self) -> bool {
+        let playing = |launder: &crate::LaunderView| launder.phase == crate::LaunderPhase::Playing;
+        self.launder.as_ref().is_some_and(playing)
     }
 
     /// Which action `faction` has chosen on this card.
@@ -407,6 +419,11 @@ impl Moment {
                 ActionChoice::Open => Action::Undecided,
                 ActionChoice::Pass => Action::Pass,
             },
+            // What a Launder plays is part of the Operation that it interrupts.
+            Faction::Government if self.launder.is_some() => self
+                .launder
+                .as_ref()
+                .map_or(Action::Undecided, |launder| launder.operation.into()),
             Faction::Government if self.train.is_some() => Action::Train,
             Faction::Government if self.garrison.is_some() => Action::Garrison,
             Faction::Government if self.sweep.is_some() => Action::Sweep,
@@ -602,6 +619,21 @@ enum Item {
     CashTransfer {
         space: String,
         transfer: crate::CashTransfer,
+    },
+    /// The Cash marker that a Launder removed, and the Cash Available before and after
+    /// (R 2.3.6).
+    Launder {
+        space: String,
+        cash: crate::LaunderedCash,
+        available: (u8, u8),
+    },
+    /// A step of the free Operation that a Launder played.
+    Laundered(Box<Item>),
+    /// What Government paid for `what`, which it resolves later.
+    PaidAhead {
+        what: String,
+        paid: u8,
+        balance: Balance,
     },
     /// Profit's committed result: the spaces it acted in, each Cash placed with its
     /// holder and owner or each Casino closed and Cash removed, the Cash Available and
@@ -827,7 +859,6 @@ fn standings(first: &Moment, last: &Moment) -> Vec<Row> {
 /// Adds what one committed decision did. A decision that only opens or closes a step does
 /// nothing.
 fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<Item>) {
-    let name = |id: &str| after.space(id).name.clone();
     if after.went_back {
         // Back is offered only before the first Operation effect. No Operation's
         // transfer is one (#530, #531), so a Resource that moved stays told: a
@@ -846,6 +877,88 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             });
         }
         return;
+    }
+    // A Launder's free Operation opens and ends without an effect, and its steps are not the
+    // interrupted one's.
+    if before.laundering() != after.laundering() {
+        transferred(before, after, items);
+        return;
+    }
+    if after.laundering() {
+        let earlier = items.len();
+        happened_on_the_board(before, after, items);
+        // Its Operation's own steps are told as the Launder's.
+        let steps = items.split_off(earlier);
+        items.extend(steps.into_iter().map(|item| match item {
+            Item::TrainPlace { .. }
+            | Item::TrainBase { .. }
+            | Item::TrainCivicAction { .. }
+            | Item::GarrisonMoves { .. }
+            | Item::GarrisonActivate { .. }
+            | Item::GarrisonAssault { .. }
+            | Item::SweepMoves { .. }
+            | Item::SweepActivate { .. }
+            | Item::Assault { .. } => Item::Laundered(Box::new(item)),
+            other => other,
+        }));
+        return;
+    }
+    happened_on_the_board(before, after, items);
+}
+
+/// Adds what one decision changed, besides going back.
+fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
+    let name = |id: &str| after.space(id).name.clone();
+    let spent = |moment: &Moment| moment.launder.as_ref().is_some_and(|launder| launder.spent);
+    if !spent(before)
+        && spent(after)
+        && let Some(cash) = (after.launder.as_ref()).and_then(|launder| launder.cash.clone())
+    {
+        items.push(Item::Launder {
+            space: name(&cash.from.space),
+            cash,
+            available: (before.cash_available, after.cash_available),
+        });
+    }
+    let government = || balance(before, after, Faction::Government);
+    let paid_ahead = |what: String| {
+        let balance = government();
+        Item::PaidAhead {
+            what,
+            paid: balance.from - balance.to,
+            balance,
+        }
+    };
+    if before.assault_ahead.is_none()
+        && let Some(space) = &after.assault_ahead
+    {
+        items.push(paid_ahead(name(space)));
+    }
+    let placing = |moment: &Moment| {
+        moment
+            .train
+            .as_ref()
+            .and_then(|train| train.placing.clone())
+    };
+    if placing(before).is_some_and(|placing| !placing.paid)
+        && let Some(placing) = placing(after).filter(|placing| placing.paid)
+    {
+        items.push(paid_ahead(name(&placing.space)));
+    }
+    if let (Some(was), Some(is)) = (&before.garrison, &after.garrison)
+        && was.paid.is_none()
+        && is.paid.is_some()
+        && !is.moved
+    {
+        items.push(paid_ahead("Garrison".into()));
+    }
+    if let (Some(was), Some(is)) = (&before.sweep, &after.sweep)
+        && was.paid.is_none()
+        && is.paid.is_some()
+        && !is.moved
+    {
+        let spaces: Vec<String> = is.destinations.iter().map(|id| name(id)).collect();
+        items.push(paid_ahead(spaces.join(", ")));
     }
     if let Some(march) = &before.march
         && (after.march.is_none()
@@ -1063,7 +1176,8 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         }
     }
     if let Some(after_garrison) = &after.garrison {
-        if before.garrison.as_ref().and_then(|g| g.paid).is_none()
+        if !before.garrison.as_ref().is_some_and(|g| g.moved)
+            && after_garrison.moved
             && let Some(paid) = after_garrison.paid
         {
             let moves: Vec<String> = after_garrison
@@ -1107,7 +1221,8 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
         }
     }
     if let Some(after_sweep) = &after.sweep {
-        if before.sweep.as_ref().and_then(|s| s.paid).is_none()
+        if !before.sweep.as_ref().is_some_and(|s| s.moved)
+            && after_sweep.moved
             && let Some(paid) = after_sweep.paid
         {
             let moves: Vec<String> = after_sweep
@@ -1139,14 +1254,15 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
             .into_iter()
             .partition(|group| group.state == State::Open);
         // Payment commits when the space is chosen, before any Cash question (R 3.2.4, 4.5.2);
-        // no Resource transfer is possible while Cash disposal waits, so pre-payment balance is
-        // always `after_gov + paid.paid`.
+        // no Resource transfer is possible while Cash disposal waits, so the balance before it is
+        // `after_gov + paid.paid`, unless the space was paid for by an earlier decision.
         let after_gov = after.resources[Faction::Government.index()];
+        let ahead = before.assault_ahead.as_ref() == Some(&paid.space);
         items.push(Item::Assault {
             space: is.name.clone(),
             paid: paid.paid,
             balance: Balance {
-                from: after_gov + paid.paid,
+                from: after_gov + if ahead { 0 } else { paid.paid },
                 to: after_gov,
             },
             removed,
@@ -1391,7 +1507,8 @@ fn transferred(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
         (Some((giver, recipient, _)), None) => {
             let told = between(items, giver, recipient, true);
             told.pending = None;
-            if after.executing.is_none() || after.withdrawn_request {
+            let leaves = after.executing.is_none() || before.laundering() != after.laundering();
+            if leaves || after.withdrawn_request {
                 told.withdrawn += 1;
             } else if before.resources == after.resources {
                 told.unmet += 1;
@@ -1522,7 +1639,12 @@ fn removed(before: &Moment, after: &Moment, faction: Faction, items: &mut Vec<It
 fn spaces(items: &[Item]) -> Vec<String> {
     let mut names: Vec<String> = vec![];
     for item in items {
+        let item = match item {
+            Item::Laundered(step) => step,
+            item => item,
+        };
         let here: Vec<&String> = match item {
+            Item::Laundered(_) => unreachable!("a Launder plays no Launder"),
             Item::AttackPayment { space }
             | Item::AttackResolution { space, .. }
             | Item::AttackGoods { space, .. }
@@ -1546,6 +1668,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::PlacedManifesto { space, .. }
             | Item::FangioShift { space, .. }
             | Item::CashTransfer { space, .. }
+            | Item::Launder { space, .. }
             | Item::Rally { space, .. } => vec![space],
             Item::TwelveReturn { space, .. } => space.iter().collect(),
             Item::Removed { groups, .. } => groups.iter().map(|(space, _)| space).collect(),
@@ -1555,6 +1678,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             }
             Item::WentBack { .. }
             | Item::Pass(_)
+            | Item::PaidAhead { .. }
             | Item::DeclinedPlacement(_)
             | Item::Transfers(_)
             | Item::Granted(_)

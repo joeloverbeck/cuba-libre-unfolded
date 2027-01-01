@@ -14,6 +14,7 @@
 //!    1.4.3; BGG #1237024, #3555816).
 use super::activation::Activation;
 use super::garrison::{count, faction_guerrilla_list, govt_cubes, guerrillas_by_faction};
+use super::launder::Price;
 use super::march;
 use super::*;
 
@@ -158,11 +159,14 @@ pub(super) struct Sweep {
     pub(super) phase: SweepPhase,
     /// Selected City/Province destination space IDs (in selection order, unique).
     pub(super) destinations: Vec<String>,
-    /// Uncommitted planned Troop moves while `paid.is_none()`, or committed moves after payment.
+    /// Uncommitted planned Troop moves until `moved`, and committed moves from then on.
     pub(super) moves: Vec<SweepMove>,
-    /// Total US Alliance payment once committed (`None` during Phase 1 planning).
+    /// The total US Alliance payment once made, 0 for a free Sweep. It comes with the moves, or
+    /// before them where a Launder may come between the two (R 2.3.6).
     #[serde(deserialize_with = "Option::deserialize")]
     pub(super) paid: Option<u8>,
+    /// Whether the Troops have moved, which ends the planning.
+    pub(super) moved: bool,
     pub(super) activations: Vec<SweepActivation>,
 }
 
@@ -206,6 +210,7 @@ impl Sweep {
             destinations: self.destinations.clone(),
             moves: self.moves.clone(),
             paid: self.paid,
+            moved: self.moved,
             destination,
             planning,
             pending_spaces,
@@ -260,7 +265,7 @@ impl Sweep {
         }
     }
 
-    fn clear_plan_in(&mut self, space: &str) {
+    pub(super) fn clear_plan_in(&mut self, space: &str) {
         self.moves.retain(|m| m.origin != space);
         if matches!(&self.phase, SweepPhase::PlanningQuantity { origin, .. } if origin == space) {
             self.phase = SweepPhase::Planning;
@@ -304,6 +309,8 @@ pub struct SweepView {
     pub moves: Vec<SweepMove>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paid: Option<u8>,
+    /// Whether the Troops have moved. Until then `moves` are plans, paid for or not.
+    pub moved: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub destination: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -350,9 +357,11 @@ impl Game {
         let Some(mut sweep) = self.operations.sweep().cloned() else {
             return;
         };
-        if sweep.paid.is_none() {
-            // Prepayment voluntary removal clears any uncommitted plan.
-            sweep.destinations.clear();
+        if !sweep.moved {
+            // A voluntary removal clears any uncommitted plan. The spaces stay once paid.
+            if sweep.paid.is_none() {
+                sweep.destinations.clear();
+            }
             sweep.moves.clear();
             sweep.phase = SweepPhase::Planning;
         } else if let SweepPhase::Activating {
@@ -378,7 +387,7 @@ impl Game {
         let Some(mut sweep) = self.operations.sweep().cloned() else {
             return;
         };
-        if sweep.paid.is_some() {
+        if sweep.moved {
             return;
         }
         sweep.clear_plan_in(space_id);
@@ -395,7 +404,7 @@ impl Game {
         let Some(mut sweep) = self.operations.sweep().cloned() else {
             return;
         };
-        if sweep.paid.is_none() {
+        if !sweep.moved {
             // Transport clears the stale uncommitted Troop move plans, keeping selected Sweep
             // destinations; Air Strike moves no cube and keeps them.
             if moved_troops {
@@ -426,6 +435,18 @@ impl Game {
         self.operations.set_steps(Steps::Sweep(sweep));
     }
 
+    /// What Sweep costs: "3 Resources per space at Reluctant US Alliance, R 6.3.1".
+    fn sweep_rate(&self) -> String {
+        match self.operation_cost() {
+            0 => "free, R 3.1.2".into(),
+            cost => format!(
+                "{} per space at {} US Alliance, R 6.3.1",
+                resources(cost),
+                self.alliance.name()
+            ),
+        }
+    }
+
     fn sweep_policy(&self) -> &'static str {
         if self.operations.limited() {
             LIMITED_POLICY
@@ -435,6 +456,14 @@ impl Game {
     }
 
     pub(super) fn sweep_opening(&self, limited: bool) -> Choice {
+        if self.operations.open_launder().is_some() {
+            return self.launder_opening(
+                Operation::Sweep,
+                OPEN,
+                "R 2.3.5, 2.3.6, 3.2.3",
+                "Select 1 City or Province, move any desired adjacent Troops into it, then Activate Guerrillas there.",
+            );
+        }
         let alliance = self.alliance;
         let balance = self.resources[FACTION.index()];
         let cost = alliance.coin_cost();
@@ -465,6 +494,9 @@ impl Game {
     }
 
     pub(super) fn sweep_back_choice(&self) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice(BACK);
+        }
         let (rule, policy) = if self.operations.limited() {
             (LIMITED_BACK_RULE, LIMITED_POLICY)
         } else {
@@ -500,7 +532,9 @@ impl Game {
         }
         let sweep = self.operations.sweep().expect("Sweep is open");
         let limited = self.operations.limited();
-        let cost = self.coin_cost();
+        let paid = sweep.paid.is_some();
+        let price = self.price(paid);
+        let cost = price.due();
         let balance = self.resources[FACTION.index()];
         let fundable_one = self.balance_after_transfers(FACTION) >= cost;
         let policy = self.sweep_policy();
@@ -543,6 +577,10 @@ impl Game {
                         } else {
                             String::new()
                         };
+                        // No space is added or removed once they are paid (local policy, #785).
+                        if paid {
+                            continue;
+                        }
                         choices.push(
                             self.offer(
                                 &format!("{DEST_REMOVE_PREFIX}{}", space.id),
@@ -556,7 +594,7 @@ impl Game {
                             )
                             .at(&space.id, true),
                         );
-                    } else if !limited || sweep.destinations.is_empty() {
+                    } else if !paid && (!limited || sweep.destinations.is_empty()) {
                         let has_effect = sweep.destination_has_effect(&self.spaces, space);
                         let terrain_note = if space.terrain == Terrain::Forest {
                             "Forest: Activates 1 Guerrilla per 2 cubes rounded down."
@@ -576,10 +614,9 @@ impl Game {
                                 true,
                                 if limited { "R 2.3.5, 3.2.3" } else { RULE },
                                 format!(
-                                    "Add {} as a Sweep destination ({} at {} US Alliance, R 6.3.1). {terrain_note}{effect_note}",
+                                    "Add {} as a Sweep destination ({}). {terrain_note}{effect_note}",
                                     space.name,
-                                    resources(cost),
-                                    self.alliance.name()
+                                    self.sweep_rate()
                                 ),
                             )
                             .at(&space.id, has_effect),
@@ -594,15 +631,19 @@ impl Game {
                 let has_dest = dest_count > 0;
                 let funded = has_dest && balance >= total_cost;
                 let commit_label = if has_dest {
-                    format!("Commit Sweep · pay {}", resources(total_cost))
+                    match price {
+                        Price::Pays(_) => {
+                            format!("Commit Sweep · pay {}", resources(total_cost))
+                        }
+                        price => format!("Commit Sweep · {}", price.label()),
+                    }
                 } else {
                     "Commit Sweep".into()
                 };
                 let commit_explanation = if !has_dest {
                     format!(
-                        "Select at least 1 City or Province on the map before committing Sweep ({} per space at {} US Alliance; R 3.2.3, 3.1; {policy}).",
-                        resources(cost),
-                        self.alliance.name()
+                        "Select at least 1 City or Province on the map before committing Sweep ({}; R 3.2.3, 3.1; {policy}).",
+                        self.sweep_rate()
                     )
                 } else if !funded {
                     let can_transfer = self.balance_after_transfers(FACTION) >= total_cost;
@@ -669,14 +710,20 @@ impl Game {
                             }
                         )
                     };
+                    let spaces = if dest_count == 1 {
+                        "1 space"
+                    } else {
+                        "selected spaces"
+                    };
+                    let pay = match price {
+                        Price::Pays(_) => {
+                            format!("Pay {} for {spaces}", resources(total_cost))
+                        }
+                        Price::Paid => format!("Sweep {spaces}, already paid"),
+                        Price::Free => format!("Sweep {spaces} free (R 3.1.2)"),
+                    };
                     format!(
-                        "Pay {} for {} ({dest_names}), {move_note}, update Control, and resolve Activation (R 3.2.3).",
-                        resources(total_cost),
-                        if dest_count == 1 {
-                            "1 space"
-                        } else {
-                            "selected spaces"
-                        },
+                        "{pay} ({dest_names}), {move_note}, update Control, and resolve Activation (R 3.2.3).",
                         dest_names = dest_names.join(", "),
                     )
                 };
@@ -713,7 +760,7 @@ impl Game {
                         format!("Remove plan · {}", group.summary(from, to)),
                         true,
                         RULE,
-                        "Release this planned Troop move before payment.",
+                        "Release this planned Troop move before the Troops move.",
                     ));
                 }
             }
@@ -918,6 +965,7 @@ impl Game {
         choices.extend(self.air_strike_offer());
         // Reprisal Special Activity (R 4.1, 4.2.3; before, during, or after Sweep)
         choices.extend(self.reprisal_offer());
+        choices.extend(self.launder_offer());
 
         // Resource transfer (R 1.5.1)
         choices.push(self.offer(
@@ -960,7 +1008,7 @@ impl Game {
         if unpaid_short && fundable_one {
             remove.needs_transfer();
         }
-        choices.push(remove);
+        choices.push(self.laundered_removal_refusal().unwrap_or(remove));
 
         if self.operation_may_go_back() {
             choices.push(self.sweep_back_choice());
@@ -982,14 +1030,14 @@ impl Game {
                 .collect();
             if sweep.moves.is_empty() {
                 summary.push(format!(
-                    "Paid {} for {} · moved no Troops",
-                    resources(paid),
+                    "{} for {} · moved no Troops",
+                    garrison::paid_line(paid),
                     dest_names.join(", ")
                 ));
             } else {
                 summary.push(format!(
-                    "Paid {} for {} · moved {} {}",
-                    resources(paid),
+                    "{} for {} · moved {} {}",
+                    garrison::paid_line(paid),
                     dest_names.join(", "),
                     sweep.moves.len(),
                     if sweep.moves.len() == 1 {
@@ -1033,12 +1081,17 @@ impl Game {
                 if self.operations.limited() && !sweep.destinations.is_empty() {
                     return Some("Limited Sweep: 1 destination".into());
                 }
+                if sweep.paid.is_some() {
+                    return Some("Not among the paid spaces".into());
+                }
                 if here
                     .iter()
                     .any(|c| c.supported && c.site.as_ref().is_some_and(|s| s.effect))
                 {
-                    let cost = self.coin_cost();
-                    return Some(format!("Sweep destination · {}", resources(cost)));
+                    return Some(match self.operation_cost() {
+                        0 => "Sweep destination · free".into(),
+                        cost => format!("Sweep destination · {}", resources(cost)),
+                    });
                 }
                 Some("No adjacent Troops or Activation".into())
             }
@@ -1090,17 +1143,19 @@ impl Game {
 
     pub(super) fn sweep_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
         if action == COMMIT {
-            let cost = after.coin_cost();
-            let dest_count = after.operations.sweep().map_or(0, |s| s.destinations.len());
-            let total = u8::try_from(dest_count)
-                .unwrap_or(u8::MAX)
-                .saturating_mul(cost);
-            let mut notes = vec![format!(
-                "R 3.2.3, 6.3.1: {} US Alliance costs {} per space ({} total).",
-                after.alliance.name(),
-                resources(cost),
-                resources(total)
-            )];
+            let sweep = self.operations.sweep()?;
+            let mut notes = vec![];
+            if let Price::Pays(cost) = self.price(sweep.paid.is_some()) {
+                let total = u8::try_from(sweep.destinations.len())
+                    .unwrap_or(u8::MAX)
+                    .saturating_mul(cost);
+                notes.push(format!(
+                    "R 3.2.3, 6.3.1: {} US Alliance costs {} per space ({} total).",
+                    after.alliance.name(),
+                    resources(cost),
+                    resources(total)
+                ));
+            }
             if let Some(s) = after.operations.sweep() {
                 if let SweepPhase::Activating { pending_spaces } = &s.phase {
                     let names: Vec<&str> = pending_spaces
@@ -1352,6 +1407,27 @@ impl Game {
         Ok(())
     }
 
+    /// Pays for every selected space (R 3.1, 3.2.3), or nothing where the Sweep is free.
+    pub(super) fn pay_for_sweep(&mut self) -> Result<(), String> {
+        let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
+        let cost = self.operation_cost();
+        let total_cost = u8::try_from(sweep.destinations.len())
+            .unwrap_or(u8::MAX)
+            .saturating_mul(cost);
+        if self.resources[FACTION.index()] < total_cost {
+            return Err(format!(
+                "Sweep costs {} ({} per space at {} US Alliance, R 6.3.1).",
+                resources(total_cost),
+                resources(cost),
+                self.alliance.name()
+            ));
+        }
+        self.operations.pay(total_cost, &mut self.resources);
+        let sweep = self.operations.sweep_mut();
+        sweep.ok_or("Sweep is not open.")?.paid = Some(total_cost);
+        Ok(())
+    }
+
     fn commit_sweep(&mut self) -> Result<(), String> {
         let limited = self.operations.limited();
         let sweep = self.operations.sweep().ok_or("Sweep is not open.")?;
@@ -1365,18 +1441,6 @@ impl Game {
         }
         if limited && sweep.destinations.len() > 1 {
             return Err("Limited Sweep selects at most 1 destination space (R 2.3.5).".into());
-        }
-        let cost = self.coin_cost();
-        let total_cost = u8::try_from(sweep.destinations.len())
-            .unwrap_or(u8::MAX)
-            .saturating_mul(cost);
-        if self.resources[FACTION.index()] < total_cost {
-            return Err(format!(
-                "Sweep costs {} ({} per space at {} US Alliance, R 6.3.1).",
-                resources(total_cost),
-                resources(cost),
-                self.alliance.name()
-            ));
         }
         let destinations = sweep.destinations.clone();
         let moves = sweep.moves.clone();
@@ -1405,8 +1469,10 @@ impl Game {
                 .ok_or("Unknown Sweep destination.")?;
             dest.put(piece, mv.troops, &cash);
         }
+        if self.sweep_payment_owed() {
+            self.pay_for_sweep()?;
+        }
         self.spaces = spaces;
-        self.operations.pay(total_cost, &mut self.resources);
         let pending_spaces: Vec<String> = destinations
             .iter()
             .filter(|id| {
@@ -1417,7 +1483,7 @@ impl Game {
             .cloned()
             .collect();
         let sweep = self.operations.sweep_mut().unwrap();
-        sweep.paid = Some(total_cost);
+        sweep.moved = true;
         sweep.phase = if pending_spaces.is_empty() {
             SweepPhase::Done
         } else {

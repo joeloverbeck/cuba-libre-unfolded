@@ -176,6 +176,9 @@ impl Game {
         if !self.government_activity_phase() {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(OPEN, "Transport") {
+            return Some(refused);
+        }
         if limited {
             return Some(
                 self.offer(
@@ -1259,6 +1262,7 @@ mod tests {
                 space: "havana".into(),
                 troops: 1,
                 police: 0,
+                paid: false,
             },
             train::TrainPhase::ChoosingBaseSpace,
             train::TrainPhase::ChoosingBaseCubes {

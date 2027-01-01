@@ -27,8 +27,8 @@ use crate::{
     seated,
 };
 use cuba_libre_unfolded::{
-    CashHolder, Choice, CloseTarget, EventStatus, Faction, Game, Kind, Observation, Space, Start,
-    State, Terrain, Transfer, TransferChoice,
+    CashHolder, Choice, CloseTarget, EventStatus, Faction, Game, Kind, LaunderPhase, Observation,
+    Space, Start, State, Terrain, Transfer, TransferChoice, UsAlliance,
     faction_seats::{Host, Player, SeatState, View},
     reports::{Action, Article, FromTo, Report, Reports},
     save::Session,
@@ -2863,6 +2863,59 @@ mod reader {
         /// Shaded Fangio's commit (Card 21): the sentences its selection calls for, and
         /// the space of each closed Casino it opens.
         fangio_shaded: Option<(Vec<String>, Vec<String>)>,
+        /// Government's Launder (#806): the space, the sentences of the marker that left, and
+        /// what its free Operation did.
+        launder: Option<(String, Vec<String>)>,
+        free: Option<Box<Done>>,
+        /// What Government paid for before a Launder: what it is, and the balance before.
+        ahead: Option<(String, i32)>,
+        /// The article of what it resolved afterwards, and its cost.
+        early: Option<(String, u8)>,
+    }
+
+    /// Where Government's Launder stands while one is open.
+    fn open_launder(seen: &Observation) -> Option<LaunderPhase> {
+        let phase = seen.launder.as_ref()?.phase;
+        (phase != LaunderPhase::Done).then_some(phase)
+    }
+
+    /// Whether the decision at `seen` belongs to the free Operation of a Launder.
+    fn laundering(seen: &Observation) -> bool {
+        open_launder(seen) == Some(LaunderPhase::Playing)
+    }
+
+    /// What a space or Operation that `seen` has paid for and not resolved is, as the report
+    /// names its payment and then its article, and its cost.
+    fn paid_ahead(seen: &Observation) -> Option<(String, String, u8)> {
+        // R 6.3.1.
+        let cost = match seen.alliance {
+            UsAlliance::Firm => 2,
+            UsAlliance::Reluctant => 3,
+            UsAlliance::Embargoed => 4,
+        };
+        let name = |id: &String| {
+            let space = seen.spaces.iter().find(|space| space.id == *id);
+            space.unwrap().name.clone()
+        };
+        if let Some(space) = &seen.assault_ahead {
+            return Some((name(space), format!("Assault in {}", name(space)), cost));
+        }
+        let placing = seen.train.as_ref().and_then(|train| train.placing.as_ref());
+        if let Some(placing) = placing.filter(|placing| placing.paid) {
+            let space = name(&placing.space);
+            return Some((space.clone(), format!("Train in {space}"), cost));
+        }
+        if let Some(garrison) = &seen.garrison
+            && !garrison.moved
+            && garrison.paid.is_some()
+        {
+            return Some(("Garrison".into(), "Garrison movement".into(), cost));
+        }
+        let sweep = seen.sweep.as_ref().filter(|sweep| !sweep.moved);
+        let sweep = sweep.filter(|sweep| sweep.paid.is_some())?;
+        let spaces: Vec<String> = sweep.destinations.iter().map(name).collect();
+        let cost = cost * spaces.len() as u8;
+        Some((spaces.join(", "), "Sweep movement".into(), cost))
     }
 
     fn request(seen: &Observation) -> Option<(Faction, Faction)> {
@@ -2893,6 +2946,46 @@ mod reader {
             for (nth, (owner, action)) in decisions.iter().enumerate() {
                 let (seen, next) = (&seen[nth], &seen[nth + 1]);
                 let parts: Vec<&str> = action.split(':').collect();
+                if !laundering(seen) && !laundering(next) {
+                    match (paid_ahead(seen), paid_ahead(next)) {
+                        (None, Some((what, ..))) => {
+                            let balance = seen.resources[Faction::Government.index()];
+                            done.ahead = Some((what, balance.into()));
+                        }
+                        (Some((_, title, cost)), None) => done.early = Some((title, cost)),
+                        _ => {}
+                    }
+                }
+                let spent = |seen: &Observation| {
+                    let launder = seen.launder.as_ref().filter(|launder| launder.spent);
+                    launder.and_then(|launder| launder.cash.clone())
+                };
+                if let (None, Some(cash)) = (spent(seen), spent(next)) {
+                    let space = seen.spaces.iter().find(|s| s.id == cash.from.space);
+                    let space = space.unwrap().name.clone();
+                    let piece = match cash.from.kind {
+                        Kind::Troops => "Troops",
+                        _ => "Police",
+                    };
+                    done.at(&space);
+                    let sentences = vec![
+                        format!(
+                            "1 Cash leaves Government's {piece} to pay for a free Limited Operation."
+                        ),
+                        format!(
+                            "Cash Available {} → {}.",
+                            seen.cash_available, next.cash_available
+                        ),
+                    ];
+                    done.launder = Some((space, sentences));
+                }
+                let steps = ["train", "garrison", "sweep", "assault"];
+                let free = laundering(seen) && steps.contains(&parts[0]);
+                let done = if free {
+                    &mut **done.free.get_or_insert_default()
+                } else {
+                    &mut done
+                };
                 let name = |id: &str| -> String {
                     seen.spaces
                         .iter()
@@ -3140,6 +3233,14 @@ mod reader {
                             seen.marker_supply.available > 0,
                         ));
                     }
+                    // Back to the Launder withdraws a request and undoes nothing else.
+                    ("back-to-choice", _) if laundering(seen) => {
+                        if let Some(asked) = request(seen) {
+                            let told = done.between(asked, true);
+                            told.pending = None;
+                            told.withdrawn += 1;
+                        }
+                    }
                     ("back-to-choice", _) => {
                         // Back is offered only before the first Operation effect. A
                         // transfer is not one in a Limited Operation, and what moved
@@ -3152,7 +3253,7 @@ mod reader {
                         for (_, told) in &mut moved {
                             told.pending = None;
                         }
-                        done = Self::default();
+                        *done = Self::default();
                         done.transfers = moved;
                         done.back = continues.then_some(giver);
                     }
@@ -3763,6 +3864,10 @@ mod reader {
             (seen.event.as_ref()).is_some_and(|event| event.outcome().is_some())
         };
         let action = played.decisions[i].1.as_str();
+        // The Operation that a Launder interrupts goes on.
+        if laundering(before) {
+            return false;
+        }
         let finished = [&FINISHES[..], &PASSES, &[DECLINE_LAUNDER]]
             .concat()
             .contains(&action)
@@ -3817,10 +3922,13 @@ mod reader {
         let all = || played.decisions[..to].iter().map(|(_, a)| a.as_str());
         let chosen = |upto: usize| -> Option<&str> {
             // The latest choice of its own, unless it went back from it (#524, #563).
-            played.decisions[own_start..upto]
-                .iter()
+            // What a Launder opens is not the card's Operation.
+            let steps = played.seen[own_start..upto].iter();
+            steps
+                .zip(&played.decisions[own_start..upto])
+                .filter(|(seen, _)| open_launder(seen).is_none())
                 .rev()
-                .find_map(|(_, a)| match a.as_str() {
+                .find_map(|(_, (_, a))| match a.as_str() {
                     "pass" | "government:pass" | "directorio:pass" | "syndicate:pass" => {
                         Some(Some("Pass"))
                     }
@@ -3940,8 +4048,11 @@ mod reader {
         same("recorded", &report.recorded, &recorded)?;
         let mut told = report.spaces.clone();
         let mut expected = done.spaces.clone();
+        let free = done.free.iter().flat_map(|free| &free.spaces);
+        expected.extend(free.cloned());
         told.sort();
         expected.sort();
+        expected.dedup();
         same("spaces", &told, &expected)?;
         let action = chosen(to);
         let again = continues && chosen(from) == action;
@@ -4357,7 +4468,37 @@ mod reader {
         if done.fangio_shaded.is_some() {
             due.push("Fangio".into());
         }
+        if let Some((space, _)) = &done.launder {
+            due.push(format!("Launder in {space}"));
+        }
+        if let Some(free) = &done.free {
+            let titles = titles(executor, free, short_refusal).into_iter();
+            due.extend(titles.map(|title| format!("Launder · {title}")));
+        }
+        if let Some((what, _)) = &done.ahead {
+            due.push(format!("Payment for {what}"));
+        }
         due
+    }
+
+    /// What Government paid for the article `title`: nothing in a Launder's `free` Operation
+    /// (R 3.1.2), or before the Launder, or now.
+    fn settles(
+        line: &str,
+        title: &str,
+        (done, free): (&Done, bool),
+        balance: i32,
+        position: &mut Position,
+    ) -> Check {
+        if free {
+            return same("payment", &line, &"Free (R 3.1.2).");
+        }
+        if let Some((_, cost)) = done.early.as_ref().filter(|(early, _)| early == title) {
+            let paid = resources(i32::from(*cost));
+            let before = format!("Government had paid {paid} before.");
+            return same("payment", &line, &before.as_str());
+        }
+        pays(line, Faction::Government, balance, position)
     }
 
     /// "26July pays 1 Resource, 3 → 2.", the balance being that of the decision.
@@ -4516,6 +4657,24 @@ mod reader {
     ) -> Check {
         let lines: Vec<&str> = article.lines.iter().map(String::as_str).collect();
         let title = article.title.as_str();
+        if title.starts_with("Launder in ") {
+            let (_, sentences) = done.launder.as_ref().ok_or("no Launder")?;
+            return same("Launder", &article.lines, sentences);
+        }
+        if let Some(what) = title.strip_prefix("Payment for ") {
+            let (paid, balance) = done.ahead.as_ref().ok_or("no early payment")?;
+            same("paid for", &what, &paid.as_str())?;
+            let [payment] = lines[..] else {
+                return Err("one sentence for a payment".into());
+            };
+            return pays(payment, Faction::Government, *balance, position);
+        }
+        let of_free = title.strip_prefix("Launder · ");
+        let (title, free) = (of_free.unwrap_or(title), of_free.is_some());
+        let done = match free {
+            true => done.free.as_ref().ok_or("no free Operation")?,
+            false => done,
+        };
         let balance = |space: &str| {
             done.executed
                 .iter()
@@ -5039,7 +5198,11 @@ mod reader {
         if scan(title, "Assault in {} spaces").is_some() {
             // R 6.3.1: Firm costs 2 in each.
             let n = done.unchanged.len() as i32;
-            position.pay(Faction::Government, 2 * n);
+            let early = done.early.iter().filter(|(early, _)| {
+                let here = |space: &String| *early == format!("Assault in {space}");
+                done.unchanged.iter().any(here)
+            });
+            position.pay(Faction::Government, 2 * (n - early.count() as i32));
             let expected = vec![
                 NOTHING.to_owned(),
                 format!(
@@ -5054,7 +5217,7 @@ mod reader {
             let [payment, rest @ ..] = &lines[..] else {
                 return Err("sentences left out".into());
             };
-            pays(payment, Faction::Government, *bal, position)?;
+            settles(payment, title, (done, free), *bal, position)?;
             if moves.is_empty() {
                 same("Garrison 0 moves", &rest.to_vec(), &vec!["No cubes moved."])?;
             } else {
@@ -5114,7 +5277,7 @@ mod reader {
             let [payment, rest @ ..] = &lines[..] else {
                 return Err("sentences left out".into());
             };
-            pays(payment, Faction::Government, *bal, position)?;
+            settles(payment, title, (done, free), *bal, position)?;
             let mut expected: Vec<String> = vec![];
             if !destinations.is_empty() {
                 expected.push(format!("Swept {}.", destinations.join(", ")));
@@ -5201,7 +5364,7 @@ mod reader {
             let [payment, rest @ ..] = &lines[..] else {
                 return Err("sentences left out".into());
             };
-            pays(payment, Faction::Government, *bal, position)?;
+            settles(payment, title, (done, free), *bal, position)?;
             let expected = if *troops + *police == 0 {
                 "No cubes placed.".to_owned()
             } else {
@@ -5301,7 +5464,7 @@ mod reader {
             let [payment, rest @ ..] = &lines[..] else {
                 return Err("sentences left out".into());
             };
-            pays(payment, Faction::Government, balance(space)?, position)?;
+            settles(payment, title, (done, free), balance(space)?, position)?;
             if done.unchanged.iter().any(|known| known == space) {
                 return same("sentences", &rest.to_vec(), &vec![NOTHING]);
             }

@@ -113,6 +113,13 @@ pub struct State {
     pub garrison: Option<crate::GarrisonView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sweep: Option<crate::SweepView>,
+    /// Government's Launder on this card: its marker, and the Operation that it interrupts while
+    /// the free one is open (R 2.3.6).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launder: Option<crate::LaunderView>,
+    /// The Assault space that Government has paid for and not resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assault_ahead: Option<String>,
     /// The shaded Event of The Twelve on card 20: the tied spaces, each one's quota
     /// and groups while it is open, then what it returned.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -419,6 +426,14 @@ impl Decision {
                 executor.name()
             ));
         }
+        if let Some(launder) = &seen.launder
+            && launder.phase != crate::LaunderPhase::Done
+        {
+            note.push_str(&format!(
+                " Government’s {} waits while it Launders, and goes on afterwards (R 2.3.6).",
+                launder.operation.name()
+            ));
+        }
         Self {
             faction: (!seen.ended).then_some(seen.owner),
             stands,
@@ -443,6 +458,8 @@ impl State {
             train: seen.train.clone(),
             garrison: seen.garrison.clone(),
             sweep: seen.sweep.clone(),
+            launder: seen.launder.clone(),
+            assault_ahead: seen.assault_ahead.clone(),
             the_twelve: seen.the_twelve.clone(),
             fangio_shaded: seen.fangio_shaded.clone(),
             fangio: seen.fangio.clone(),

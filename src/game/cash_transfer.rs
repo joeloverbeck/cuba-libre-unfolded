@@ -342,12 +342,13 @@ impl Game {
         !self.card_settled()
     }
 
-    /// The space whose Cash an open question is about. No transfer is made there until it is
-    /// answered (local policy, #804).
+    /// The space whose Cash an open question is about, or whose Cash pays for a Launder that has
+    /// had no effect yet. No transfer is made there until then (local policy, #804, #806).
     fn paused_by_cash(&self) -> Option<&str> {
-        self.cash_removal
-            .as_ref()
+        let asked = self.cash_removal.as_ref();
+        asked
             .map(|removal| removal.space.as_str())
+            .or_else(|| self.laundering_in())
     }
 
     /// Each Cash owner's transfers, whichever faction decides now: one choice for each

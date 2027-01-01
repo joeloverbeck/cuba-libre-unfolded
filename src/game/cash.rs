@@ -19,9 +19,10 @@ pub use exchange::PendingHolderCash;
 pub(super) use exchange::{
     DestinationStage, Exchange, ExchangeWalk, Gone, Replaced, exchange_follows,
 };
+pub(crate) use holder::holder_kind;
 pub use holder::{CashPlacement, HeldCash};
 pub(crate) use holder::{Piece, cash_holders};
-pub(super) use holder::{held_piece, holder_kind, holding, nth};
+pub(super) use holder::{held_piece, holding, nth};
 pub(super) use leaving::{
     CASH_MOVES, CHOOSE_DESTINATION, CashMoved, cash_words, destinations, no_own_holder_left,
 };
