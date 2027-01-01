@@ -3685,6 +3685,7 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
 /// The panel's two lines under its heading: where the match stands, and how the human
 /// works the rows, which an `agent`'s panel says above its strip instead.
 pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool) -> String {
+    const BRIEFING_HINT: &str = "Hover or focus an option for its briefing · click to pin it";
     if let Some(q) = &view.cash_question {
         let space = view.space_name(&q.space);
         let action = match q.action {
@@ -3695,6 +3696,14 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
             format!("{action} · {space} · {}/{}", q.marker, q.total)
         } else {
             format!("{action} · {space}")
+        };
+    }
+    if let Some(launder) = view.launder_menu() {
+        let position = executing_line(view, launder.faction);
+        return if agent || subtitle_note(view).is_some() {
+            position
+        } else {
+            format!("{position}\n{BRIEFING_HINT}")
         };
     }
     if view.infiltrate_open {
@@ -3832,7 +3841,7 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
         {
             "Click a highlighted map space · hover side options below".into()
         }
-        None => "Hover or focus an option for its briefing · click to pin it".into(),
+        None => BRIEFING_HINT.into(),
     };
     format!("{position}\n{instruction}")
 }
@@ -12011,6 +12020,599 @@ mod tests {
             "Syndicate · Free Limited March",
             None,
             "March",
+        );
+    }
+
+    /// #904: While `view.launder_menu().is_some()` (`ChoosingCash` or `ChoosingOperation`),
+    /// `panel_subtitle` uses the same Launder menu subtitle across Paid Rally (ordinary,
+    /// pay-ahead, and 2nd-Eligible Limited), Attack, March, Terror, Construct, Train, Garrison,
+    /// Sweep, and Assault — 2 lines (`executing_line` + hover/focus hint) when `!agent` and
+    /// `subtitle_note` is `None`, collapsing to 1 line when `agent` or `subtitle_note` is `Some`
+    /// so `subtitle_note` clears `launder-line` — while leaving non-Launder Paid Rally, Attack,
+    /// and March controls unchanged.
+    #[test]
+    fn launder_menu_subtitle_matches_across_paid_rally_attack_march_and_other_operations() {
+        use crate::{CashHolder, Group, LaunderPhase, Start, State as PieceState};
+
+        let hint = "Hover or focus an option for its briefing · click to pin it";
+        let add_cash =
+            |start: &mut Start, space: &str, faction: Faction, kind: Kind, state: PieceState| {
+                let sp = start.spaces.iter_mut().find(|sp| sp.id == space).unwrap();
+                if !sp.pieces.iter().any(|g| {
+                    g.faction == faction && g.kind == kind && g.state == state && g.count > 0
+                }) {
+                    sp.pieces.push(Group {
+                        faction,
+                        kind,
+                        state,
+                        count: 1,
+                    });
+                }
+                sp.cash.push(CashHolder {
+                    faction,
+                    kind,
+                    state,
+                    cash: 1,
+                });
+            };
+
+        let assert_launder_menu = |label: &str,
+                                   view: &Observation,
+                                   faction: Faction,
+                                   expected_phase: LaunderPhase,
+                                   expected_role: &str,
+                                   expected_card: u8,
+                                   expected_resources: u8,
+                                   expect_note: bool| {
+            let launder = view.launder_menu().unwrap_or_else(|| {
+                panic!("{label}: expected view.launder_menu().is_some()");
+            });
+            assert_eq!(launder.phase, expected_phase, "{label}");
+            assert_eq!(
+                panel_title(view),
+                format!("{} · Launder", faction.name()),
+                "{label}"
+            );
+            let note = subtitle_note(view);
+            assert_eq!(note.is_some(), expect_note, "{label}: note={note:?}");
+
+            let line1 = format!(
+                "{expected_role} on card {expected_card} · {} has {}",
+                faction.name(),
+                resources(expected_resources)
+            );
+            let expected_human = if expect_note {
+                line1.clone()
+            } else {
+                format!("{line1}\n{hint}")
+            };
+            let human = panel_subtitle(view, faction, false);
+            let agent = panel_subtitle(view, faction, true);
+            assert_eq!(human, expected_human, "{label} (human)");
+            assert_eq!(agent, line1, "{label} (agent)");
+
+            // Verify subtitle + optional subtitle_note clears launder-line and panel clears seat cards.
+            let text = panel_lines(view);
+            let first_text = text
+                .lines
+                .iter()
+                .map(|l| l.top)
+                .chain(text.lists.iter().map(|l| l.top))
+                .reduce(f32::min);
+            for (is_agent, sub) in [(false, &human), (true, &agent)] {
+                let mut ui = Interface::default();
+                if is_agent {
+                    ui.seats[view.owner.index()] = crate::faction_seats::SeatState::Thinking;
+                }
+                let below = first_text
+                    .into_iter()
+                    .chain(first_row_top(view, &ui))
+                    .reduce(f32::min)
+                    .expect("launder menu draws lines or rows");
+                let total_lines =
+                    sub.lines().count() + note.as_ref().map_or(0, |t| t.lines().count());
+                let bottom = fig::SUBTITLE[1] + fig::SUBTITLE_LINE * total_lines as f32;
+                assert!(
+                    bottom <= below + 0.01,
+                    "{label} (agent={is_agent}): subtitle bottom {bottom} overlaps {below}"
+                );
+                assert_eq!(
+                    over_the_seat_cards(view, &ui),
+                    None,
+                    "{label} (agent={is_agent})"
+                );
+            }
+        };
+
+        let mut base_start = Start::prepared(5);
+        for f in Faction::ALL {
+            base_start.resources[f.index()] = 15;
+        }
+        let mut s_m26_1 = base_start.clone();
+        add_cash(
+            &mut s_m26_1,
+            "santiago",
+            Faction::M26,
+            Kind::Guerrilla,
+            PieceState::Underground,
+        );
+        let mut s_m26_2 = s_m26_1.clone();
+        add_cash(
+            &mut s_m26_2,
+            "oriente",
+            Faction::M26,
+            Kind::Guerrilla,
+            PieceState::Underground,
+        );
+        let mut s_dir = base_start.clone();
+        add_cash(
+            &mut s_dir,
+            "havana",
+            Faction::Directorio,
+            Kind::Guerrilla,
+            PieceState::Underground,
+        );
+        let mut s_syn = base_start.clone();
+        add_cash(
+            &mut s_syn,
+            "havana",
+            Faction::Syndicate,
+            Kind::Guerrilla,
+            PieceState::Underground,
+        );
+        add_cash(
+            &mut s_syn,
+            "las-villas",
+            Faction::Syndicate,
+            Kind::Guerrilla,
+            PieceState::Underground,
+        );
+
+        // 1. Paid Rally -> Launder menu: ChoosingOperation, pay-ahead, ChoosingCash, 2nd Eligible, Syndicate.
+        let mut g = s_m26_1.clone().game().unwrap();
+        for a in ["rally", "paid-rally:sierra-maestra:place:1", "launder"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-rally-choose-op",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_m26_1.clone().game().unwrap();
+        for a in ["rally", "launder:rally:sierra-maestra"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-rally-pay-ahead-choose-op",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_m26_2.clone().game().unwrap();
+        for a in ["rally", "paid-rally:sierra-maestra:place:1", "launder"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-rally-choose-cash",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingCash,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_dir.clone().game().unwrap();
+        for a in [
+            "terror",
+            "terror:oriente:opposition",
+            "terror:finish",
+            "directorio:limited-operation",
+            "paid-rally:camaguey-province:place:1",
+            "launder",
+        ] {
+            decide(&mut g, a);
+        }
+        let dir_rally_view = g.observe();
+        assert_eq!(
+            subtitle_note(&dir_rally_view).as_deref(),
+            Some("26July recorded Operation Only (R 2.3.4)")
+        );
+        assert_launder_menu(
+            "dir-2nd-rally-choose-op",
+            &dir_rally_view,
+            Faction::Directorio,
+            LaunderPhase::ChoosingOperation,
+            "2nd Eligible",
+            17,
+            14,
+            true,
+        );
+
+        let mut g = s_syn.clone().game().unwrap();
+        for a in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+            "paid-rally:camaguey-province:place:1",
+            "launder",
+        ] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "syn-rally-choose-cash",
+            &g.observe(),
+            Faction::Syndicate,
+            LaunderPhase::ChoosingCash,
+            "1st Eligible",
+            17,
+            14,
+            true,
+        );
+        let syn_cash = g
+            .observe()
+            .choices
+            .iter()
+            .find(|c| c.supported && c.action().starts_with("launder:cash:"))
+            .unwrap()
+            .action()
+            .to_owned();
+        decide(&mut g, &syn_cash);
+        assert_launder_menu(
+            "syn-rally-choose-op",
+            &g.observe(),
+            Faction::Syndicate,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            true,
+        );
+
+        // 2. Attack -> Launder menu parity (ChoosingOperation, ChoosingCash, and noted).
+        let mut g = s_m26_1.clone().game().unwrap();
+        for a in ["attack", "attack:santiago", "launder"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-attack-choose-op",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_m26_2.clone().game().unwrap();
+        for a in ["attack", "attack:santiago", "launder"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-attack-choose-cash",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingCash,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_dir.clone().game().unwrap();
+        for a in ["pass", "directorio:attack", "attack:havana", "launder"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "dir-attack-with-note",
+            &g.observe(),
+            Faction::Directorio,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            true,
+        );
+
+        // 3. March -> Launder menu parity (ChoosingOperation, ChoosingCash, Directorio, Syndicate).
+        let mut g = s_m26_1.clone().game().unwrap();
+        for a in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:camaguey-province",
+            "march:group:1:0",
+            "launder",
+        ] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-march-choose-op",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_m26_2.clone().game().unwrap();
+        for a in [
+            "march",
+            "march:origin:oriente",
+            "march:destination:camaguey-province",
+        ] {
+            decide(&mut g, a);
+        }
+        let group = g
+            .observe()
+            .choices
+            .iter()
+            .find(|c| c.supported && c.action().starts_with("march:group:"))
+            .unwrap()
+            .action()
+            .to_owned();
+        decide(&mut g, &group);
+        decide(&mut g, "launder");
+        assert_launder_menu(
+            "m26-march-choose-cash",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingCash,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_dir.clone().game().unwrap();
+        for a in [
+            "pass",
+            "directorio:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+        ] {
+            decide(&mut g, a);
+        }
+        let dir_group = g
+            .observe()
+            .choices
+            .iter()
+            .find(|c| c.supported && c.action().starts_with("march:group:"))
+            .unwrap()
+            .action()
+            .to_owned();
+        decide(&mut g, &dir_group);
+        decide(&mut g, "launder");
+        assert_launder_menu(
+            "dir-march-with-note",
+            &g.observe(),
+            Faction::Directorio,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            true,
+        );
+
+        let mut g = s_syn.clone().game().unwrap();
+        for a in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:march",
+            "march:origin:havana",
+            "march:destination:la-habana",
+        ] {
+            decide(&mut g, a);
+        }
+        let syn_group = g
+            .observe()
+            .choices
+            .iter()
+            .find(|c| c.supported && c.action().starts_with("march:group:"))
+            .unwrap()
+            .action()
+            .to_owned();
+        decide(&mut g, &syn_group);
+        decide(&mut g, "launder");
+        assert_launder_menu(
+            "syn-march-choose-cash",
+            &g.observe(),
+            Faction::Syndicate,
+            LaunderPhase::ChoosingCash,
+            "1st Eligible",
+            17,
+            14,
+            true,
+        );
+
+        // 4. Other outer Operations controls while launder_menu() is open: Terror, Construct,
+        // Train, Garrison, Sweep, Assault.
+        let mut g = s_m26_1.clone().game().unwrap();
+        for a in ["terror", "launder:terror:santiago"] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "m26-terror-choose-op",
+            &g.observe(),
+            Faction::M26,
+            LaunderPhase::ChoosingOperation,
+            "1st Eligible",
+            17,
+            14,
+            false,
+        );
+
+        let mut g = s_syn.clone().game().unwrap();
+        for a in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:construct",
+            "launder:construct:havana",
+        ] {
+            decide(&mut g, a);
+        }
+        assert_launder_menu(
+            "syn-construct-choose-cash",
+            &g.observe(),
+            Faction::Syndicate,
+            LaunderPhase::ChoosingCash,
+            "1st Eligible",
+            17,
+            10,
+            true,
+        );
+
+        let mut s_gov = Start {
+            current_card: 6,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        s_gov.resources[Faction::Government.index()] = 15;
+        add_cash(
+            &mut s_gov,
+            "havana",
+            Faction::Government,
+            Kind::Troops,
+            PieceState::Ordinary,
+        );
+        add_cash(
+            &mut s_gov,
+            "havana",
+            Faction::Government,
+            Kind::Police,
+            PieceState::Ordinary,
+        );
+        for (label, route) in [
+            (
+                "gov-train-choose-cash",
+                &["government:train", "train:select:las-villas", "launder"][..],
+            ),
+            (
+                "gov-garrison-choose-cash",
+                &["government:garrison", "launder"][..],
+            ),
+            (
+                "gov-sweep-choose-cash",
+                &["government:sweep", "sweep:dest:add:la-habana", "launder"][..],
+            ),
+            (
+                "gov-assault-choose-cash",
+                &["government:assault", "launder:assault:havana"][..],
+            ),
+        ] {
+            let mut g = s_gov.clone().game().unwrap();
+            for a in route {
+                decide(&mut g, a);
+            }
+            assert_launder_menu(
+                label,
+                &g.observe(),
+                Faction::Government,
+                LaunderPhase::ChoosingCash,
+                "1st Eligible",
+                6,
+                13,
+                false,
+            );
+        }
+
+        // 5. Non-Launder controls: ordinary Paid Rally (plus Special Activity, transfer, removal),
+        // Laundered Free Limited Rally, and ordinary / Laundered Free Limited Attack and March.
+        let mut g = s_m26_1.clone().game().unwrap();
+        decide(&mut g, "rally");
+        assert_eq!(
+            panel_subtitle(&g.observe(), Faction::M26, false),
+            "1 Resource per Rally space · 15 Resources left"
+        );
+        let mut g_sa = g.clone();
+        for a in ["infiltrate", "infiltrate:santiago:replace"] {
+            decide(&mut g_sa, a);
+        }
+        assert_eq!(
+            panel_subtitle(&g_sa.observe(), Faction::M26, false),
+            "Infiltrate used · 15 Resources left"
+        );
+        let mut g_tx = g.clone();
+        for a in ["transfer", "ask:3:1"] {
+            decide(&mut g_tx, a);
+        }
+        assert_eq!(
+            panel_subtitle(&g_tx.observe(), Faction::M26, false),
+            "Syndicate decides the Resource transfer"
+        );
+        let mut g_rem = g.clone();
+        decide(&mut g_rem, "remove");
+        assert_eq!(
+            panel_subtitle(&g_rem.observe(), Faction::M26, false),
+            "Choose a 26July piece to remove."
+        );
+
+        let mut g_syn_rem = s_syn.game().unwrap();
+        for a in [
+            "pass",
+            "directorio:pass",
+            "government:pass",
+            "syndicate:rally",
+            "remove",
+        ] {
+            decide(&mut g_syn_rem, a);
+        }
+        assert_eq!(
+            panel_subtitle(&g_syn_rem.observe(), Faction::Syndicate, false),
+            "Select a Syndicate piece on the map.\nChoose Done to return to Rally."
+        );
+
+        // Laundered Free Limited Rally, Attack, and March keep their own subtitles.
+        decide(&mut g, "paid-rally:sierra-maestra:place:1");
+        decide(&mut g, "launder");
+        let mut g_free_rally = g.clone();
+        decide(&mut g_free_rally, "rally");
+        assert_eq!(
+            panel_subtitle(&g_free_rally.observe(), Faction::M26, false),
+            "Free Limited Rally · 0 Resources · 14 Resources left"
+        );
+        let mut g_free_attack = g.clone();
+        decide(&mut g_free_attack, "attack");
+        assert_eq!(
+            panel_subtitle(&g_free_attack.observe(), Faction::M26, false),
+            "1st Eligible on card 17 · 26July has 14 Resources"
+        );
+        let mut g_free_march = g;
+        decide(&mut g_free_march, "march");
+        assert_eq!(
+            panel_subtitle(&g_free_march.observe(), Faction::M26, false),
+            "1st Eligible on card 17 · 26July has 14 Resources"
+        );
+
+        // Ordinary Attack and March keep their 1-line executing_line subtitle.
+        let mut g_ord_attack = s_m26_1.clone().game().unwrap();
+        decide(&mut g_ord_attack, "attack");
+        assert_eq!(
+            panel_subtitle(&g_ord_attack.observe(), Faction::M26, false),
+            "1st Eligible on card 17 · 26July has 15 Resources"
+        );
+        let mut g_ord_march = s_m26_1.game().unwrap();
+        decide(&mut g_ord_march, "march");
+        assert_eq!(
+            panel_subtitle(&g_ord_march.observe(), Faction::M26, false),
+            "1st Eligible on card 17 · 26July has 15 Resources"
         );
     }
 }
