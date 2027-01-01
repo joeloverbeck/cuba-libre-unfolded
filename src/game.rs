@@ -158,7 +158,7 @@ pub use the_twelve::{TheTwelve, TwelveGroup, TwelveRemoval, TwelveTarget, Twelve
 pub use titles::title;
 pub use train::{
     CivicActionOutcome, CivicActionStep, PendingTrainBase, TrainBaseOutcome, TrainPhaseView,
-    TrainPlacing, TrainResolution, TrainView,
+    TrainPlacing, TrainResolution, TrainSelection, TrainView,
 };
 #[cfg(feature = "tabletop")]
 pub(crate) use turning::EVENT;
@@ -1741,6 +1741,9 @@ pub struct Choice {
     /// alternatives on Back. Support is decided separately, including Cash refusals.
     #[serde(skip)]
     pub back_operation: Option<Operation>,
+    /// What selecting this Train space would do, even if its cost blocks the choice.
+    #[serde(skip)]
+    pub train_selection: Option<TrainSelection>,
     /// For a Special Activity listed at the action choice, the id of the Operation
     /// it accompanies (R 4.1).
     pub accompanies: Option<String>,
@@ -2623,7 +2626,7 @@ impl Game {
                 || Self::assault_payment_space(action).is_some()
                 || cash::answers_cash_question(action)
                 || action == assault::FINISH
-                || action == train::PLACE_CONFIRM
+                || choice.resolves_train_space()
                 || action == train::BASE_COMMIT
                 || action == train::CIVIC_STEP
                 || action == train::FINISH
@@ -2635,7 +2638,6 @@ impl Game {
                 || action == sweep::FINISH
                 || self.launder_pays(action)
                 || action.starts_with(sweep::ACTIVATE_PREFIX)
-                || self.train_select_commits_immediately(action)
                 || Self::base_mix_commits_immediately(action)
                 || action.starts_with(train::CIVIC_SPACE_PREFIX)
                 || Self::is_construct_action(action)
@@ -2657,7 +2659,7 @@ impl Game {
         // for each preview would repeat all the Cash refusals and remedies.
         let mut after = self.clone();
         after.apply_offered(choice).ok()?;
-        Some(self.consequences(&after, action, before_scores))
+        Some(self.consequences(&after, choice, before_scores))
     }
     /// Whether committing `action` can move `faction`'s pieces of `kind` from space to space, as
     /// these seven commits do (R 3.2.2, 3.2.3, 3.3.2, 4.2.1, 4.2.3, 4.5.3). A moved piece stays
@@ -2843,9 +2845,10 @@ impl Game {
     fn consequences(
         &self,
         after: &Game,
-        action: &str,
+        choice: &Choice,
         before_scores: &[(Faction, i16, i16); 4],
     ) -> Preview {
+        let action = choice.action();
         let mut preview = self.board_changes(after, action, before_scores);
         self.project_sequence(after, &mut preview);
         if manifesto::is_placement(action) {
@@ -2857,7 +2860,7 @@ impl Game {
                 preview.placement_available_forces =
                     self.paid_rally_placement(after, pending.action());
             }
-        } else if self.lists_unavailable(action) {
+        } else if self.lists_unavailable(choice) {
             preview.unavailable = self.unavailable_after(after, action);
         }
         preview.assault = self.assault_preview(after, action);
@@ -2866,7 +2869,7 @@ impl Game {
         } else if self.executing() == Some(Faction::Syndicate) {
             preview.management = self.syndicate_event_management_preview(after, action);
         }
-        preview.notes = self.notes(after, action);
+        preview.notes = self.notes(after, choice);
         let carried = self.turned_cash(after, &preview.flips);
         preview.notes.extend(carried);
         preview.on_commit = self.on_commit(after, &preview, action);
@@ -2921,18 +2924,19 @@ impl Game {
     /// step inside 26July's Operation or Event, that is not itself its payment, placement or
     /// completion. A payment states its shortfall in its notes instead (R 3.1), and a
     /// completed action's next decision is the projection's.
-    fn lists_unavailable(&self, action: &str) -> bool {
+    fn lists_unavailable(&self, choice: &Choice) -> bool {
+        let action = choice.action();
         let returns = action.starts_with("remove:") || action.starts_with("close-casino:");
         let acting = self.executing().unwrap_or_else(|| self.owner());
         let own_steps = acting == Faction::M26;
-        !(Self::commits_itself(action) || self.train_select_commits_immediately(action))
-            && (returns || own_steps)
+        !Self::commits_itself(choice) && (returns || own_steps)
     }
 
     /// The payments, placements and completions whose preview states their own result
     /// (their notes or the projected Sequence of Play) instead of listing what they
     /// leave unavailable. `action_lists_tests` checks each is previewed and stated.
-    fn commits_itself(action: &str) -> bool {
+    fn commits_itself(choice: &Choice) -> bool {
+        let action = choice.action();
         manifesto::is_placement(action)
             || action == MANIFESTO_DECLINE
             || action == fangio_shaded::COMMIT
@@ -2949,10 +2953,10 @@ impl Game {
             || reprisal::resolves(action)
             || paid_rally::payment(action).is_some()
             || Faction::from_pass_action(action).is_some()
+            || choice.resolves_train_space()
             || matches!(
                 action,
                 assault::FINISH
-                    | train::PLACE_CONFIRM
                     | train::BASE_COMMIT
                     | train::CIVIC_STEP
                     | train::FINISH
@@ -3033,7 +3037,8 @@ impl Game {
     }
     /// The facts a preview states besides its computed changes, with rule references.
     /// Each decision family states its own, and a step no family claims states none.
-    fn notes(&self, after: &Game, action: &str) -> Vec<Note> {
+    fn notes(&self, after: &Game, choice: &Choice) -> Vec<Note> {
+        let action = choice.action();
         if action == fangio_shaded::COMMIT {
             return self
                 .fangio_shaded_notes(after)
@@ -3096,7 +3101,7 @@ impl Game {
             notes.extend(rally);
         } else if let Some(construct) = self.construct_notes(after, action) {
             notes.extend(construct);
-        } else if let Some(train) = self.train_notes(after, action) {
+        } else if let Some(train) = self.train_notes(after, choice) {
             notes.extend(train);
         } else if let Some(garrison) = self.garrison_notes(after, action) {
             notes.extend(garrison);
@@ -3714,6 +3719,7 @@ impl Game {
             said,
             owner: self.owner(),
             back_operation: None,
+            train_selection: None,
             accompanies: None,
             remedies: vec![],
             refusal: None,
@@ -6316,7 +6322,7 @@ mod action_lists_tests {
                 if after.apply(action).is_err() {
                     continue;
                 }
-                if Game::commits_itself(action) {
+                if Game::commits_itself(&choice) {
                     let preview = game
                         .preview(&choice)
                         .unwrap_or_else(|| panic!("`{action}` commits itself but has no preview"));
