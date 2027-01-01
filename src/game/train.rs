@@ -52,6 +52,7 @@ const CIVIC_COST: u8 = 4;
 const MAX_CUBES: u8 = 4;
 /// The refusal of an exchange whose cubes are not there any more.
 const CUBES_GONE: &str = "The cubes chosen for this Base exchange are not all there any more. Cancel it and choose again (R 3.2.1).";
+const FREE_FINISH_REQUIRED: &str = "Train in 1 space on the map before finishing (R 2.3.5).";
 const MAX_NON_CASINO_BASES: u8 = 2;
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
 
@@ -966,15 +967,17 @@ impl Game {
         );
         choices.extend(self.launder_offer());
         // A paid space stays selected: what is left is to place its cubes, if any.
-        if paid {
-            return choices;
-        }
+        let cancel_explanation = match price {
+            Price::Paid => return choices,
+            Price::Free => format!("Return to Train without selecting {}.", space.name),
+            Price::Pays(_) => format!("Return to Train without paying for {}.", space.name),
+        };
         choices.push(self.offer(
             PLACE_CANCEL,
             "Cancel space selection",
             true,
             RULE,
-            format!("Return to Train without paying for {}.", space.name),
+            cancel_explanation,
         ));
         choices
     }
@@ -1341,7 +1344,7 @@ impl Game {
         let finishing = self.finishing();
         let handoff = finishing.to_record();
         let result = if owed && self.operations.free() {
-            "Train in 1 space on the map before finishing (R 2.3.5).".to_owned()
+            FREE_FINISH_REQUIRED.to_owned()
         } else if owed && limited {
             "Pay for one space on the map before finishing Limited Train (R 2.3.5).".to_owned()
         } else if owed {
@@ -1539,7 +1542,12 @@ impl Game {
         if action == FINISH {
             let train = self.operations.train().ok_or("Train is not open.")?;
             if train.paid.is_empty() {
-                return Err("Pay for a Train space before finishing.".into());
+                return Err(if self.operations.free() {
+                    FREE_FINISH_REQUIRED
+                } else {
+                    "Pay for a Train space before finishing."
+                }
+                .into());
             }
             self.finish_operation();
             return Ok(());
@@ -2870,5 +2878,56 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn apply_train_finish_guard_distinguishes_free_from_paid_train() {
+        // Free Limited Train before selecting a space: both submit and direct apply_train
+        // refuse without claiming a space must be paid for (R 2.3.5, 2.3.6, 3.1.2).
+        let mut free_game = open_train_from(prepared_with_havana_cash());
+        for action in ["train:select:las-villas", "launder", OPEN] {
+            submit_action(&mut free_game, action);
+        }
+        let view = free_game.observe();
+        let finish_id = format!("{}:{FINISH}", view.revision);
+        assert_eq!(
+            free_game
+                .submit(FACTION, view.revision, &finish_id)
+                .unwrap_err(),
+            "Train in 1 space on the map before finishing (R 2.3.5). Finish to go on with Train. Remedies: Train in 1 space first."
+        );
+        let snapshot = free_game.clone();
+        assert_eq!(
+            free_game.apply_train(FINISH).unwrap_err(),
+            "Train in 1 space on the map before finishing (R 2.3.5)."
+        );
+        assert_eq!(free_game.observe(), snapshot.observe());
+
+        // Ordinary paid Train preserves its paid-space refusal.
+        let mut paid_game = open_train_from(Start::prepared(5));
+        assert_eq!(
+            paid_game.apply_train(FINISH).unwrap_err(),
+            "Pay for a Train space before finishing."
+        );
+
+        // Paid Limited Train preserves its paid-space refusal.
+        let mut limited_start = Start::prepared(5);
+        limited_start.resources[Faction::M26.index()] = 1;
+        let mut paid_limited = limited_start.game().unwrap();
+        for action in [
+            "rally",
+            "paid-rally:sierra-maestra:place:1",
+            "paid-rally:finish",
+            "directorio:pass",
+            OPEN,
+        ] {
+            submit_action(&mut paid_limited, action);
+        }
+        assert!(paid_limited.operations.limited());
+        assert!(!paid_limited.operations.free());
+        assert_eq!(
+            paid_limited.apply_train(FINISH).unwrap_err(),
+            "Pay for a Train space before finishing."
+        );
     }
 }

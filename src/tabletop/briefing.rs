@@ -1674,4 +1674,97 @@ mod tests {
         assert_eq!(remove.rule, "R 1.4.1, 1.4.5");
         assert_eq!(remove.entries[0].label, "PIECE MANAGEMENT");
     }
+
+    /// #901: Free Limited Train's `Cancel space selection` briefing states `"without selecting"`
+    /// for both Cities and Government-Base Provinces, while ordinary paid Train keeps
+    /// `"without paying"`.
+    #[test]
+    fn free_limited_train_cancel_space_selection_briefing_matches_free_and_paid() {
+        let with_havana_cash = || {
+            let mut start = crate::Start::prepared(5);
+            start
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == "havana")
+                .unwrap()
+                .cash
+                .push(crate::CashHolder {
+                    faction: Faction::Government,
+                    kind: crate::Kind::Troops,
+                    state: crate::State::Ordinary,
+                    cash: 1,
+                });
+            start
+        };
+
+        let mut free_city = with_havana_cash().game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:las-villas",
+            "launder",
+            "government:train",
+            "train:select:havana",
+        ] {
+            free_city.apply(action).unwrap();
+        }
+        let view = free_city.observe();
+        assert_cited_in_the_header_alone(&view, "train:place:cancel", "R 3.2.1");
+        let briefing = content(&view, "train:place:cancel").expect("free cancel briefing");
+        assert_eq!(briefing.title, "Cancel space selection");
+        assert_eq!(
+            get(&view, "train:place:cancel", "TRAIN"),
+            "Return to Train without selecting Havana."
+        );
+
+        let mut base_start = with_havana_cash();
+        base_start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "las-villas")
+            .unwrap()
+            .pieces
+            .push(crate::Group {
+                faction: Faction::Government,
+                kind: crate::Kind::Base,
+                state: crate::State::Ordinary,
+                count: 1,
+            });
+        let mut free_province = base_start.game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:la-habana",
+            "train:place:confirm",
+            "launder",
+            "government:train",
+            "train:select:las-villas",
+        ] {
+            free_province.apply(action).unwrap();
+        }
+        let province_view = free_province.observe();
+        assert_cited_in_the_header_alone(&province_view, "train:place:cancel", "R 3.2.1");
+        assert_eq!(
+            get(&province_view, "train:place:cancel", "TRAIN"),
+            "Return to Train without selecting Las Villas."
+        );
+
+        let mut paid_city = with_havana_cash().game().unwrap();
+        for action in [
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:havana",
+        ] {
+            paid_city.apply(action).unwrap();
+        }
+        let paid_view = paid_city.observe();
+        assert_cited_in_the_header_alone(&paid_view, "train:place:cancel", "R 3.2.1");
+        assert_eq!(
+            get(&paid_view, "train:place:cancel", "TRAIN"),
+            "Return to Train without paying for Havana."
+        );
+    }
 }
