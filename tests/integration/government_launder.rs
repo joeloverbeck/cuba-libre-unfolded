@@ -11,7 +11,8 @@ use super::{
     session::act,
 };
 use cuba_libre_unfolded::{
-    CardActionKind, Faction, Game, Kind, Operation, Start, State, UsAlliance,
+    CardActionKind, Faction, Game, Group, Kind, Operation, Start, State, TrainPhaseView,
+    UsAlliance, faction_seats,
     reports::{Article, Reports},
     save::Session,
 };
@@ -1146,4 +1147,171 @@ fn a_save_reopens_at_every_decision_of_a_launder_and_one_of_format_67_is_refused
         "{error}"
     );
     assert_eq!(files(), before);
+}
+
+/// #901: Free Limited Train's `train:place:cancel` returns to Train without claiming payment was
+/// avoided (R 2.3.6, 3.1.2, 3.2.1), while paid Train (`ChooseCubes`, `PayNext`, and Paid Limited
+/// Train) keeps `"without paying"` and a resumed already-paid space omits cancel.
+#[test]
+fn free_limited_train_cancel_space_selection_matches_free_and_paid_execution() {
+    let prepared_with_havana_cash = || {
+        holding(
+            Start::prepared(5),
+            "havana",
+            &[((Government, Troops, Ordinary), 1)],
+        )
+    };
+    let assert_cancel_explanation = |played: &Match, expected: &str| {
+        let cancel = offered(played, "train:place:cancel");
+        assert!(cancel.supported);
+        assert_eq!(cancel.label, "Cancel space selection");
+        assert_eq!(cancel.rule, "R 3.2.1");
+        assert_eq!(cancel.explanation, expected);
+        let view = played.now();
+        let seat = faction_seats::View::of(
+            view,
+            vec![],
+            &[],
+            Government,
+            [faction_seats::Player::Human; 4],
+        );
+        let seat_explanation = seat
+            .choices
+            .into_iter()
+            .find(|c| c.id.ends_with(":train:place:cancel"))
+            .expect("Government seat offer for train:place:cancel")
+            .explanation;
+        assert_eq!(seat_explanation, expected);
+    };
+
+    // 1. Free Limited Train in a City (Havana): reporter's exact path.
+    let mut city = playing(prepared_with_havana_cash());
+    city.play(&[
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:las-villas",
+        "launder",
+        "government:train",
+        "train:select:havana",
+    ]);
+    assert_eq!(city.now().operation_cost, 0);
+    let train_view = city.now().train.as_ref().unwrap();
+    assert_eq!(train_view.phase, TrainPhaseView::PlacingCubes);
+    assert!(!train_view.placing.as_ref().unwrap().paid);
+    assert_cancel_explanation(&city, "Return to Train without selecting Havana.");
+
+    // Cancelling restores SelectingSpace without changing Resources or spending the Launder Cash.
+    let before = resources(&city);
+    city.play(&["train:place:cancel"]);
+    let after = city.now();
+    assert_eq!(
+        after.train.as_ref().unwrap().phase,
+        TrainPhaseView::SelectingSpace
+    );
+    assert!(after.train.as_ref().unwrap().paid.is_empty());
+    assert_eq!(resources(&city), before);
+    assert_eq!(
+        held_in(&city, "havana"),
+        [(Government, Troops, Ordinary, 1)]
+    );
+    assert_eq!(after.cash_available, 3);
+    assert_cash_clean(after);
+
+    // 2. Free Limited Train in a Government-Base Province (Las Villas with a Government Base).
+    let mut base_start = prepared_with_havana_cash();
+    base_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "las-villas")
+        .unwrap()
+        .pieces
+        .push(Group {
+            faction: Government,
+            kind: Base,
+            state: Ordinary,
+            count: 1,
+        });
+    let mut base_province = playing(base_start);
+    base_province.play(&[
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:la-habana",
+        "train:place:confirm",
+        "launder",
+        "government:train",
+        "train:select:las-villas",
+    ]);
+    assert_cancel_explanation(
+        &base_province,
+        "Return to Train without selecting Las Villas.",
+    );
+
+    // 3. Controls:
+    // 3a. Ordinary paid Train (ChooseCubes) across all three US Alliance rates.
+    for alliance in [
+        UsAlliance::Firm,
+        UsAlliance::Reluctant,
+        UsAlliance::Embargoed,
+    ] {
+        let mut start = prepared_with_havana_cash();
+        start.alliance = alliance;
+        let mut paid_city = playing(start);
+        paid_city.play(&[
+            "pass",
+            "directorio:pass",
+            "government:train",
+            "train:select:havana",
+        ]);
+        assert_cancel_explanation(&paid_city, "Return to Train without paying for Havana.");
+    }
+
+    // 3b. Ordinary paid Train (`PayNext` in La Habana while Launder is possible).
+    let mut pay_next = playing(prepared_with_havana_cash());
+    pay_next.play(&[
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:la-habana",
+    ]);
+    assert_cancel_explanation(&pay_next, "Return to Train without paying for La Habana.");
+
+    // 3c. Paid Limited Train (2nd Eligible after 26July Operation Only).
+    let mut limited_start = Start::prepared(5);
+    limited_start.resources[M26.index()] = 1;
+    let mut paid_limited = playing(limited_start);
+    paid_limited.play(&[
+        "rally",
+        "paid-rally:sierra-maestra:place:1",
+        "paid-rally:finish",
+        "directorio:pass",
+        "government:train",
+        "train:select:havana",
+    ]);
+    assert_cancel_explanation(&paid_limited, "Return to Train without paying for Havana.");
+
+    // 3d. Already-paid outer Train space resumed after Launder (`Price::Paid`): cancel omitted.
+    let mut resumed = playing(prepared_with_havana_cash());
+    resumed.play(&[
+        "pass",
+        "directorio:pass",
+        "government:train",
+        "train:select:havana",
+        "launder",
+        "government:train",
+        "train:select:havana",
+        "train:place:confirm",
+        "train:finish",
+    ]);
+    let resumed_train = resumed.now().train.as_ref().unwrap();
+    assert_eq!(resumed_train.phase, TrainPhaseView::PlacingCubes);
+    assert!(resumed_train.placing.as_ref().unwrap().paid);
+    assert!(
+        resumed
+            .now()
+            .choices
+            .iter()
+            .all(|c| c.action() != "train:place:cancel")
+    );
 }
