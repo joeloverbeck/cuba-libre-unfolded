@@ -5943,81 +5943,51 @@ mod tests {
         for f in Faction::ALL {
             base.resources[f.index()] = 15;
         }
+        let four_terrains = [
+            ("santiago", "City"),
+            ("oriente", "Province · Forest"),
+            ("matanzas", "Province · Grassland"),
+            ("ec-oriente-sierra", "Economic center"),
+        ];
+        let insurgent_start = |faction: Faction, spaces: &[&str]| {
+            let mut start = base.clone();
+            for &space in spaces {
+                add_cash(
+                    &mut start,
+                    space,
+                    faction,
+                    Kind::Guerrilla,
+                    PieceState::Underground,
+                );
+            }
+            start
+        };
 
-        let mut m26_four = base.clone();
-        for space in ["santiago", "oriente", "matanzas", "ec-oriente-sierra"] {
-            add_cash(
-                &mut m26_four,
-                space,
-                Faction::M26,
-                Kind::Guerrilla,
-                PieceState::Underground,
-            );
-        }
-        let mut m26_mtn = base.clone();
-        for space in ["santiago", "sierra-maestra"] {
-            add_cash(
-                &mut m26_mtn,
-                space,
-                Faction::M26,
-                Kind::Guerrilla,
-                PieceState::Underground,
-            );
-        }
-        let mut dir_two = base.clone();
-        for space in ["havana", "matanzas"] {
-            add_cash(
-                &mut dir_two,
-                space,
-                Faction::Directorio,
-                Kind::Guerrilla,
-                PieceState::Underground,
-            );
-        }
-        let mut syn_two = base.clone();
-        for space in ["havana", "las-villas"] {
-            add_cash(
-                &mut syn_two,
-                space,
-                Faction::Syndicate,
-                Kind::Guerrilla,
-                PieceState::Underground,
-            );
-        }
+        let m26_four_spaces: Vec<&str> = four_terrains.iter().map(|&(s, _)| s).collect();
+        let m26_four = insurgent_start(Faction::M26, &m26_four_spaces);
+        let m26_mtn = insurgent_start(Faction::M26, &["santiago", "sierra-maestra"]);
+        let dir_two = insurgent_start(Faction::Directorio, &["havana", "matanzas"]);
+        let syn_two = insurgent_start(Faction::Syndicate, &["havana", "las-villas"]);
         let mut gov_start = Start {
             current_card: 6,
             draw_deck: vec![1],
             ..Start::standard(1)
         };
         gov_start.resources[Faction::Government.index()] = 15;
-        add_cash(
-            &mut gov_start,
-            "havana",
-            Faction::Government,
-            Kind::Troops,
-            PieceState::Ordinary,
-        );
-        add_cash(
-            &mut gov_start,
-            "havana",
-            Faction::Government,
-            Kind::Police,
-            PieceState::Ordinary,
-        );
-        add_cash(
-            &mut gov_start,
-            "matanzas",
-            Faction::Government,
-            Kind::Troops,
-            PieceState::Ordinary,
-        );
-        add_cash(
-            &mut gov_start,
-            "las-villas",
-            Faction::Government,
-            Kind::Troops,
-            PieceState::Ordinary,
-        );
+        for (space, kind) in [
+            ("havana", Kind::Troops),
+            ("havana", Kind::Police),
+            ("matanzas", Kind::Troops),
+            ("las-villas", Kind::Troops),
+        ] {
+            add_cash(
+                &mut gov_start,
+                space,
+                Faction::Government,
+                kind,
+                PieceState::Ordinary,
+            );
+        }
 
         // 1. Paid Rally: ordinary (4 terrains), pay-ahead (+ Mountain), 2nd-Eligible Directorio,
         // Syndicate, plus ChoosingOperation returning None.
@@ -6026,12 +5996,7 @@ mod tests {
             choose(&mut g, a);
         }
         let view = g.observe();
-        for (space, terrain) in [
-            ("santiago", "City"),
-            ("oriente", "Province · Forest"),
-            ("matanzas", "Province · Grassland"),
-            ("ec-oriente-sierra", "Economic center"),
-        ] {
+        for (space, terrain) in four_terrains {
             assert_choosing_cash(
                 &view,
                 CashCardCheck {
@@ -6128,102 +6093,99 @@ mod tests {
         );
 
         // 2. Insurgent Attack, March, Terror, and Construct outer Operations.
-        let mut g = m26_four.clone().game().unwrap();
-        for a in ["attack", "attack:santiago", "launder"] {
-            choose(&mut g, a);
-        }
-        assert_choosing_cash(
-            &g.observe(),
-            CashCardCheck {
-                label: "m26-attack",
-                space: "santiago",
-                faction: Faction::M26,
-                terrain: "City",
-                head: "26July Guerrilla · Underground",
-            },
-        );
-
-        let mut g = dir_two.clone().game().unwrap();
-        for a in ["pass", "directorio:attack", "attack:havana", "launder"] {
-            choose(&mut g, a);
-        }
-        assert_choosing_cash(
-            &g.observe(),
-            CashCardCheck {
-                label: "dir-attack",
-                space: "havana",
-                faction: Faction::Directorio,
-                terrain: "City",
-                head: "Directorio Guerrilla · Underground",
-            },
-        );
-
-        let mut g = m26_four.clone().game().unwrap();
-        for a in [
-            "march",
-            "march:origin:oriente",
-            "march:destination:camaguey-province",
+        for (label, start, route, space, faction, head) in [
+            (
+                "m26-attack",
+                &m26_four,
+                &["attack", "attack:santiago", "launder"][..],
+                "santiago",
+                Faction::M26,
+                "26July Guerrilla · Underground",
+            ),
+            (
+                "dir-attack",
+                &dir_two,
+                &["pass", "directorio:attack", "attack:havana", "launder"][..],
+                "havana",
+                Faction::Directorio,
+                "Directorio Guerrilla · Underground",
+            ),
         ] {
-            choose(&mut g, a);
+            let mut g = start.clone().game().unwrap();
+            for a in route {
+                choose(&mut g, a);
+            }
+            assert_choosing_cash(
+                &g.observe(),
+                CashCardCheck {
+                    label,
+                    space,
+                    faction,
+                    terrain: "City",
+                    head,
+                },
+            );
         }
-        choose_prefix(&mut g, "march:group:");
-        choose(&mut g, "launder");
-        assert_choosing_cash(
-            &g.observe(),
-            CashCardCheck {
-                label: "m26-march",
-                space: "santiago",
-                faction: Faction::M26,
-                terrain: "City",
-                head: "26July Guerrilla · Underground",
-            },
-        );
 
-        let mut g = dir_two.clone().game().unwrap();
-        for a in [
-            "pass",
-            "directorio:march",
-            "march:origin:havana",
-            "march:destination:la-habana",
+        for (label, start, route, space, faction, head) in [
+            (
+                "m26-march",
+                &m26_four,
+                &[
+                    "march",
+                    "march:origin:oriente",
+                    "march:destination:camaguey-province",
+                ][..],
+                "santiago",
+                Faction::M26,
+                "26July Guerrilla · Underground",
+            ),
+            (
+                "dir-march",
+                &dir_two,
+                &[
+                    "pass",
+                    "directorio:march",
+                    "march:origin:havana",
+                    "march:destination:la-habana",
+                ][..],
+                "havana",
+                Faction::Directorio,
+                "Directorio Guerrilla · Underground",
+            ),
+            (
+                "syn-march",
+                &syn_two,
+                &[
+                    "pass",
+                    "directorio:pass",
+                    "government:pass",
+                    "syndicate:march",
+                    "march:origin:havana",
+                    "march:destination:la-habana",
+                ][..],
+                "havana",
+                Faction::Syndicate,
+                "Syndicate Guerrilla · Underground",
+            ),
         ] {
-            choose(&mut g, a);
+            let mut g = start.clone().game().unwrap();
+            for a in route {
+                choose(&mut g, a);
+            }
+            choose_prefix(&mut g, "march:group:");
+            choose(&mut g, "launder");
+            assert_choosing_cash(
+                &g.observe(),
+                CashCardCheck {
+                    label,
+                    space,
+                    faction,
+                    terrain: "City",
+                    head,
+                },
+            );
         }
-        choose_prefix(&mut g, "march:group:");
-        choose(&mut g, "launder");
-        assert_choosing_cash(
-            &g.observe(),
-            CashCardCheck {
-                label: "dir-march",
-                space: "havana",
-                faction: Faction::Directorio,
-                terrain: "City",
-                head: "Directorio Guerrilla · Underground",
-            },
-        );
-
-        let mut g = syn_two.clone().game().unwrap();
-        for a in [
-            "pass",
-            "directorio:pass",
-            "government:pass",
-            "syndicate:march",
-            "march:origin:havana",
-            "march:destination:la-habana",
-        ] {
-            choose(&mut g, a);
-        }
-        choose_prefix(&mut g, "march:group:");
-        choose(&mut g, "launder");
-        assert_choosing_cash(
-            &g.observe(),
-            CashCardCheck {
-                label: "syn-march",
-                space: "havana",
-                faction: Faction::Syndicate,
-                terrain: "City",
-                head: "Syndicate Guerrilla · Underground",
-            },
-        );
 
         let mut g = m26_four.clone().game().unwrap();
         choose(&mut g, "terror");
@@ -6283,6 +6245,20 @@ mod tests {
         );
 
         // 3. Government Train, Garrison, Sweep, and Assault outer Operations.
+        // Non-launder_menu control: pay-ahead Assault popover keeps Assault's subtitle.
+        let mut g_assault_ahead = gov_start.clone().game().unwrap();
+        choose(&mut g_assault_ahead, "government:assault");
+        let assault_ahead_card = content(
+            &g_assault_ahead.observe(),
+            "havana",
+            Some("launder:assault:havana"),
+        )
+        .unwrap();
+        assert_eq!(
+            assault_ahead_card.subtitle,
+            "City · Government executing Assault · Government has 15 Resources"
+        );
+
         for (label, route) in [
             (
                 "gov-train",
@@ -6299,70 +6275,41 @@ mod tests {
             ),
         ] {
             let mut g = gov_start.clone().game().unwrap();
-            if label == "gov-assault" {
-                choose(&mut g, "government:assault");
-                let assault_ahead_card =
-                    content(&g.observe(), "havana", Some("launder:assault:havana")).unwrap();
-                assert_eq!(
-                    assault_ahead_card.subtitle,
-                    "City · Government executing Assault · Government has 15 Resources"
-                );
-                choose(&mut g, "launder:assault:havana");
-            } else {
-                for a in route {
-                    choose(&mut g, a);
-                }
+            for a in route {
+                choose(&mut g, a);
             }
             let view = g.observe();
-            assert_choosing_cash(
-                &view,
-                CashCardCheck {
-                    label,
-                    space: "havana",
-                    faction: Faction::Government,
-                    terrain: "City",
-                    head: "Government Troops",
-                },
-            );
-            assert_choosing_cash(
-                &view,
-                CashCardCheck {
-                    label,
-                    space: "matanzas",
-                    faction: Faction::Government,
-                    terrain: "Province · Grassland",
-                    head: "Government Troops",
-                },
-            );
-            assert_choosing_cash(
-                &view,
-                CashCardCheck {
-                    label,
-                    space: "las-villas",
-                    faction: Faction::Government,
-                    terrain: "Province · Mountain",
-                    head: "Government Troops",
-                },
-            );
-            if label == "gov-train" {
-                // Non-launder_menu control: LaunderPhase::Playing Free Limited Train.
-                choose_prefix(&mut g, "launder:cash:");
-                choose(&mut g, "government:train");
-                let free_train_card = content(&g.observe(), "havana", None).unwrap();
-                assert_eq!(
-                    free_train_card.subtitle,
-                    "City · Government Free Limited Train · 13 Resources"
+            for (space, terrain) in [
+                ("havana", "City"),
+                ("matanzas", "Province · Grassland"),
+                ("las-villas", "Province · Mountain"),
+            ] {
+                assert_choosing_cash(
+                    &view,
+                    CashCardCheck {
+                        label,
+                        space,
+                        faction: Faction::Government,
+                        terrain,
+                        head: "Government Troops",
+                    },
                 );
             }
         }
+        // Non-launder_menu control: LaunderPhase::Playing Free Limited Train keeps its subtitle.
+        let mut g_free_train = gov_start.clone().game().unwrap();
+        for a in ["government:train", "train:select:las-villas", "launder"] {
+            choose(&mut g_free_train, a);
+        }
+        choose_prefix(&mut g_free_train, "launder:cash:");
+        choose(&mut g_free_train, "government:train");
+        let free_train_card = content(&g_free_train.observe(), "havana", None).unwrap();
+        assert_eq!(
+            free_train_card.subtitle,
+            "City · Government Free Limited Train · 13 Resources"
+        );
 
         // 4. All 4 factions × all 5 terrain kinds through real popover::content + check_card_fit.
-        let five_terrains = [
-            ("santiago", "City"),
-            ("oriente", "Province · Forest"),
-            ("matanzas", "Province · Grassland"),
-            ("ec-oriente-sierra", "Economic center"),
-        ];
         for (faction, kind, state, start_base, route, head) in [
             (
                 Faction::M26,
@@ -6409,7 +6356,7 @@ mod tests {
         ] {
             let mut s_four = start_base.clone();
             s_four.resources[faction.index()] = 15;
-            for (space, _) in five_terrains {
+            for (space, _) in four_terrains {
                 add_cash(&mut s_four, space, faction, kind, state);
             }
             let mut g_four = s_four.game().unwrap();
@@ -6417,7 +6364,7 @@ mod tests {
                 choose(&mut g_four, a);
             }
             let v_four = g_four.observe();
-            for (space, terrain) in five_terrains {
+            for (space, terrain) in four_terrains {
                 assert_choosing_cash(
                     &v_four,
                     CashCardCheck {
