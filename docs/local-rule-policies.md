@@ -511,7 +511,7 @@ It applies to Syndicate's Rally with Profit on card 17 too ([#556](https://githu
 
 ### Launder before its first effect
 
-**Rules:** R 2.3.6: a faction that pays Resources to execute an Operation "may remove a Cash marker that it owns (4.5.2) to immediately execute an additional, free, Limited Operation". Asked about a Launder between two spaces of an Assault, Volko Ruhnke, a designer, answered "Yes, not prohibited, so legal." Oerjan Ariander, a developer, lets it come between paying for a space and resolving it, since a faction must "pay for a given space before you may begin executing the Op in that space" ([research page](research/launder-and-cash-ransom.md#launder)). No source says when within the free Operation the marker leaves.
+**Rules:** R 2.3.6: a faction that pays Resources to execute an Operation "may remove a Cash marker that it owns (4.5.2) to immediately execute an additional, free, Limited Operation". Asked about a Launder between two spaces of an Assault, Volko Ruhnke, a designer, answered "Yes, not prohibited, so legal." Oerjan Ariander, a developer, lets it come between paying for a space and resolving it, since a faction must "pay for a given space before you may begin executing the Op in that space" ([research page](research/launder-and-cash-ransom.md#launder)). R 2.3.6's example removes the marker before the free Operation: "The Syndicate after executing a Rally removes a Cash marker, then executes a March to 1 space at no Resource cost." This build asks for the marker first, as the example does, and takes it off the map with the free Operation's first effect, so that Government can still go back.
 
 **Policy:**
 

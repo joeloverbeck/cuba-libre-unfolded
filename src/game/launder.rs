@@ -253,8 +253,8 @@ impl Game {
             .is_none_or(|(refusal, _)| refusal == Refusal::PayFirst)
     }
 
-    /// Why Government cannot Launder in its Operation in progress, and whether that is only
-    /// because it has paid nothing yet.
+    /// Why Government cannot Launder in its Operation in progress: `PayFirst` where it has only
+    /// paid nothing yet.
     fn launder_refusal(&self) -> Option<(Refusal, String)> {
         let operation = self.operations.current()?;
         let name = operation.operation().name();

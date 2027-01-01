@@ -1859,6 +1859,50 @@ fn sweep_moves_and_activation_reports_pass_reader_check() {
     }
 }
 
+/// Going back from a Launder keeps what was paid (R 2.3.6), so an Assault can have paid for some of
+/// its spaces, or for all of them, before it resolved them.
+#[test]
+fn an_assault_says_which_spaces_it_had_paid_for_before() {
+    use super::{cash_removal::holding, m26_march};
+    let troops = (Faction::Government, Kind::Troops, State::Ordinary);
+    let pieces = [(Faction::Government, Kind::Troops, State::Ordinary, 1)];
+    let told = |second: &[&str]| -> Vec<String> {
+        let spaces: [m26_march::Prepared; 2] = [("havana", 0, &pieces), ("santiago", 0, &pieces)];
+        let start = holding(m26_march::board(&[1, 5], &spaces), "havana", &[(troops, 1)]);
+        let mut played = m26_march::playing(start);
+        played.play(&[
+            "government:assault",
+            "launder:assault:havana",
+            "launder:back",
+            "assault:havana:none",
+        ]);
+        played.play(second);
+        played.play(&["assault:santiago:none", "end-assault"]);
+        let reports = played.reports.since(0);
+        for report in &reports {
+            reader::check(&played, report).unwrap();
+        }
+        let mut articles = reports.iter().flat_map(|report| &report.articles);
+        let found = articles.find(|article| article.title == "Assault in 2 spaces");
+        found.unwrap().lines.clone()
+    };
+    assert_eq!(
+        told(&[]),
+        [
+            "No piece is removed or closed.",
+            "Government pays 2 Resources in Santiago de Cuba.",
+            "It had paid 2 Resources for Havana before.",
+        ]
+    );
+    assert_eq!(
+        told(&["launder:assault:santiago", "launder:back"]),
+        [
+            "No piece is removed or closed.",
+            "Government had paid 2 Resources for each of Havana and Santiago de Cuba before.",
+        ]
+    );
+}
+
 /// Deterministic multi-step March routes (two origins into one destination, and two-wave
 /// March through `march:resolve-plan`) verified by `reader::check`, complementing the
 /// random walks (#551 retro).
@@ -2868,9 +2912,9 @@ mod reader {
         launder: Option<(String, Vec<String>)>,
         free: Option<Box<Done>>,
         /// What Government paid for before a Launder: what it is, and the balance before.
-        ahead: Option<(String, i32)>,
-        /// The article of what it resolved afterwards, and its cost.
-        early: Option<(String, u8)>,
+        ahead: Vec<(String, i32)>,
+        /// The article of each that it resolved afterwards, and its cost.
+        early: Vec<(String, u8)>,
     }
 
     /// Where Government's Launder stands while one is open.
@@ -2950,9 +2994,9 @@ mod reader {
                     match (paid_ahead(seen), paid_ahead(next)) {
                         (None, Some((what, ..))) => {
                             let balance = seen.resources[Faction::Government.index()];
-                            done.ahead = Some((what, balance.into()));
+                            done.ahead.push((what, balance.into()));
                         }
-                        (Some((_, title, cost)), None) => done.early = Some((title, cost)),
+                        (Some((_, title, cost)), None) => done.early.push((title, cost)),
                         _ => {}
                     }
                 }
@@ -4475,9 +4519,11 @@ mod reader {
             let titles = titles(executor, free, short_refusal).into_iter();
             due.extend(titles.map(|title| format!("Launder · {title}")));
         }
-        if let Some((what, _)) = &done.ahead {
-            due.push(format!("Payment for {what}"));
-        }
+        due.extend(
+            done.ahead
+                .iter()
+                .map(|(what, _)| format!("Payment for {what}")),
+        );
         due
     }
 
@@ -4493,7 +4539,7 @@ mod reader {
         if free {
             return same("payment", &line, &"Free (R 3.1.2).");
         }
-        if let Some((_, cost)) = done.early.as_ref().filter(|(early, _)| early == title) {
+        if let Some((_, cost)) = done.early.iter().find(|(early, _)| early == title) {
             let paid = resources(i32::from(*cost));
             let before = format!("Government had paid {paid} before.");
             return same("payment", &line, &before.as_str());
@@ -4662,8 +4708,9 @@ mod reader {
             return same("Launder", &article.lines, sentences);
         }
         if let Some(what) = title.strip_prefix("Payment for ") {
-            let (paid, balance) = done.ahead.as_ref().ok_or("no early payment")?;
-            same("paid for", &what, &paid.as_str())?;
+            let (_, balance) = (done.ahead.iter())
+                .find(|(paid, _)| paid == what)
+                .ok_or("no such early payment")?;
             let [payment] = lines[..] else {
                 return Err("one sentence for a payment".into());
             };
@@ -5204,13 +5251,18 @@ mod reader {
                 });
             position.pay(Faction::Government, 2 * now.len() as i32);
             let each = if now.len() == 1 { "" } else { "each of " };
-            let mut expected = vec![
-                NOTHING.to_owned(),
-                format!("Government pays 2 Resources in {each}{}.", listing(&now)),
-            ];
-            if !early.is_empty() {
+            let mut expected = vec![NOTHING.to_owned()];
+            if !now.is_empty() {
                 expected.push(format!(
-                    "It had paid 2 Resources for {} before.",
+                    "Government pays 2 Resources in {each}{}.",
+                    listing(&now)
+                ));
+            }
+            if !early.is_empty() {
+                let who = if now.is_empty() { "Government" } else { "It" };
+                let each = if early.len() == 1 { "" } else { "each of " };
+                expected.push(format!(
+                    "{who} had paid 2 Resources for {each}{} before.",
                     listing(&early)
                 ));
             }

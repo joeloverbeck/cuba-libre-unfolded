@@ -931,21 +931,25 @@ fn assaults_that_changed_no_piece(faction: Faction, items: &[Item]) -> Option<Ar
             let (ahead, now): (Vec<_>, Vec<_>) = here
                 .iter()
                 .partition(|(.., balance)| balance.from == balance.to);
-            let names = |spaces: Vec<&(&String, u8, Balance)>| {
+            let each = |spaces: &[&(&String, u8, Balance)]| {
                 let names: Vec<String> =
                     spaces.iter().map(|(space, ..)| (*space).clone()).collect();
-                listing(&names)
+                let each = if names.len() == 1 { "" } else { "each of " };
+                format!("{each}{}", listing(&names))
             };
             let (faction, paid) = (faction.name(), resources(paid));
-            let each = if now.len() == 1 { "" } else { "each of " };
-            let before = (!ahead.is_empty())
-                .then(|| format!("It had paid {paid} for {} before.", names(ahead)));
-            let pays = format!("{faction} pays {paid} in {each}{}.", names(now));
-            let lines = [NOTHING.into(), pays].into_iter().chain(before);
-            Some(article(
-                format!("Assault in {} spaces", here.len()),
-                lines.collect(),
-            ))
+            let mut lines = vec![NOTHING.into()];
+            if !now.is_empty() {
+                lines.push(format!("{faction} pays {paid} in {}.", each(&now)));
+            }
+            if !ahead.is_empty() {
+                let who = if now.is_empty() { faction } else { "It" };
+                lines.push(format!(
+                    "{who} had paid {paid} for {} before.",
+                    each(&ahead)
+                ));
+            }
+            Some(article(format!("Assault in {} spaces", here.len()), lines))
         }
     }
 }
