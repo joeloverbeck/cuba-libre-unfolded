@@ -2414,6 +2414,31 @@ mod tests {
         game.submit(owner, view.revision, &id).unwrap();
     }
 
+    fn prepared_with_havana_cash() -> Start {
+        let mut start = Start::prepared(5);
+        start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "havana")
+            .unwrap()
+            .cash
+            .push(CashHolder {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                cash: 1,
+            });
+        start
+    }
+
+    fn open_train_from(start: Start) -> Game {
+        let mut game = start.game().unwrap();
+        for action in ["pass", "directorio:pass", OPEN] {
+            submit_action(&mut game, action);
+        }
+        game
+    }
+
     struct SeatOffer {
         supported: bool,
         label: String,
@@ -2445,23 +2470,7 @@ mod tests {
 
     #[test]
     fn no_effect_province_pay_next_explanation_waits_for_payment() {
-        let mut start = Start::prepared(5);
-        start
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == "havana")
-            .unwrap()
-            .cash
-            .push(CashHolder {
-                faction: Faction::Government,
-                kind: Kind::Troops,
-                state: State::Ordinary,
-                cash: 1,
-            });
-        let mut game = start.game().unwrap();
-        for action in ["pass", "directorio:pass", OPEN] {
-            submit_action(&mut game, action);
-        }
+        let mut game = open_train_from(prepared_with_havana_cash());
 
         let offer = seat_offer_for_space(&game, "la-habana");
         assert!(offer.supported);
@@ -2477,7 +2486,19 @@ mod tests {
         assert!(
             offer
                 .explanation
+                .contains("no Government Base and no legal follow-up"),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            offer
+                .explanation
                 .contains("payment waits for the next step"),
+            "{}",
+            offer.explanation
+        );
+        assert!(
+            offer.explanation.contains("no map effect"),
             "{}",
             offer.explanation
         );
@@ -2499,24 +2520,8 @@ mod tests {
 
     #[test]
     fn no_effect_province_free_train_explanation_promises_no_payment() {
-        let mut start = Start::prepared(5);
-        start
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == "havana")
-            .unwrap()
-            .cash
-            .push(CashHolder {
-                faction: Faction::Government,
-                kind: Kind::Troops,
-                state: State::Ordinary,
-                cash: 1,
-            });
-        let mut game = start.game().unwrap();
+        let mut game = open_train_from(prepared_with_havana_cash());
         for action in [
-            "pass",
-            "directorio:pass",
-            OPEN,
             "train:select:la-habana",
             PLACE_CANCEL,
             "train:select:las-villas",
@@ -2566,10 +2571,7 @@ mod tests {
         ] {
             let mut start = Start::prepared(5);
             start.alliance = alliance;
-            let mut game = start.game().unwrap();
-            for action in ["pass", "directorio:pass", OPEN] {
-                submit_action(&mut game, action);
-            }
+            let mut game = open_train_from(start);
             let offer = seat_offer_for_space(&game, "la-habana");
             assert!(offer.supported);
             assert_eq!(offer.label, "Train in La Habana · no effect");
@@ -2599,26 +2601,13 @@ mod tests {
 
         // Underfunded paid Train (ResolveNow without Cash, PayNext with Cash): no claim that selection pays.
         for with_cash in [false, true] {
-            let mut start = Start::prepared(5);
+            let mut start = if with_cash {
+                prepared_with_havana_cash()
+            } else {
+                Start::prepared(5)
+            };
             start.resources[FACTION.index()] = 1;
-            if with_cash {
-                start
-                    .spaces
-                    .iter_mut()
-                    .find(|s| s.id == "havana")
-                    .unwrap()
-                    .cash
-                    .push(CashHolder {
-                        faction: Faction::Government,
-                        kind: Kind::Troops,
-                        state: State::Ordinary,
-                        cash: 1,
-                    });
-            }
-            let mut game = start.game().unwrap();
-            for action in ["pass", "directorio:pass", OPEN] {
-                submit_action(&mut game, action);
-            }
+            let game = open_train_from(start);
             let offer = seat_offer_for_space(&game, "la-habana");
             assert!(!offer.supported);
             assert!(offer.preview.is_none());
@@ -2650,23 +2639,7 @@ mod tests {
         }
 
         // Controls: ChooseCubes, follow-up PayNext, and 0-Available-cube City stay unchanged.
-        let mut with_cash = Start::prepared(5);
-        with_cash
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == "havana")
-            .unwrap()
-            .cash
-            .push(CashHolder {
-                faction: Faction::Government,
-                kind: Kind::Troops,
-                state: State::Ordinary,
-                cash: 1,
-            });
-        let mut game = with_cash.game().unwrap();
-        for action in ["pass", "directorio:pass", OPEN] {
-            submit_action(&mut game, action);
-        }
+        let game = open_train_from(prepared_with_havana_cash());
         assert_eq!(
             seat_offer_for_space(&game, "las-villas").explanation,
             "Firm US Alliance: 2 Resources per space (6 → 4). Province has no Government Base, so 0 cubes are placed here; qualifies for a follow-up (R 3.2.1)."
@@ -2690,10 +2663,7 @@ mod tests {
                 .unwrap()
                 .count += extra;
         }
-        let mut no_cubes_game = no_cubes.game().unwrap();
-        for action in ["pass", "directorio:pass", OPEN] {
-            submit_action(&mut no_cubes_game, action);
-        }
+        let no_cubes_game = open_train_from(no_cubes);
         assert_eq!(
             seat_offer_for_space(&no_cubes_game, "camaguey-city").explanation,
             "Firm US Alliance: 2 Resources per space (6 → 4). No Government cubes are Available to place (R 1.4.1)."
