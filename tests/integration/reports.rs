@@ -1859,8 +1859,8 @@ fn sweep_moves_and_activation_reports_pass_reader_check() {
     }
 }
 
-/// Going back from a Launder keeps what was paid (R 2.3.6), so an Assault can have paid for some of
-/// its spaces, or for all of them, before it resolved them.
+/// Going back from a Launder keeps what was paid (local policy, #806), so an Assault can have paid
+/// for some of its spaces, or for all of them, before it resolved them.
 #[test]
 fn an_assault_says_which_spaces_it_had_paid_for_before() {
     use super::{cash_removal::holding, m26_march};
