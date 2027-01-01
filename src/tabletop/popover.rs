@@ -983,19 +983,17 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                     }
                 } else if view.train.is_some() {
                     let action = choice.action();
-                    let cost = match view.operation_cost {
-                        0 => "Free".to_owned(),
-                        cost => format!("Pay {cost}"),
-                    };
-                    if action.starts_with("train:select:") {
-                        if choice.label.contains("choose cubes") {
-                            format!("Train in {} · choose cubes", place.name)
-                        } else if choice.label.ends_with("pay next") {
-                            choice.label.clone()
-                        } else if choice.site.as_ref().is_some_and(|site| site.effect) {
-                            format!("{cost} · Train in {} (0 cubes)", place.name)
+                    if let Some(selection) = choice.train_selection {
+                        let effective = choice.site.as_ref().is_some_and(|site| site.effect);
+                        if selection == crate::TrainSelection::ResolveNow {
+                            let cost = match view.operation_cost {
+                                0 => "Free".to_owned(),
+                                cost => format!("Pay {cost}"),
+                            };
+                            let effect = if effective { "0 cubes" } else { "no effect" };
+                            format!("{cost} · Train in {} ({effect})", place.name)
                         } else {
-                            format!("{cost} · Train in {} (no effect)", place.name)
+                            selection.label(&place.name, effective)
                         }
                     } else if action.starts_with("train:base:space:") {
                         format!("Choose cubes for Base in {}", place.name)
@@ -4357,6 +4355,119 @@ mod tests {
         held.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
         let read_only = card.read_by(&held);
         assert!(read_only.rows.iter().all(|r| r.button.is_none()));
+    }
+
+    /// Train can still replace cubes in Camagüey City after Santiago takes the last
+    /// Available Police. Only the time of payment changes (R 3.2.1, 6.3.1).
+    #[test]
+    fn placing_the_last_police_changes_when_train_charges_for_camaguey_city() {
+        let mut start = crate::Start::prepared(5);
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        // Move all 3 Available Troops and 7 of the 8 Available Police to Havana.
+        for (kind, extra) in [(Kind::Troops, 3), (Kind::Police, 7)] {
+            havana
+                .pieces
+                .iter_mut()
+                .find(|p| p.kind == kind)
+                .unwrap()
+                .count += extra;
+        }
+        let mut game = start.game().unwrap();
+        for action in ["pass", "directorio:pass", "government:train"] {
+            choose(&mut game, action);
+        }
+        let city = "train:select:camaguey-city";
+        let offer = |game: &Game, button: &str| {
+            let view = game.observe();
+            let card = content(&view, "camaguey-city", None).unwrap();
+            assert_eq!(card.rows[0].button.as_deref(), Some(button));
+            let choice = view
+                .choices
+                .into_iter()
+                .find(|c| c.action() == city)
+                .unwrap();
+            assert!(choice.site.unwrap().effect);
+            choice.preview
+        };
+        let charge = |from, to| crate::ResourceChange {
+            faction: Faction::Government,
+            from,
+            to,
+        };
+        let balance = |game: &Game| game.observe().resources[Faction::Government.index()];
+        assert!(offer(&game, "Train in Camagüey City · choose cubes").is_none());
+        choose(&mut game, city);
+        assert_eq!(balance(&game), 6);
+        let mut zero = game.clone();
+        let confirm = "train:place:confirm";
+        let choice = zero
+            .observe()
+            .choices
+            .into_iter()
+            .find(|c| c.action() == confirm)
+            .unwrap();
+        assert_eq!(choice.preview.unwrap().resources, [charge(6, 4)]);
+        choose(&mut zero, confirm);
+        assert_eq!(balance(&zero), 4);
+        let paid = zero.observe().train.unwrap().paid;
+        assert_eq!(
+            paid,
+            [crate::TrainResolution {
+                space: "camaguey-city".into(),
+                paid: 2,
+                troops: 0,
+                police: 0,
+            }]
+        );
+
+        choose(&mut game, "train:place:cancel");
+        assert_eq!(balance(&game), 6);
+        assert!(game.observe().train.unwrap().paid.is_empty());
+        for action in ["train:select:santiago", "train:place:police:add", confirm] {
+            choose(&mut game, action);
+        }
+        assert_eq!(balance(&game), 4);
+        let preview = offer(&game, "Pay 2 · Train in Camagüey City (0 cubes)").unwrap();
+        assert_eq!(preview.resources, [charge(4, 2)]);
+        choose(&mut game, city);
+        assert_eq!(balance(&game), 2);
+        let resolved = game.observe().train.unwrap().paid;
+        assert_eq!(resolved[0].space, "santiago");
+        assert_eq!(resolved[1..], paid);
+    }
+
+    /// With Cash, even a Province without a Base can wait for a Launder (R 2.3.6).
+    /// Shorter row headings must leave both reversible buttons intact.
+    #[test]
+    fn train_buttons_say_what_comes_next_independently_of_the_row_heading() {
+        let mut start = crate::Start::prepared(5);
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.cash.push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1,
+        });
+        let mut game = start.game().unwrap();
+        for action in ["pass", "directorio:pass", "government:train"] {
+            choose(&mut game, action);
+        }
+        let mut view = game.observe();
+        for (space, button) in [
+            ("camaguey-city", "Train in Camagüey City · choose cubes"),
+            ("las-villas", "Train in Las Villas · pay next"),
+            ("la-habana", "Train in La Habana · pay next"),
+        ] {
+            let choice = view
+                .choices
+                .iter_mut()
+                .find(|c| c.space() == Some(space))
+                .unwrap();
+            assert!(choice.preview.is_none());
+            choice.label = "Train here".into();
+            let card = content(&view, space, None).unwrap();
+            assert_eq!(card.rows[0].button.as_deref(), Some(button));
+        }
     }
 
     #[test]

@@ -55,6 +55,34 @@ const CUBES_GONE: &str = "The cubes chosen for this Base exchange are not all th
 const MAX_NON_CASINO_BASES: u8 = 2;
 pub(super) const LIMITED_POLICY: &str = "local policy, #215, #521, #530";
 
+/// What selecting a space does before any follow-up (R 3.2.1, 2.3.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrainSelection {
+    ChooseCubes,
+    /// No cubes to place now, but a Launder could intervene before placement.
+    PayNext,
+    /// Resolve with zero cubes, at the Operation's cost (including a free Train).
+    ResolveNow,
+}
+
+impl TrainSelection {
+    pub(crate) fn label(self, name: &str, effective: bool) -> String {
+        let step = match self {
+            Self::ChooseCubes => "choose cubes",
+            Self::PayNext => "pay next",
+            Self::ResolveNow if effective => "place 0 cubes",
+            Self::ResolveNow => "no effect",
+        };
+        format!("Train in {name} · {step}")
+    }
+}
+
+impl Choice {
+    pub(super) fn resolves_train_space(&self) -> bool {
+        self.action() == PLACE_CONFIRM || self.train_selection == Some(TrainSelection::ResolveNow)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrainResolution {
@@ -588,21 +616,14 @@ impl Game {
         choice
     }
 
-    pub(super) fn train_select_commits_immediately(&self, action: &str) -> bool {
-        let Some(space_id) = action.strip_prefix(SELECT_PREFIX) else {
-            return false;
-        };
-        let Some(space) = self.spaces.iter().find(|s| s.id == space_id) else {
-            return false;
-        };
-        !self.train_select_asks(space)
-    }
-
-    /// Whether choosing `space` asks for more before it is paid for and resolved: which cubes
-    /// it places, or whether a Launder comes between the two (R 2.3.6), which could give a
-    /// Province its Base.
-    fn train_select_asks(&self, space: &Space) -> bool {
-        self.train_places_cubes(space) || self.launder_possible()
+    fn train_selection(&self, space: &Space) -> TrainSelection {
+        if self.train_places_cubes(space) {
+            TrainSelection::ChooseCubes
+        } else if self.launder_possible() {
+            TrainSelection::PayNext
+        } else {
+            TrainSelection::ResolveNow
+        }
     }
 
     /// Whether Train may place cubes in `space`, and some are Available (R 3.2.1).
@@ -615,8 +636,8 @@ impl Game {
         action.starts_with(BASE_MIX_PREFIX) && !action.contains(":h:")
     }
 
-    pub(super) fn train_notes(&self, after: &Game, action: &str) -> Option<Vec<String>> {
-        if action == PLACE_CONFIRM || self.train_select_commits_immediately(action) {
+    pub(super) fn train_notes(&self, after: &Game, choice: &Choice) -> Option<Vec<String>> {
+        if choice.resolves_train_space() {
             let cost = after.coin_cost();
             let balance = after.resources[FACTION.index()];
             if after.operations.free() {
@@ -649,6 +670,7 @@ impl Game {
             }
             return Some(notes);
         }
+        let action = choice.action();
         if Self::base_mix_commits_immediately(action) || action == BASE_COMMIT {
             return Some(vec![
                 "R 3.2.1, 1.4.2: replaces 2 Government cubes with 1 Available Government Base; closes further spaces and Civic Action.".into(),
@@ -728,14 +750,6 @@ impl Game {
         )
     }
 
-    fn train_space_is_effective(&self, space: &Space) -> bool {
-        let can_place = can_place_cubes_in(space)
-            && (self.available_govt(Kind::Troops) > 0 || self.available_govt(Kind::Police) > 0);
-        let can_base = base_exchange_block(space, self.available_govt(Kind::Base)).is_none();
-        let can_civic = civic_action_block(space).is_none();
-        can_place || can_base || can_civic
-    }
-
     pub(super) fn train_choices(&self) -> Vec<Choice> {
         if let Some(choices) = self.transfer_choices() {
             return choices;
@@ -784,17 +798,11 @@ impl Game {
                     && train.paid.iter().all(|p| p.space != space.id)
             })
             .map(|space| {
-                let effective = self.train_space_is_effective(space);
-                let places = self.train_places_cubes(space);
-                let label = if places {
-                    format!("Train in {} · choose cubes", space.name)
-                } else if self.train_select_asks(space) {
-                    format!("Train in {} · pay next", space.name)
-                } else if effective {
-                    format!("Train in {} · place 0 cubes", space.name)
-                } else {
-                    format!("Train in {} · no effect", space.name)
-                };
+                let selection = self.train_selection(space);
+                let places = selection == TrainSelection::ChooseCubes;
+                let effective = places
+                    || base_exchange_block(space, self.available_govt(Kind::Base)).is_none()
+                    || civic_action_block(space).is_none();
                 let place_note = if places {
                     format!(
                         "May place up to {} Available cubes ({avail_t} Troops, {avail_p} Police Available).",
@@ -827,13 +835,14 @@ impl Game {
                 let mut choice = self
                     .offer(
                         &format!("{SELECT_PREFIX}{}", space.id),
-                        label,
+                        selection.label(&space.name, effective),
                         funded,
                         "R 3.1, 3.2.1, 6.3.1",
                         explanation,
                     )
                     .at(&space.id, effective)
                     .stopped_by_cost(!funded && !transfer_helps);
+                choice.train_selection = Some(selection);
                 if !funded && transfer_helps {
                     choice.needs_transfer();
                 }
@@ -1476,7 +1485,7 @@ impl Game {
             return Some("Train · free".into());
         }
         if choice.supported {
-            if self.train_places_cubes(space) {
+            if choice.train_selection == Some(TrainSelection::ChooseCubes) {
                 return Some(format!("Train · pay {}", resources(self.coin_cost())));
             }
             if choice.site.as_ref().is_some_and(|site| site.effect) {
@@ -1615,7 +1624,7 @@ impl Game {
                 "Train selects Provinces or Cities, not economic centers (R 3.2.1).".into(),
             );
         }
-        if self.train_select_asks(space) {
+        if self.train_selection(space) != TrainSelection::ResolveNow {
             let train = self.operations.train_mut().ok_or("Train is not open.")?;
             train.phase = TrainPhase::PlacingCubes {
                 space: space_id.to_owned(),

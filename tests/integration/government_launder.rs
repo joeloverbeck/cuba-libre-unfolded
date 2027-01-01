@@ -326,6 +326,56 @@ fn an_assault_pays_for_a_space_launders_and_then_resolves_it() {
     );
 }
 
+/// Las Villas starts with 3 Troops and no Base. A free Train can give it a Base
+/// after the first Train pays but before it places cubes (R 2.3.6, 3.2.1).
+#[test]
+fn a_train_that_could_place_no_cubes_resumes_at_a_new_base_without_paying_twice() {
+    let mut played = playing(with_cash_in_havana(&[]));
+    let before = resources(&played);
+    let select = "train:select:las-villas";
+    let cancel = "train:place:cancel";
+    let confirm = "train:place:confirm";
+    let add = "train:place:troops:add";
+    played.play(&["government:train", select]);
+    assert_eq!(resources(&played), before);
+    assert!(!is_offered(&played, add));
+    played.play(&[cancel]);
+    assert_eq!(resources(&played), before);
+    played.play(&[select]);
+    let mut ordinary = played.clone();
+    ordinary.play(&[confirm]);
+    assert_eq!(resources(&ordinary), before - 2);
+
+    played.play(&["launder"]);
+    assert_eq!(resources(&played), before - 2);
+    played.play(&["government:train", select]);
+    assert_eq!(played.now().train.as_ref().unwrap().paid[0].paid, 0);
+    played.play(&[
+        "train:followup:base",
+        "train:base:space:las-villas",
+        "train:base:mix:2t",
+        "train:finish",
+    ]);
+    assert!(!is_offered(&played, cancel));
+    assert!(
+        offered(&played, confirm)
+            .preview
+            .as_ref()
+            .unwrap()
+            .resources
+            .is_empty()
+    );
+    played.play(&[add, confirm]);
+    assert_eq!(resources(&played), before - 2);
+    assert_eq!(count(&played, "las-villas", TROOPS), 2);
+    let paid = &played.now().train.as_ref().unwrap().paid;
+    assert_eq!(paid.len(), 1);
+    assert_eq!(
+        (paid[0].space.as_str(), paid[0].paid, paid[0].troops),
+        ("las-villas", 2, 1)
+    );
+}
+
 /// Train pays for Havana, a free Train there places 4 more cubes, and the first one then places
 /// its own (R 2.3.6 lets a free Operation repeat the type and the space; R 3.2.1 "up to 4 cubes").
 #[test]
