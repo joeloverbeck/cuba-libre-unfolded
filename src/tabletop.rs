@@ -2762,9 +2762,12 @@ mod tests {
     }
 
     /// #905: Syndicate piece-management notices (`close-casino`, `remove`, and `done-removal`)
-    /// name the active Operation from `Observation::active_operation` (March, Terror, Rally,
-    /// Construct — ordinary, Paid Limited, and Laundered Free Limited) while preserving
-    /// Manifesto, Card 17 free Rally, and pending Event wording (R 1.4.1, 1.4.5, 3.3.2, 3.3.4).
+    /// name the active Operation from `Observation::active_operation` across ordinary and Paid
+    /// Limited March, Terror, Rally, and Construct, plus Laundered Free Limited Terror and Rally
+    /// (including plain and Cash-holding Guerrilla returns in March and Terror), while preserving
+    /// Card 17 pre-Rally Events, Card 17 executor removal during 26July's free Rally, Card 20
+    /// *The Twelve* (shaded), and Card 21 *Fangio* (unshaded and shaded) (R 1.4.1, 1.4.5, 3.3.2,
+    /// 3.3.4; Manifesto is covered by `syndicate_s_piece_notices_during_the_manifesto_name_it`).
     #[test]
     fn syndicate_piece_management_notices_name_the_active_operation_and_events() {
         let syndicate_start = || {
