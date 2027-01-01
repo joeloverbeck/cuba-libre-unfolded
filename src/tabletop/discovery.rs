@@ -765,10 +765,9 @@ fn operation_menu_labels_are_unified_across_cards_18_to_22() {
     );
 }
 
-/// Only unbuilt Events and the insurgents' Launder have the inspection button (#799).
+/// Only unbuilt Events have the inspection button (#799, #807).
 fn unbuilt(row: &Choice) -> bool {
-    (row.action().starts_with("event") && row.explanation.contains("This build does not play"))
-        || row.action().starts_with("paid-rally:launder:")
+    row.action().starts_with("event") && row.explanation.contains("This build does not play")
 }
 
 /// The pill and the button that `CHOICE.md` ("Refused rows") gives the refused row of a
@@ -781,11 +780,15 @@ fn words_of_a_played_refusal(view: &Observation, row: &Choice) -> Option<(&'stat
     let of_limited = row.explanation.contains("A Limited Operation takes no");
     Some(match row.action() {
         // Nothing is paid for in a Launder's free Operation, and a space that is paid for before
-        // it comes first (#806).
-        "end-assault" | "train:finish"
+        // it comes first (#806, #807).
+        "paid-rally:finish" | "end-assault" | "train:finish" | "end-construct"
+        | "attack:finish"
             if remedy().ends_with(" first") && !remedy().starts_with("Pay") =>
         {
             ("NOT YET", remedy())
+        }
+        "syndicate:limited-operation" if row.refusal == Some(crate::Refusal::Rules) => {
+            unavailable("Construct")
         }
         "launder" if row.explanation.contains("has paid nothing for Garrison") => {
             ("PAY FIRST", "Pay for Garrison first".into())
@@ -1302,8 +1305,9 @@ fn read_what_a_transfer_pays(rows: &mut Payable, game: &Game) {
     if !execution::decision_panel(&view) {
         return;
     }
-    let refused: Vec<&Choice> = choice::panel_rows(&view, &Interface::default())
-        .map(|(row, _)| row)
+    let refused: Vec<&Choice> = choice::rows_and_pieces(&view, &Interface::default())
+        .into_iter()
+        .filter(|row| row.enemy.is_none())
         .filter(|row| !row.supported)
         .filter(|row| !unbuilt(row))
         .collect();
@@ -1443,8 +1447,9 @@ fn a_refused_row_says_why_where_no_walk_goes() {
             "{at}"
         );
         for &(action, words) in rows {
-            let (row, _) = choice::panel_rows(&view, &Interface::default())
-                .find(|(row, _)| row.action() == action)
+            let row = choice::rows_and_pieces(&view, &Interface::default())
+                .into_iter()
+                .find(|row| row.action() == action)
                 .unwrap_or_else(|| panic!("{at}: no row for {action}"));
             assert!(!row.supported, "{at}: {action} is offered");
             let mut ui = Interface::default();
@@ -2141,6 +2146,25 @@ fn presented(view: &Observation, ui: &Interface, choice: &Choice) -> Option<&'st
             let controls = choice::panel_focusable(view, &pinned);
             if controls.iter().any(|(control, _)| *control == choice.id) {
                 return Some("pinned panel row");
+            }
+        }
+        // Layout E gates 2+ Special Activities behind `option:special-activity` (#807).
+        if named("option:special-activity") {
+            let mut in_menu = Interface {
+                seats: ui.seats,
+                ..Interface::default()
+            };
+            choice::activate(&mut in_menu, &Action::ActivityMenu(true));
+            let menu_controls = choice::panel_focusable(view, &in_menu);
+            if menu_controls
+                .iter()
+                .any(|(control, _)| control == &format!("option:{action}"))
+            {
+                choice::activate(&mut in_menu, &Action::Pin(action.to_owned()));
+                let after_pin = choice::panel_focusable(view, &in_menu);
+                if after_pin.iter().any(|(control, _)| *control == choice.id) {
+                    return Some("pinned panel row");
+                }
             }
         }
         let tags = super::profit_tags::focusable(view);
@@ -3186,7 +3210,11 @@ fn drawn_results_are_what_changed_on_the_board() {
             let after = game.observe();
             // A mode may have hidden the list, so what is new is what the last one had not.
             let attacks = action.starts_with("attack:") && action != "attack:finish";
-            if attacks && commit.space().is_some() {
+            if attacks
+                && (commit.space().is_some()
+                    || action.starts_with("attack:roll")
+                    || action.starts_with("attack:ambush"))
+            {
                 attacked = (last.1.clone(), Change::new());
             }
             let mut old = if attacks { &attacked.0 } else { &last.1 }.clone();
@@ -3279,8 +3307,9 @@ fn drawn_results_are_what_changed_on_the_board() {
     // A closed or returned piece stands in no DONE list. The free Rally has its own test.
     every.extend(["close-casino", "remove", "rally"].map(|kind| format!("ON COMMIT {kind}")));
     // What places, moves or returns Cash. No DONE list has a transfer or a returned piece;
-    // Assassinate, paid Rally Base exchange, Sweep and Syndicate's March (Syndicate starts with no
-    // Guerrillas on the map) have their own worked test below.
+    // Assassinate, Kidnap ransom, paid Rally Base exchange, Sweep, Syndicate's March (Syndicate
+    // starts with no Guerrillas on the map), and insurgent Launder have their own worked test
+    // below.
     for kind in [
         "fangio",
         "profit",
@@ -3295,7 +3324,6 @@ fn drawn_results_are_what_changed_on_the_board() {
         "attack",
         "bribe",
         "infiltrate",
-        "kidnap",
         "the-twelve",
         "26July's March",
         "Directorio's March",
@@ -3768,6 +3796,106 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
         explore::choose(&mut air_strike_cash, action);
     }
 
+    let mut kidnap_cash = Game::opening();
+    kidnap_cash.resources[Faction::M26.index()] = 5;
+    kidnap_cash
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "santiago")
+        .unwrap()
+        .cash
+        .push(crate::CashHolder {
+            faction: Faction::Government,
+            kind: crate::Kind::Troops,
+            state: crate::State::Ordinary,
+            cash: 1,
+        });
+    for action in ["terror", "kidnap"] {
+        explore::choose(&mut kidnap_cash, action);
+    }
+
+    // #807: Syndicate Rally → Launder → free Limited March spends 1 Cash and moves with remaining
+    // Cash; 26July Terror → Launder → free Limited Terror in the same space keeps the earlier
+    // Terror's recorded level and draws only the Launder and the free Terror.
+    let mut syndicate_launder_march_start = Start {
+        current_card: 17,
+        draw_deck: vec![1],
+        ..Start::standard(1)
+    };
+    syndicate_launder_march_start.resources[Faction::Syndicate.index()] = 10;
+    let pinar = syndicate_launder_march_start
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == "pinar-del-rio")
+        .unwrap();
+    pinar.pieces.push(crate::Group {
+        faction: Faction::Syndicate,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        count: 1,
+    });
+    pinar.cash.push(crate::CashHolder {
+        faction: Faction::Syndicate,
+        kind: crate::Kind::Guerrilla,
+        state: crate::State::Underground,
+        cash: 2,
+    });
+    let mut syndicate_launder_march = syndicate_launder_march_start.game().unwrap();
+    for action in [
+        "pass",
+        "directorio:pass",
+        "government:pass",
+        "syndicate:rally",
+        "paid-rally:havana:place:1",
+        "launder",
+        "syndicate:march",
+        "march:origin:pinar-del-rio",
+        "march:destination:ec-pinar-la-habana",
+        "march:group:1:0:cash:2:0",
+    ] {
+        explore::choose(&mut syndicate_launder_march, action);
+    }
+
+    let mut m26_launder_terror = Game::opening();
+    m26_launder_terror.resources[Faction::M26.index()] = 5;
+    {
+        let sierra = m26_launder_terror
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "sierra-maestra")
+            .unwrap();
+        sierra.pieces.push(crate::Group {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            count: 2,
+        });
+        sierra.cash.push(crate::CashHolder {
+            faction: Faction::M26,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+        m26_launder_terror
+            .available
+            .iter_mut()
+            .find(|g| {
+                g.faction == Faction::M26
+                    && g.kind == crate::Kind::Guerrilla
+                    && g.state == crate::State::Underground
+            })
+            .unwrap()
+            .count -= 2;
+    }
+    for action in [
+        "terror",
+        "terror:sierra-maestra:opposition",
+        "launder",
+        "terror",
+    ] {
+        explore::choose(&mut m26_launder_terror, action);
+    }
+
     for (mut game, action) in [
         (rally, "rally:sierra-maestra:place:4"),
         (assassinate, "directorio:assassinate:cash:remove"),
@@ -3784,6 +3912,12 @@ fn a_free_rally_and_an_assassinated_cash_holder_are_drawn_as_they_changed() {
             "garrison:assault:ec-oriente-sierra:m26=1",
         ),
         (air_strike_cash, "air-strike:cash:remove"),
+        (
+            kidnap_cash,
+            "kidnap:ransom:government:troops:1:to:26july:underground",
+        ),
+        (syndicate_launder_march, "march:finish"),
+        (m26_launder_terror, "terror:sierra-maestra:neutral"),
     ] {
         let before = game.observe();
         let id = format!("{}:{action}", before.revision);

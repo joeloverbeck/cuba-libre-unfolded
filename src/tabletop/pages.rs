@@ -421,7 +421,7 @@ mod tests {
             (
                 "Sweep of 10",
                 &|| each(swept(opening(), 10), "sweep:activate:"),
-                &[15, 5],
+                &[20],
             ),
             (
                 "Sweep of 15",
@@ -465,10 +465,10 @@ mod tests {
         sound(&[
             ("1 holder", &|| with_cash(1), &[15, 15, 1]),
             ("2 holders", &|| with_cash(2), &[15, 15, 1]),
-            ("3 holders", &|| with_cash(3), &[13, 13, 5]),
-            ("4 holders", &|| with_cash(4), &[11, 11, 9]),
-            ("the longest list, with 4 holders", &longest, &[15, 15, 6]),
-            ("the fullest panel, with 4 holders", &fullest, &[9, 9, 9, 8]),
+            ("3 holders", &|| with_cash(3), &[15, 15, 1]),
+            ("4 holders", &|| with_cash(4), &[15, 15, 1]),
+            ("the longest list, with 4 holders", &longest, &[14, 14, 8]),
+            ("the fullest panel, with 4 holders", &fullest, &[13, 13, 9]),
         ]);
     }
 
@@ -698,75 +698,69 @@ mod tests {
         let positions: &[(Split, [Pages; 2])] = &[
             (
                 (M26, Cash::Cubes(4), 1, None, 14),
-                [[&[2], &[11, 3]], [&[2], &[8, 6]]],
+                [[&[2], &[8, 6]], [&[2], &[5, 5, 4]]],
             ),
             (
                 (M26, Cash::Cubes(4), 7, None, 8),
-                [[&[6, 2], &[6, 2]], [&[4, 4], &[5, 3]]],
+                [[&[4, 4], &[5, 3]], [&[3, 3, 2], &[3, 3, 2]]],
             ),
             (
                 (M26, Cash::Cubes(4), 9, None, 2),
-                [[&[10], &[2]], [&[8, 2], &[2]]],
+                [[&[8, 2], &[2]], [&[5, 5], &[2]]],
             ),
             (
                 (M26, Cash::Cubes(4), 13, None, 2),
-                [[&[11, 3], &[2]], [&[8, 6], &[2]]],
+                [[&[8, 6], &[2]], [&[5, 5, 4], &[2]]],
             ),
             (
                 (Directorio, Cash::Cubes(4), 12, None, 2),
-                [[&[11, 2], &[2]], [&[8, 5], &[2]]],
+                [[&[8, 5], &[2]], [&[5, 5, 3], &[2]]],
             ),
             (
                 (Directorio, Cash::Cubes(2), 12, None, 2),
-                [[&[13], &[2]], [&[11, 2], &[2]]],
+                [[&[13], &[2]], [&[9, 4], &[2]]],
             ),
             (
                 (M26, Cash::Tallest(M26), 8, None, 2),
-                [[&[7, 2], &[2]], [&[9], &[2]]],
+                [[&[4, 4, 1], &[2]], [&[9], &[2]]],
             ),
             (
                 (Directorio, Cash::Tallest(Directorio), 9, None, 2),
-                [[&[7, 3], &[2]], [&[10], &[2]]],
+                [[&[4, 4, 2], &[2]], [&[10], &[2]]],
             ),
             (
                 (M26, Cash::Tallest(Directorio), 7, None, 2),
-                [[&[8], &[2]], [&[6, 2], &[2]]],
+                [[&[8], &[2]], [&[4, 4], &[2]]],
             ),
-            (
-                (Syndicate, Cash::Cubes(4), 4, None, 2),
-                [[&[5], &[2]], [&[3, 2], &[2]]],
-            ),
-            (
-                (Syndicate, Cash::Cubes(4), 1, None, 5),
-                [[&[2], &[5]], [&[2], &[3, 2]]],
-            ),
+            ((Syndicate, Cash::Cubes(4), 4, None, 2), whole([&[5], &[2]])),
+            ((Syndicate, Cash::Cubes(4), 1, None, 5), whole([&[2], &[5]])),
             (
                 (Syndicate, Cash::Tallest(Syndicate), 1, None, 3),
                 whole([&[2], &[3]]),
             ),
             (
                 (Directorio, Cash::Tallest(M26), 7, None, 2),
-                [[&[8], &[2]], [&[6, 2], &[2]]],
+                [[&[8], &[2]], [&[4, 4], &[2]]],
             ),
             (
                 (Syndicate, Cash::Tallest(Directorio), 2, None, 4),
-                [[&[3], &[4]], [&[1, 1, 1], &[2, 2]]],
+                [[&[3], &[4]], [&[3], &[2, 2]]],
             ),
             (
                 (Syndicate, Cash::Tallest(Directorio), 4, None, 2),
-                [[&[5], &[2]], [&[2, 2, 1], &[2]]],
+                whole([&[5], &[2]]),
             ),
             (
                 (M26, Cash::Cubes(4), 13, Some("infiltrate"), 2),
-                [[&[15], &[2]], [&[12, 3], &[2]]],
+                [[&[11, 4], &[2]], [&[8, 7], &[2]]],
             ),
             (
                 (Directorio, Cash::Cubes(4), 13, Some("subvert"), 2),
-                [[&[15], &[2]], [&[12, 3], &[2]]],
+                [[&[11, 4], &[2]], [&[8, 7], &[2]]],
             ),
             (
                 (M26, Cash::Tallest(Directorio), 10, Some("infiltrate"), 3),
-                [[&[12], &[3]], [&[10, 2], &[3]]],
+                [[&[9, 3], &[3]], [&[6, 6], &[3]]],
             ),
             (
                 (Syndicate, Cash::Tallest(Directorio), 4, Some("profit"), 2),
@@ -846,6 +840,30 @@ mod tests {
             }
             wrong
         });
+    }
+
+    /// #807 (Layout E): Syndicate's worst-case March (4 Cash holders + moved + planned + 3
+    /// Special Activities + Launder) fits strictly above the seat cards for both person and agent
+    /// in the main panel and inside the Special Activity submenu.
+    #[test]
+    fn layout_e_syndicate_march_with_launder_and_submenu_fits_above_seat_cards() {
+        let game = partly_moved(
+            march_beside(Faction::Syndicate, Cash::Tallest(Faction::Directorio)),
+            2,
+        );
+        let game = with_plan(game, "march", 4);
+        let view = game.observe();
+        let mut wrong = vec![];
+        for (who, mut ui) in seatings(&view) {
+            if let Some(extents) = choice::over_the_seat_cards(&view, &ui) {
+                wrong.push(format!("{who} main: {extents}"));
+            }
+            ui.choice.activity_menu = true;
+            if let Some(extents) = choice::over_the_seat_cards(&view, &ui) {
+                wrong.push(format!("{who} activity_menu: {extents}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// While both lists turn pages, each keeps its page when the other one turns, and a planned
@@ -1012,13 +1030,30 @@ mod tests {
         };
         let planned = app.world_mut().spawn(line).id();
         let drawn = app.world_mut().spawn(DoneLines).id();
-        let mut lengths = vec![];
+        let newest_done = done(&view, app.world().resource::<Interface>())[0].clone();
+        let first_plan = plan(&view, app.world().resource::<Interface>());
+        let mut states = vec![];
         for (over, notch) in [(planned, -1.), (drawn, 1.), (planned, 1.), (drawn, -1.)] {
             let ui = wheel_over(&mut app, over, notch);
             assert!(ui.choice.takes_wheel);
-            lengths.push([done(&view, ui)[0].len(), plan(&view, ui).len()]);
+            let done_now = done(&view, ui)[0].clone();
+            let plan_now = plan(&view, ui);
+            states.push((
+                done_now == newest_done,
+                plan_now == first_plan,
+                done_now.len(),
+                plan_now.len(),
+            ));
         }
-        assert_eq!(lengths, [[6, 2], [2, 2], [2, 6], [6, 6]]);
+        assert_eq!(
+            states,
+            [
+                (true, false, 4, 3),
+                (false, false, 4, 3),
+                (false, true, 4, 5),
+                (true, true, 4, 5),
+            ]
+        );
     }
 
     /// The wheel turns DONE's pages where the pointer is on its lines, one page to a notch, and a

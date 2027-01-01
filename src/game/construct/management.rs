@@ -173,7 +173,7 @@ impl Game {
     /// the change must leave an affordable March move (local policy). `None` outside that March.
     pub(in crate::game) fn march_management_refusal(&self, action: &str) -> Option<Said> {
         let march = self.operations.march()?;
-        if march.faction() != SYNDICATE || march.has_moved() {
+        if march.faction() != SYNDICATE || march.has_moved() || march.has_paid_ahead() {
             return None;
         }
         let mut after = self.clone();

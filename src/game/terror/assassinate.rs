@@ -3,7 +3,7 @@ use crate::game::results::target_label;
 
 const FACTION: Faction = Faction::Directorio;
 
-pub(in crate::game) const OPEN: &str = "directorio:assassinate";
+pub(crate) const OPEN: &str = "directorio:assassinate";
 pub(in crate::game) const PREFIX: &str = "directorio:assassinate:";
 const RULE: &str = "R 1.4.5, 4.1, 4.4.3";
 const CANCEL: &str = "directorio:assassinate:cancel";
@@ -160,6 +160,11 @@ impl Game {
     }
 
     pub(super) fn assassinate_offer(&self, terror: Option<&Terror>, limited: bool) -> Choice {
+        if terror.is_some()
+            && let Some(refused) = self.closed_by_launder(OPEN, "Assassinate · Special Activity")
+        {
+            return refused;
+        }
         let available = terror
             .filter(|t| t.assassination().is_none() && !limited)
             .is_some_and(|t| {

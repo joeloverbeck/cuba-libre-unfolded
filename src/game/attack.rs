@@ -144,7 +144,7 @@ impl AttackedSpace {
     /// Guerrilla placed, each kind of change on a line of its own.
     #[cfg(feature = "tabletop")]
     pub(super) fn done(&self, faction: Faction, name: &str) -> ResultItem {
-        let paid = format!("paid {}", self.paid);
+        let paid = payment::paid_brief(self.paid);
         let Some(result) = &self.result else {
             return ResultItem::new(format!("{name} · {paid}"));
         };
@@ -379,6 +379,9 @@ impl Game {
     }
 
     pub(super) fn attack_back_choice(&self, attack: &Attack) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice("back-to-choice");
+        }
         let mut back = self.offer(
             "back-to-choice",
             "Back to the action choice",
@@ -404,6 +407,8 @@ impl Game {
             .any(|at| at.id == space.id)
         {
             "No enemy piece".into()
+        } else if self.operations.free() {
+            "Attack · free".into()
         } else if self.resources[attack.faction.index()] < COST {
             "Attack costs 1 Resource".into()
         } else {
@@ -432,7 +437,9 @@ impl Game {
     /// The next space, or Finish.
     fn attack_space_choices(&self, attack: &Attack) -> Vec<Choice> {
         let faction = attack.faction;
-        let funded = self.resources[faction.index()] >= COST;
+        let free = self.operations.free();
+        let cost = if free { 0 } else { COST };
+        let funded = self.resources[faction.index()] >= cost;
         let limited = self.operations.limited();
         let mut choices = vec![];
         let spaces = self
@@ -443,6 +450,10 @@ impl Game {
             let ambush = !attack.ambushed() && underground(space, faction) > 0;
             let said = if !funded {
                 format!("Attack in {name} costs 1 Resource.")
+            } else if free {
+                format!(
+                    "Attack in {name} for free (R 3.1.2), the one space of a Limited Operation, and roll there. It takes no Special Activity (R 2.3.5)."
+                )
             } else if limited {
                 format!(
                     "Pay 1 Resource to Attack in {name}, the one space of a Limited Operation, and roll there. It takes no Special Activity (R 2.3.5)."
@@ -461,7 +472,7 @@ impl Game {
                     said,
                 )
                 .refused_as(Refusal::Rules);
-            if !funded && self.balance_after_transfers(faction) >= COST {
+            if !funded && self.balance_after_transfers(faction) >= cost {
                 pay.needs_transfer();
             }
             let unpayable = !funded && pay.remedies.is_empty();
@@ -470,9 +481,15 @@ impl Game {
         let mut finish = self.finish_attack_choice(attack);
         let reachable = |pay: &Choice| pay.supported || !pay.remedies.is_empty();
         if !finish.supported && choices.iter().any(reachable) {
-            finish.remedies.push(PAY_FIRST.into());
+            let remedy = if free {
+                "Attack 1 space first"
+            } else {
+                PAY_FIRST
+            };
+            finish.remedies.push(remedy.into());
         }
         choices.push(finish);
+        choices.extend(self.launder_offer());
         if !self.operations.committed() {
             choices.push(self.attack_back_choice(attack));
         }
@@ -480,16 +497,26 @@ impl Game {
     }
 
     fn finish_attack_choice(&self, attack: &Attack) -> Choice {
+        let free = self.operations.free();
         if attack.spaces.is_empty() {
-            return self
-                .offer(
-                    FINISH,
-                    "Finish Attack",
-                    false,
-                    NEEDS_A_SPACE_RULE,
-                    format!("Pay for a space on the map and resolve the Attack there before finishing ({NEEDS_A_SPACE})."),
+            let (refusal, rule, said) = if free {
+                (
+                    Refusal::EarlierStep,
+                    "R 2.3.5, 2.3.6",
+                    "Attack 1 space on the map and resolve it before finishing.".into(),
                 )
-                .refused_as(Refusal::PayFirst);
+            } else {
+                (
+                    Refusal::PayFirst,
+                    NEEDS_A_SPACE_RULE,
+                    format!(
+                        "Pay for a space on the map and resolve the Attack there before finishing ({NEEDS_A_SPACE})."
+                    ),
+                )
+            };
+            return self
+                .offer(FINISH, "Finish Attack", false, rule, said)
+                .refused_as(refusal);
         }
         let name = attack.faction.name();
         let finishing = self.finishing();
@@ -497,6 +524,18 @@ impl Game {
             1 => format!("in {}", self.space_named(&attack.spaces[0].space).name),
             n => format!("in {n} spaces"),
         };
+        if free {
+            return self.offer(
+                FINISH,
+                "Finish Attack",
+                true,
+                finishing.rule(),
+                format!(
+                    "Free Attack {spaces} complete. {}",
+                    finishing.records(self.current_card)
+                ),
+            );
+        }
         let ambush = if attack.ambushed() {
             ", with Ambush"
         } else {
@@ -566,7 +605,13 @@ impl Game {
             format!("Activate every {name} Guerrilla in {at}. {odds} After that, a 1 {goods}"),
         );
         let mut choices = vec![roll];
+        if let Some(refused) = self.closed_by_launder(AMBUSH, "Ambush") {
+            choices.push(refused);
+            choices.extend(self.launder_offer());
+            return choices;
+        }
         if attack.ambushed() {
+            choices.extend(self.launder_offer());
             return choices;
         }
         let refusal = if self.operations.limited() {
@@ -596,6 +641,7 @@ impl Game {
                     format!("Activate 1 Underground {name} Guerrilla{which} in {at} only. The Attack succeeds without a roll and {takes}, then {goods}"),
                 )
             }));
+            choices.extend(self.launder_offer());
             return choices;
         };
         let mut ambush = self
@@ -610,6 +656,7 @@ impl Game {
             ambush = ambush.after_step("Ambush in another space");
         }
         choices.push(ambush);
+        choices.extend(self.launder_offer());
         choices
     }
 
@@ -757,11 +804,12 @@ impl Game {
             _ if let Some(target) = action.strip_prefix(REMOVE) => self.take_target(target)?,
             _ => {
                 let id = action.strip_prefix(PREFIX).ok_or("Unknown choice.")?;
-                self.operations.pay(COST, &mut self.resources);
+                let paid = if self.operations.free() { 0 } else { COST };
+                self.operations.pay(paid, &mut self.resources);
                 let attack = self.operations.attack_mut().ok_or(NOT_OPEN)?;
                 attack.spaces.push(AttackedSpace {
                     space: id.to_owned(),
-                    paid: COST,
+                    paid,
                     result: None,
                 });
                 return Ok(());

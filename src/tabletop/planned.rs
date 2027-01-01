@@ -1353,18 +1353,19 @@ pub(super) mod tests {
         let cubes = &[troops, police][..];
         let mut wrong = vec![];
         for (operation, held, seating, tall, min_shown) in [
-            // Garrison and Sweep list 8 rows, Launder among them (#806), so a page line leaves one
-            // group fewer.
+            // Garrison and Sweep fold their 3 Special Activities + Launder into Layout E's
+            // sectioned cards (#807), leaving at least 3–4 planned groups beside Cash transfers.
             ("garrison", [both, both], person, 218.5, 3),
             ("garrison", others, agent, 154.8, 4),
             ("sweep", [both, both], person, 218.5, 3),
             ("sweep", others, agent, 154.8, 4),
             ("march", [both, both], person, 218.5, 5),
             ("march", [cubes, cubes], agent, 169.6, 5),
-            // Syndicate holds 6 Guerrillas total (R 1.4.1) and ordinary March lists 8 rows, as
-            // Profit, Muscle, Bribe and Move before Special Activity stand together. Beside the tallest Cash transfers every layout still ends above the
-            // seat cards: 4 of 4 bare groups with 2 Syndicate Cash holders (person), 4 of 5 with 1
-            // Syndicate Cash holder (person), and 4 of 6 on page 1 when an agent decides.
+            // Syndicate holds 6 Guerrillas total (R 1.4.1); under Layout E (#807), ordinary March
+            // groups Profit/Muscle/Bribe + Launder into the sectioned cards above Table Actions.
+            // Beside the tallest Cash transfers every layout still ends above the seat cards: 4 of
+            // 4 bare groups with 2 Syndicate Cash holders (person), 4 of 5 with 1 Syndicate Cash
+            // holder (person), and 4 of 6 on page 1 when an agent decides.
             ("syndicate:march", [both_syn, both_syn], person, 218.5, 4),
             ("syndicate:march", [both_syn, cubes], person, 203.7, 4),
             ("syndicate:march", [cubes, cubes], agent, 169.6, 4),

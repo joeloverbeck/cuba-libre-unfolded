@@ -18,7 +18,7 @@ use super::emblems::{self, Naming};
 use super::highlights::Targeting;
 use super::lettering::{self, Column, Italic};
 use super::pages::{self, Page, Turn};
-use super::palette::{INK, PAPER, QUIET};
+use super::palette::{DESK, INK, PAPER, PRIMARY, QUIET, RULE};
 use super::pieces::{self, Body, Setting};
 use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit, said};
@@ -151,6 +151,45 @@ pub(super) mod fig {
     pub const ROWS_GAP: f32 = 43.2;
 }
 
+/// Layout E · Sectioned rows with either/or Special Activity & Launder cards
+/// (`art/proposals/syndicate-march-launder/syndicate-march-launder.figcraft`,
+/// frame `E · Either-or SA and Launder cards`, selected by the owner 2027-01-01 for #807).
+pub(super) mod layout_e {
+    use super::fig;
+
+    pub const HEADING_SIZE: f32 = 26.;
+    pub const HEADING_SPACING: f32 = 2.;
+    pub const SECTION_GAP: f32 = 24.;
+    pub const HEADING_TO_CONTENT: f32 = 42.;
+    pub const CARD_GAP: f32 = 18.;
+    pub const CARD_W: f32 = (fig::ROW_W - CARD_GAP) / 2.;
+    pub const CARD_H: f32 = 108.;
+    pub const CARD_RADIUS: f32 = 6.;
+    pub const CARD_BORDER: f32 = 2.7;
+    pub const CARD_QUIET_BORDER: f32 = 2.;
+    pub const CARD_ACTIVE_BORDER: f32 = 4.05;
+    pub const CARD_ACTIVE_BAR_W: f32 = 10.8;
+    pub const CARD_PAD_X: f32 = 32.;
+    pub const CARD_PAD_RIGHT: f32 = 20.;
+    pub const CARD_TITLE_TOP: f32 = 14.;
+    pub const CARD_TITLE_SIZE: f32 = 40.5;
+    pub const CARD_SUB_TOP: f32 = 61.;
+    pub const CARD_SUB_SIZE: f32 = 31.;
+    pub const CARD_PILL_W: f32 = 230.;
+    pub const CARD_PILL_H: f32 = 44.;
+    pub const CARD_PILL_TOP: f32 = 14.;
+    pub const CARD_PILL_TEXT_TOP: f32 = 6.5;
+    pub const CARD_PILL_SIZE: f32 = 24.;
+    pub const CARD_PILL_SPACING: f32 = 1.5;
+    pub const CARD_PILL_RADIUS: f32 = 22.;
+    pub const CARD_TITLE_PILL_GAP: f32 = 12.;
+
+    /// Option name (without the `option:` prefix) of the Special Activity gate card/row.
+    pub const SPECIAL_ACTIVITY: &str = "special-activity";
+    /// Option name (without the `option:` prefix) of the submenu's Back row.
+    pub const SPECIAL_ACTIVITY_BACK: &str = "special-activity:back";
+}
+
 /// The briefing tag's text column, between its paddings, in frame units.
 pub(super) const TAG_TEXT_W: f32 = fig::TAG_W - fig::PAD[1] - fig::PAD[3];
 /// A briefing value, broken where its drawn line is full (#356). Its faction names
@@ -270,6 +309,9 @@ pub(super) struct State {
     pub planned: planned::State,
     /// The page of a long DONE list, counted back from its newest.
     pub done: usize,
+    /// Whether Layout E's Special Activity submenu is open in the panel (#807). Pure presentation
+    /// state: commits nothing and is not saved.
+    pub activity_menu: bool,
     /// The pointer is on a list that turns pages, so the wheel turns them and leaves the map
     /// alone ([`pages::wheel`]).
     pub takes_wheel: bool,
@@ -281,6 +323,7 @@ impl State {
         self.focus = None;
         self.cash_send.clear();
         self.done = 0;
+        self.activity_menu = false;
         self.planned.decided(view);
     }
     /// An agent's decision committed: while an agent decides, what the human pinned and focused
@@ -289,6 +332,9 @@ impl State {
     /// transfer), any pin no longer offered goes.
     pub fn agent_decided(&mut self, after: &Observation, human_decides: bool) {
         self.done = 0;
+        if !has_activity_gate(after) {
+            self.activity_menu = false;
+        }
         // A planned group is pinned by its place, which another group may have taken.
         if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
@@ -772,18 +818,6 @@ fn fangio_unshaded_open(view: &Observation) -> bool {
 const FANGIO_UNSHADED_READING: &str = "Cities are on the map; click one to preview.";
 const FANGIO_SHADED_READING: &str = "Casino spaces are on the map; click one to inspect.";
 
-fn launder_reading_line(owner: Faction) -> String {
-    MAP_LINE
-        .lines(
-            &format!(
-                "Rally payments closed · {} decides Launder (R 2.3.6).",
-                owner.name()
-            ),
-            &[false; 4],
-        )
-        .join("\n")
-}
-
 fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> String {
     if !agent {
         return line.words.clone();
@@ -806,17 +840,13 @@ fn panel_line_content(view: &Observation, agent: bool, line: &PanelLine) -> Stri
             )
             .join("\n");
     }
-    match line.name.as_str() {
-        "rally-launder-line" => return launder_reading_line(view.owner),
-        "free-rally-map-line" => {
-            return MAP_LINE
-                .lines(
-                    "Qualifying Base spaces are on the map; click one to inspect.",
-                    &[false; 4],
-                )
-                .join("\n");
-        }
-        _ => {}
+    if line.name == "free-rally-map-line" {
+        return MAP_LINE
+            .lines(
+                "Qualifying Base spaces are on the map; click one to inspect.",
+                &[false; 4],
+            )
+            .join("\n");
     }
     if line.name == "fangio-map-line" {
         let reading = if view.fangio_shaded.is_some() {
@@ -906,7 +936,7 @@ fn has_twelve_target(view: &Observation) -> bool {
 pub(super) fn shown_rally(view: &Observation) -> Option<&crate::PaidRallyView> {
     view.paid_rally
         .as_ref()
-        .filter(|rally| rally.payment_open() || rally.launder_pending)
+        .filter(|rally| rally.payment_open())
 }
 
 /// Whether the panel is past the action menu, so that its rows stand close together with no
@@ -950,23 +980,560 @@ pub(super) fn sections(view: &Observation) -> Vec<(&'static str, f32, String)> {
         .collect()
 }
 
-/// The panel's option rows, each with its top. The planned groups and the enemy pieces to remove
-/// are no rows: they stand in their own lists above ([`planned::list`], [`enemy_pieces`]). Nor are
-/// the Cash transfers, which stand below them ([`transfers`]).
+/// Visual placement of the panel's option controls: standard rows, Layout E section headings and
+/// either/or Special Activity & Launder cards, or the Special Activity submenu. One builder drives
+/// height, paging, focus order, hit boxes, active highlights, fit checks, and rendering.
+struct PanelLayout<'a> {
+    headings: Vec<SectionHeading>,
+    items: Vec<PanelControl<'a>>,
+    bottom: Option<f32>,
+}
+
+struct SectionHeading {
+    part: String,
+    top: f32,
+    words: String,
+    compact: bool,
+}
+
+enum PanelControl<'a> {
+    /// Standard full-width option row (`ROW_X`, `top`, `ROW_W`, `ROW_H`).
+    Row { choice: &'a Choice, top: f32 },
+    /// Layout E two-up card (`rect = [x, y, w, h]`), for Launder or a sole Special Activity.
+    Card {
+        choice: &'a Choice,
+        rect: [f32; 4],
+        title: String,
+        subtitle: String,
+        pill: Option<&'static str>,
+    },
+    /// Layout E Special Activity gate card (when 2+ Special Activities exist beside Launder) or
+    /// full-width gate row (when no Launder card stands beside it).
+    ActivityGate {
+        activities: Vec<&'a Choice>,
+        rect: [f32; 4],
+        is_card: bool,
+        subtitle: String,
+        pill: Option<&'static str>,
+    },
+    /// Full-width "Back to <Operation>" row inside Layout E's Special Activity submenu.
+    ActivityBack { label: String, top: f32 },
+}
+
+impl<'a> PanelLayout<'a> {
+    #[cfg(test)]
+    fn top(&self) -> Option<f32> {
+        let heading = self.headings.iter().map(|h| h.top);
+        let item = self.items.iter().map(|item| match item {
+            PanelControl::Row { top, .. } | PanelControl::ActivityBack { top, .. } => *top,
+            PanelControl::Card { rect, .. } | PanelControl::ActivityGate { rect, .. } => rect[1],
+        });
+        heading.chain(item).reduce(f32::min)
+    }
+}
+
+/// Whether the panel is inside a Special Activity's own mode, rather than its parent Operation's
+/// step menu.
+fn in_special_activity_mode(view: &Observation) -> bool {
+    view.infiltrate_open
+        || view.subvert_open
+        || view.kidnap_open
+        || view.assassinate_phase.is_some()
+        || view.syndicate_activity_mode()
+        || view
+            .transport
+            .as_ref()
+            .is_some_and(crate::TransportView::is_open)
+        || view
+            .air_strike
+            .as_ref()
+            .is_some_and(crate::AirStrikeView::is_open)
+        || view
+            .reprisal
+            .as_ref()
+            .is_some_and(crate::ReprisalView::is_open)
+}
+
+/// Whether `choice` is a Special Activity opener listed inside an open Operation's step menu.
+fn is_op_special_activity(view: &Observation, choice: &Choice) -> bool {
+    let act = choice.action();
+    crate::game::special_activities::SPECIAL_ACTIVITIES
+        .iter()
+        .any(|activity| activity.open == Some(act))
+        || act == crate::game::terror::ASSASSINATE
+        || (view.attack.is_some() && crate::game::attack::is_ambush(act))
+}
+
+/// Whether `act` belongs to Layout E's `TABLE ACTIONS` section.
+fn is_table_action(act: &str) -> bool {
+    crate::game::actions::opens_transfer(act)
+        || crate::game::actions::opens_removal(act)
+        || act == crate::game::actions::BACK_TO_CHOICE
+}
+
+/// The name of the open Operation for Layout E's `Back to <Operation>` submenu row.
+fn open_operation_name(view: &Observation) -> &'static str {
+    if view.train.is_some() {
+        "Train"
+    } else if view.garrison.is_some() {
+        "Garrison"
+    } else if view.sweep.is_some() {
+        "Sweep"
+    } else if view.government_assaults() {
+        "Assault"
+    } else if shown_rally(view).is_some() {
+        "Rally"
+    } else if view.march.is_some() {
+        "March"
+    } else if view.attack.is_some() {
+        "Attack"
+    } else if view.terror.is_some() {
+        "Terror"
+    } else if view.syndicate_constructs() {
+        "Construct"
+    } else {
+        "Operation"
+    }
+}
+
+/// Short Special Activity name for Layout E cards and gate subtitles.
+fn sa_short_name(choice: &Choice) -> &str {
+    let act = choice.action();
+    if let Some(entry) = crate::game::special_activities::SPECIAL_ACTIVITIES
+        .iter()
+        .find(|activity| activity.open == Some(act))
+    {
+        return entry.name;
+    }
+    if act == crate::game::terror::ASSASSINATE {
+        return "Assassinate";
+    }
+    if crate::game::attack::is_ambush(act) {
+        return "Ambush";
+    }
+    let stripped = choice.label.strip_prefix("Use ").unwrap_or(&choice.label);
+    stripped.split(" · ").next().unwrap_or(stripped)
+}
+
+/// Concise subtitle for the Launder card in Layout E.
+fn launder_card_subtitle(view: &Observation, choice: &Choice) -> String {
+    if choice.supported {
+        return "1 Cash · free Limited Op".into();
+    }
+    if view.laundering_within().is_some() {
+        return "Free Operation".into();
+    }
+    if choice.refusal == Some(Refusal::PayFirst) {
+        return if view.garrison.is_some() {
+            "Pay for Garrison first".into()
+        } else {
+            "Pay for a space first".into()
+        };
+    }
+    if choice.explanation.contains("already used Launder") {
+        return "Already used on card".into();
+    }
+    if choice.explanation.contains("without a Special Activity") {
+        return "Special Activity used".into();
+    }
+    if choice.explanation.contains("holds Cash") {
+        return format!("No {} Cash", choice.owner.name());
+    }
+    "Unavailable".into()
+}
+
+/// Concise subtitle for a sole Special Activity card in Layout E.
+fn single_sa_card_subtitle(view: &Observation, choice: &Choice) -> String {
+    if choice.supported {
+        if let Some((_, detail)) = choice.label.split_once(" · ") {
+            return detail.to_owned();
+        }
+        return "Special Activity".into();
+    }
+    refusal_words(view, choice)
+}
+
+/// Partition of an open Operation's non-listed panel options into Layout E's four buckets:
+/// `(op_steps, activities, launder, table_actions)`, or `None` where Layout E does not apply.
+type Sectioned<'a> = (
+    Vec<&'a Choice>,
+    Vec<&'a Choice>,
+    Option<&'a Choice>,
+    Vec<&'a Choice>,
+);
+
+fn sectioned_options(view: &Observation) -> Option<Sectioned<'_>> {
+    if !compact_rows(view)
+        || view.launder_menu().is_some()
+        || view.transfer.is_some()
+        || view.removal.is_some()
+        || view.cash_question.is_some()
+        || view.event_pending
+        || in_special_activity_mode(view)
+    {
+        return None;
+    }
+    let mut op_steps = vec![];
+    let mut activities = vec![];
+    let mut launder = None;
+    let mut table_actions = vec![];
+    for choice in view.choices.iter().filter(|choice| {
+        let act = choice.action();
+        choice.site.is_none()
+            && !planned::removes(act)
+            && !crate::game::cash_transfer::is_transfer(act)
+            && choice.enemy.is_none()
+    }) {
+        let act = choice.action();
+        if act == crate::game::launder::OPEN {
+            launder = Some(choice);
+        } else if is_op_special_activity(view, choice) {
+            activities.push(choice);
+        } else if is_table_action(act) {
+            table_actions.push(choice);
+        } else {
+            op_steps.push(choice);
+        }
+    }
+    if activities.is_empty() && launder.is_none() {
+        return None;
+    }
+    Some((op_steps, activities, launder, table_actions))
+}
+
+/// Whether `view` shows Layout E's multi-Special-Activity gate (`Special Activity` card/row).
+pub(super) fn has_activity_gate(view: &Observation) -> bool {
+    sectioned_options(view).is_some_and(|(_, activities, ..)| activities.len() > 1)
+}
+
+/// The briefing for Layout E's `Special Activity` gate or its submenu's `Back to <Operation>`
+/// row, or `None` for any other option.
+pub(super) fn activity_menu_briefing(view: &Observation, option: &str) -> Option<Briefing> {
+    let (_, activities, _, _) = sectioned_options(view)?;
+    if activities.len() <= 1 {
+        return None;
+    }
+    if option == layout_e::SPECIAL_ACTIVITY_BACK {
+        let op = open_operation_name(view);
+        return Some(Briefing {
+            option: option.into(),
+            title: format!("Back to {op}"),
+            rule: "",
+            entries: vec![briefing::entry(
+                "OPTION",
+                format!("Return to {op} without choosing a Special Activity."),
+            )],
+            rules: String::new(),
+        });
+    }
+    if option != layout_e::SPECIAL_ACTIVITY {
+        return None;
+    }
+    let status = |c: &Choice| -> &'static str {
+        if c.supported {
+            "available"
+        } else if c.refusal == Some(Refusal::NeedsTransfer) {
+            "needs funds"
+        } else if c.refusal == Some(Refusal::PayFirst) {
+            "pay first"
+        } else {
+            "unavailable"
+        }
+    };
+    let summary = if activities
+        .iter()
+        .all(|c| crate::game::attack::is_ambush(c.action()))
+    {
+        format!("{} Ambush choices for this space.", activities.len())
+    } else {
+        activities
+            .iter()
+            .map(|c| format!("{} ({})", sa_short_name(c), status(c)))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let executor = view.executing.unwrap_or(view.owner);
+    let sequence = if view.eligibility.first == executor {
+        "Executing an Operation with a Special Activity records Operation & Special Activity, opening the Event to the 2nd Eligible (R 2.3.4)."
+    } else {
+        "A 2nd Eligible after the Event may accompany its Operation with a Special Activity (R 2.3.4)."
+    };
+    Some(Briefing {
+        option: option.into(),
+        title: "Special Activity".into(),
+        rule: "R 2.3.4, 2.3.6, 4.1",
+        entries: vec![
+            briefing::entry("OPTIONS", summary),
+            briefing::entry("SEQUENCE OF PLAY", sequence),
+            briefing::entry(
+                "LAUNDER",
+                "An Operation may take a Special Activity or Launder, not both (R 2.3.6, 4.1).",
+            ),
+        ],
+        rules: "Click to view and choose among the listed Special Activities; nothing commits yet."
+            .into(),
+    })
+}
+
+/// Gate pill and subtitle for a group of 2+ Special Activities.
+fn activity_gate_summary(activities: &[&Choice]) -> (String, Option<&'static str>) {
+    let subtitle = if activities
+        .iter()
+        .all(|c| crate::game::attack::is_ambush(c.action()))
+    {
+        format!("Ambush · {} options", activities.len())
+    } else {
+        activities
+            .iter()
+            .map(|c| sa_short_name(c))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let pill = if activities.iter().any(|c| c.supported) {
+        None
+    } else if activities
+        .iter()
+        .any(|c| c.refusal == Some(Refusal::NeedsTransfer))
+    {
+        Some("NEED FUNDS")
+    } else if activities
+        .iter()
+        .any(|c| c.refusal == Some(Refusal::PayFirst))
+    {
+        Some("PAY FIRST")
+    } else {
+        Some("UNAVAILABLE")
+    };
+    (subtitle, pill)
+}
+
+/// Builds the [`PanelLayout`] with the first compact control starting at `first` (frame units).
+fn build_panel_layout<'a>(view: &'a Observation, ui: &Interface, first: f32) -> PanelLayout<'a> {
+    let pitch = fig::ROWS[2] - fig::ROWS[1];
+    let row_gap = pitch - fig::ROW_H;
+
+    if let Some((op_steps, activities, launder, table_actions)) = sectioned_options(view) {
+        if ui.choice.activity_menu && activities.len() > 1 {
+            let mut headings = vec![SectionHeading {
+                part: "section:special-activity".into(),
+                top: first,
+                words: "SPECIAL ACTIVITY · CHOOSE ONE".into(),
+                compact: true,
+            }];
+            let mut y = first + layout_e::HEADING_TO_CONTENT;
+            let mut items = vec![];
+            for choice in activities {
+                items.push(PanelControl::Row { choice, top: y });
+                y += pitch;
+            }
+            items.push(PanelControl::ActivityBack {
+                label: format!("Back to {}", open_operation_name(view)),
+                top: y,
+            });
+            let bottom = Some(y + fig::ROW_H);
+            return PanelLayout {
+                headings: std::mem::take(&mut headings),
+                items,
+                bottom,
+            };
+        }
+
+        let mut headings = vec![];
+        let mut items = vec![];
+        let mut y = first;
+        let mut last_bottom: Option<f32> = None;
+
+        for choice in op_steps {
+            items.push(PanelControl::Row { choice, top: y });
+            last_bottom = Some(y + fig::ROW_H);
+            y += pitch;
+        }
+
+        // Section 2: Special Activity and/or Launder.
+        let sec2_top = last_bottom.map_or(y, |b| b + layout_e::SECTION_GAP);
+        match (activities.is_empty(), launder) {
+            (false, Some(launder)) => {
+                headings.push(SectionHeading {
+                    part: "section:add-to-operation".into(),
+                    top: sec2_top,
+                    words: "ADD TO OPERATION · AT MOST ONE".into(),
+                    compact: true,
+                });
+                let card_y = sec2_top + layout_e::HEADING_TO_CONTENT;
+                let left_rect = [fig::ROW_X, card_y, layout_e::CARD_W, layout_e::CARD_H];
+                let right_rect = [
+                    fig::ROW_X + layout_e::CARD_W + layout_e::CARD_GAP,
+                    card_y,
+                    layout_e::CARD_W,
+                    layout_e::CARD_H,
+                ];
+                if activities.len() > 1 {
+                    let (subtitle, pill) = activity_gate_summary(&activities);
+                    items.push(PanelControl::ActivityGate {
+                        activities,
+                        rect: left_rect,
+                        is_card: true,
+                        subtitle,
+                        pill,
+                    });
+                } else {
+                    let sa = activities[0];
+                    items.push(PanelControl::Card {
+                        choice: sa,
+                        rect: left_rect,
+                        title: sa_short_name(sa).to_owned(),
+                        subtitle: single_sa_card_subtitle(view, sa),
+                        pill: refusal_pill(view, sa),
+                    });
+                }
+                items.push(PanelControl::Card {
+                    choice: launder,
+                    rect: right_rect,
+                    title: launder.label.clone(),
+                    subtitle: launder_card_subtitle(view, launder),
+                    pill: refusal_pill(view, launder),
+                });
+                last_bottom = Some(card_y + layout_e::CARD_H);
+                y = card_y + layout_e::CARD_H + row_gap;
+            }
+            (true, Some(launder)) => {
+                headings.push(SectionHeading {
+                    part: "section:add-to-operation".into(),
+                    top: sec2_top,
+                    words: "ADD TO OPERATION".into(),
+                    compact: true,
+                });
+                let row_y = sec2_top + layout_e::HEADING_TO_CONTENT;
+                items.push(PanelControl::Row {
+                    choice: launder,
+                    top: row_y,
+                });
+                last_bottom = Some(row_y + fig::ROW_H);
+                y = row_y + pitch;
+            }
+            (false, None) => {
+                headings.push(SectionHeading {
+                    part: "section:add-to-operation".into(),
+                    top: sec2_top,
+                    words: "ADD TO OPERATION".into(),
+                    compact: true,
+                });
+                let row_y = sec2_top + layout_e::HEADING_TO_CONTENT;
+                if activities.len() > 1 {
+                    let (subtitle, pill) = activity_gate_summary(&activities);
+                    items.push(PanelControl::ActivityGate {
+                        activities,
+                        rect: [fig::ROW_X, row_y, fig::ROW_W, fig::ROW_H],
+                        is_card: false,
+                        subtitle,
+                        pill,
+                    });
+                } else {
+                    items.push(PanelControl::Row {
+                        choice: activities[0],
+                        top: row_y,
+                    });
+                }
+                last_bottom = Some(row_y + fig::ROW_H);
+                y = row_y + pitch;
+            }
+            (true, None) => {}
+        }
+
+        // Section 3: Table actions.
+        if !table_actions.is_empty() {
+            let sec3_top = last_bottom.map_or(y, |b| b + layout_e::SECTION_GAP);
+            headings.push(SectionHeading {
+                part: "section:table-actions".into(),
+                top: sec3_top,
+                words: "TABLE ACTIONS".into(),
+                compact: true,
+            });
+            y = sec3_top + layout_e::HEADING_TO_CONTENT;
+            for choice in table_actions {
+                items.push(PanelControl::Row { choice, top: y });
+                last_bottom = Some(y + fig::ROW_H);
+                y += pitch;
+            }
+        }
+
+        return PanelLayout {
+            headings,
+            items,
+            bottom: last_bottom,
+        };
+    }
+
+    // Standard non-sectioned layout (action menu, Event, SA mode, Launder menu, transfer/removal).
+    let headings = sections(view)
+        .into_iter()
+        .map(|(part, top, words)| SectionHeading {
+            part: part.to_owned(),
+            top,
+            words,
+            compact: false,
+        })
+        .collect();
+    let items: Vec<PanelControl<'a>> = rows_from(view, ui, first)
+        .map(|(choice, top)| PanelControl::Row { choice, top })
+        .collect();
+    let withdrawal = pending_withdrawal(view, ui).map(|_| first);
+    let bottom = items
+        .iter()
+        .filter_map(|item| match item {
+            PanelControl::Row { top, .. } => Some(*top),
+            _ => None,
+        })
+        .chain(withdrawal)
+        .reduce(f32::max)
+        .map(|top| top + fig::ROW_H);
+    PanelLayout {
+        headings,
+        items,
+        bottom,
+    }
+}
+
+/// The panel's directly shown option rows and cards, each with its top. The planned groups and the
+/// enemy pieces to remove are no rows: they stand in their own lists above ([`planned::list`],
+/// [`enemy_pieces`]). Nor are the Cash transfers, which stand below them ([`transfers`]).
+#[cfg(test)]
 pub(super) fn panel_rows<'a>(
     view: &'a Observation,
     ui: &Interface,
 ) -> impl Iterator<Item = (&'a Choice, f32)> + use<'a> {
-    rows_from(view, ui, rows_top(view, ui))
+    let layout = build_panel_layout(view, ui, rows_top(view, ui));
+    let rows: Vec<(&'a Choice, f32)> = layout
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            PanelControl::Row { choice, top } => Some((choice, top)),
+            PanelControl::Card { choice, rect, .. } => Some((choice, rect[1])),
+            PanelControl::ActivityGate { .. } | PanelControl::ActivityBack { .. } => None,
+        })
+        .collect();
+    rows.into_iter()
 }
 
-/// The choices of the panel's option rows, and of the enemy pieces above them.
+/// The choices of the panel's option rows and cards (including Special Activities gated behind
+/// Layout E's Special Activity card), and of the enemy pieces above them.
 #[cfg(test)]
 pub(super) fn rows_and_pieces<'a>(view: &'a Observation, ui: &Interface) -> Vec<&'a Choice> {
+    let layout = build_panel_layout(view, ui, rows_top(view, ui));
+    let mut all: Vec<&'a Choice> = vec![];
+    for item in layout.items {
+        match item {
+            PanelControl::Row { choice, .. } | PanelControl::Card { choice, .. } => {
+                all.push(choice)
+            }
+            PanelControl::ActivityGate { activities, .. } => all.extend(activities),
+            PanelControl::ActivityBack { .. } => {}
+        }
+    }
     let pieces = enemy_pieces(view, ui);
     let listed = |choice: &&Choice| pieces.as_ref().is_some_and(|block| block.lists(choice));
-    let rows = panel_rows(view, ui).map(|(choice, _)| choice);
-    rows.chain(view.choices.iter().filter(listed)).collect()
+    all.extend(view.choices.iter().filter(listed));
+    all
 }
 
 /// Where the enemy pieces to remove stand, or without them the panel's first row where the rows
@@ -1058,12 +1625,30 @@ fn transfers_from<'a>(
     cash_transfers::block(view, ui, rows_bottom_from(view, ui, first), first)
 }
 
-/// The drawn row of `option` (frame units: left, top, width, height), or None when the
-/// panel lists none for it.
-fn option_row(view: &Observation, ui: &Interface, option: &str) -> Option<[f32; 4]> {
-    panel_rows(view, ui)
-        .find(|(choice, _)| choice.action() == option)
-        .map(|(_, top)| [fig::ROW_X, top, fig::ROW_W, fig::ROW_H])
+/// The drawn row or card of `option` (frame units: left, top, width, height) and whether it is a
+/// Layout E two-up card, or None when the panel lists none for it.
+fn option_row(view: &Observation, ui: &Interface, option: &str) -> Option<([f32; 4], bool)> {
+    let layout = build_panel_layout(view, ui, rows_top(view, ui));
+    for item in layout.items {
+        match item {
+            PanelControl::Row { choice, top } if choice.action() == option => {
+                return Some(([fig::ROW_X, top, fig::ROW_W, fig::ROW_H], false));
+            }
+            PanelControl::Card { choice, rect, .. } if choice.action() == option => {
+                return Some((rect, true));
+            }
+            PanelControl::ActivityGate { rect, is_card, .. }
+                if option == layout_e::SPECIAL_ACTIVITY =>
+            {
+                return Some((rect, is_card));
+            }
+            PanelControl::ActivityBack { top, .. } if option == layout_e::SPECIAL_ACTIVITY_BACK => {
+                return Some(([fig::ROW_X, top, fig::ROW_W, fig::ROW_H], false));
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The bottom of the panel's last option row or line of Cash transfers (frame units), the
@@ -1079,13 +1664,10 @@ fn last_row_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Optio
         .or_else(|| rows_bottom_from(view, ui, first))
 }
 
-/// The bottom of the last option row, the pending withdrawal's included, with the first compact
-/// row at `first`.
+/// The bottom of the last option row or card, the pending withdrawal's included, with the first
+/// compact row at `first`.
 fn rows_bottom_from(view: &Observation, ui: &Interface, first: f32) -> Option<f32> {
-    let withdrawal = pending_withdrawal(view, ui).map(|_| first);
-    let rows = rows_from(view, ui, first).map(|(_, top)| top);
-    let last = rows.chain(withdrawal).reduce(f32::max);
-    last.map(|top| top + fig::ROW_H)
+    build_panel_layout(view, ui, first).bottom
 }
 
 /// How low the first of the panel's compact rows, or the enemy pieces above it, can stand (frame
@@ -1139,17 +1721,21 @@ pub(super) fn turns(view: &Observation, ui: &Interface) -> Vec<Turn> {
         .collect()
 }
 
-/// The top of the panel's enemy pieces, or without them of its first option row (frame units),
-/// the pending withdrawal's included, or of its Cash transfers where it has no row, or None when
-/// it draws none.
+/// The top of the panel's enemy pieces, or without them of its first option row/heading (frame
+/// units), the pending withdrawal's included, or of its Cash transfers where it has no row, or
+/// None when it draws none.
 #[cfg(test)]
 pub(super) fn first_row_top(view: &Observation, ui: &Interface) -> Option<f32> {
     let withdrawal = pending_withdrawal(view, ui).map(|_| rows_top(view, ui));
-    let rows = panel_rows(view, ui).map(|(_, top)| top);
+    let layout_top = build_panel_layout(view, ui, rows_top(view, ui)).top();
     let transfers = transfers(view, ui).map(|block| block.top());
     let pieces = enemy_pieces(view, ui).map(|block| block.top());
-    let options = rows.chain(withdrawal).chain(transfers);
-    options.chain(pieces).reduce(f32::min)
+    layout_top
+        .into_iter()
+        .chain(withdrawal)
+        .chain(transfers)
+        .chain(pieces)
+        .reduce(f32::min)
 }
 
 /// How far the decision panel grows below its authored foot, in reference px. When the
@@ -1758,6 +2344,12 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
         }
         .into();
     }
+    if let Some(ahead) = view.terror.as_ref().and_then(|t| t.ahead.as_deref()) {
+        return format!(
+            "Terror in {} on the map. It is paid for.",
+            view.space_name(ahead)
+        );
+    }
     if let Some(owed) = &view.owed_terror {
         let place = view.spaces.iter().find(|space| space.id == *owed);
         let name = place.map_or(owed.as_str(), |space| space.name.as_str());
@@ -1771,6 +2363,15 @@ fn terror_instruction(view: &Observation, faction: Faction) -> String {
         ""
     };
     let offers = |of: &dyn Fn(&Choice) -> bool| view.choices.iter().any(of);
+    if let Some(outer) = view.laundering_within() {
+        return if offers(&|c| c.supported && c.space().is_some()) {
+            "Choose 1 space on the map; its popover resolves the free Terror.".into()
+        } else if offers(&|c| c.supported && c.action() == crate::game::terror::FINISH) {
+            format!("Finish Terror to go on with {}.", outer.name())
+        } else {
+            "Resolve a Terror space before finishing.".into()
+        };
+    }
     if offers(&|c| c.supported && c.space().is_some()) {
         also_special_activities(view, format!("{}{also}", super::execution::MAP_LINE))
     } else if offers(&|c| c.supported && c.action() == crate::game::terror::FINISH) {
@@ -2292,14 +2893,23 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(rally) = shown_rally(view)
         && (view.executing != Some(Faction::Syndicate) || rally.faction == Faction::Syndicate)
     {
-        let mut text = if rally.launder_pending {
-            PanelText::instructed(
-                "rally-launder-line",
-                "Rally payments closed · inspect Launder (R 2.3.6) or finish without it.".into(),
-            )
-        } else if view.transfer.is_none() && view.removal.is_none() {
+        let mut text = if view.transfer.is_none() && view.removal.is_none() {
             let line = if let Some(pending) = &rally.pending_exchange {
                 exchange_line(view, pending)
+            } else if let Some(space) = &rally.ahead {
+                format!(
+                    "Rally in {} on the map. It is paid for.",
+                    view.space_name(space)
+                )
+            } else if let Some(outer) = view.laundering_within() {
+                if rally.resolutions.is_empty() {
+                    "Choose 1 space on the map for the free Limited Rally.".into()
+                } else {
+                    format!(
+                        "Free Limited Rally complete. Finish Rally to go on with {}.",
+                        outer.name()
+                    )
+                }
             } else if view
                 .choices
                 .iter()
@@ -2495,7 +3105,12 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if !view.syndicate_constructs() || view.transfer.is_some() || view.removal.is_some() {
         return assault_lines(view);
     }
-    let line = if view.construct_paid.is_empty() {
+    let line = if let Some(space) = &view.construct_ahead {
+        format!(
+            "Construct in {} on the map. It is paid for.",
+            view.space_name(space)
+        )
+    } else if view.construct_paid.is_empty() {
         super::execution::MAP_LINE.into()
     } else if !view.eligibility.construct_limited() {
         if view
@@ -2535,12 +3150,11 @@ fn construct_paid(view: &Observation) -> impl Iterator<Item = (String, ResultIte
     })
 }
 
-/// What Construct has done, under DONE: each paid space, then what its committed Special
-/// Activity did. Its Finish briefing repeats them.
-pub(super) fn construct_done(
-    view: &Observation,
-) -> impl Iterator<Item = (String, ResultItem)> + '_ {
-    construct_paid(view).chain(syndicate_activity_done(view))
+/// What Construct has done, under DONE: each paid space (with any paid-ahead or Laundered
+/// steps in order), then what its committed Special Activity did. Its Finish briefing and ended
+/// panel repeat them.
+pub(super) fn construct_done(view: &Observation) -> Results {
+    committed_done_for(view, Faction::Syndicate)
 }
 
 /// What the Special Activity committed in Syndicate's Operation did, one DONE item each in
@@ -2914,9 +3528,8 @@ pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
     if view.cash_question.is_some() {
         return None;
     }
-    // Removal in a paid Rally and Launder after it have two lines of their own.
-    let rally_s_own =
-        shown_rally(view).is_some_and(|rally| rally.launder_pending || view.removal.is_some());
+    // Removal in a paid Rally has two lines of its own.
+    let rally_s_own = shown_rally(view).is_some() && view.removal.is_some();
     if rally_s_own {
         return None;
     }
@@ -3007,13 +3620,6 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
     }
     if let Some(rally) = shown_rally(view) {
         let faction = rally.faction;
-        if rally.launder_pending {
-            return format!(
-                "After paid Rally · R 2.3.6 Launder\n{} has {} left",
-                faction.name(),
-                resources(view.resources[faction.index()])
-            );
-        }
         if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
             return giver_decides(giver);
         }
@@ -3024,7 +3630,9 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
                 format!("Choose a {} piece to remove.", faction.name())
             };
         }
-        let detail = if let Some(activity) = &view.special_activity {
+        let detail = if view.laundering_within().is_some() {
+            "Free Limited Rally · 0 Resources".into()
+        } else if let Some(activity) = &view.special_activity {
             format!("{activity} used")
         } else {
             "1 Resource per Rally space".into()
@@ -3157,6 +3765,12 @@ fn attack_instruction(view: &Observation, attack: &crate::Attack) -> String {
             .choices
             .iter()
             .any(|c| c.supported && c.space().is_some());
+        if let Some(outer) = view.laundering_within() {
+            return match attack.spaces().is_empty() {
+                true => "Choose 1 Attack space on the map (free).".into(),
+                false => format!("Finish Attack to go on with {}.", outer.name()),
+            };
+        }
         return match (attack.spaces().is_empty(), more) {
             (true, _) => "Choose an Attack space on the map. Pay 1 Resource per space.",
             (false, true) => "Choose another Attack space on the map, or finish Attack.",
@@ -3277,9 +3891,10 @@ fn done_parts(view: &Observation, step: &CommittedStep, moves: &mut usize) -> (S
             removed("air-strike-cash".into()),
         ),
         CommittedStep::Reprisal(_) => ("reprisal-done".to_owned(), vec![]),
-        CommittedStep::MarchPaid(_) => ("march-paid".to_owned(), vec![]),
+        CommittedStep::MarchPaid { .. } => ("march-paid".to_owned(), vec![]),
         CommittedStep::MarchMove(..) => (move_id("march"), vec![]),
         CommittedStep::Terror(_, resolved) => (format!("terror-done:{}", resolved.space), vec![]),
+        CommittedStep::Construct(paid) => (format!("construct-record:{}", paid.space), vec![]),
         CommittedStep::Launder(_) => ("launder-cash".to_owned(), vec![]),
         CommittedStep::Laundered(step) => {
             let (part, cash) = done_parts(view, step, moves);
@@ -3356,8 +3971,8 @@ pub(super) fn panel_title(view: &Observation) -> String {
             }
         };
     }
-    if view.launder_menu().is_some() {
-        return "Government · Launder".into();
+    if let Some(launder) = view.launder_menu() {
+        return format!("{} · Launder", launder.faction.name());
     }
     if view.infiltrate_open {
         return "26July · Infiltrate".into();
@@ -3409,13 +4024,6 @@ pub(super) fn panel_title(view: &Observation) -> String {
     match &view.event {
         _ if view.syndicate_constructs() => {
             format!("Syndicate · {}", view.eligibility.construct_name())
-        }
-        _ if let Some(rally) = view
-            .paid_rally
-            .as_ref()
-            .filter(|rally| rally.launder_pending) =>
-        {
-            format!("{} · Launder", rally.faction.name())
         }
         _ if let Some(rally) = shown_rally(view) => {
             format!(
@@ -3644,30 +4252,31 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
     format!("{name} is unavailable")
 }
 
-/// The options for which the panel has no row left, or no line for a planned group, an enemy piece
-/// or a Cash transfer, with every faction the human's.
+/// The options for which the panel has no row or card left, or no line for a planned group, an
+/// enemy piece or a Cash transfer, with every faction the human's.
 #[cfg(test)]
 pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     let ui = Interface::default();
-    let rows = panel_rows(view, &ui).count();
+    let placed: std::collections::BTreeSet<&str> = rows_and_pieces(view, &ui)
+        .into_iter()
+        .map(|choice| choice.id.as_str())
+        .collect();
     let list = planned::list(view, &ui);
     let groups = || list.iter().flat_map(|list| &list.groups);
     let block = transfers(view, &ui);
     let lines = || block.iter().flat_map(|block| block.all_choices());
-    let (listed, options): (Vec<_>, Vec<_>) = panel_options(view, &ui).partition(|choice| {
-        let act = choice.action();
-        planned::removes(act)
-            || crate::game::cash_transfer::is_transfer(act)
-            || choice.enemy.is_some()
-    });
-    let pieces = enemy_pieces(view, &ui);
-    let unlisted = listed.into_iter().filter(|choice| {
-        let mut in_lists = groups().map(|group| group.choice).chain(lines());
-        in_lists.all(|listed| listed.id != choice.id)
-            && !pieces.as_ref().is_some_and(|block| block.lists(choice))
-    });
-    let options = options.into_iter().skip(rows).chain(unlisted);
-    options.map(Choice::action).collect()
+    panel_options(view, &ui)
+        .filter(|choice| {
+            let act = choice.action();
+            if planned::removes(act) || crate::game::cash_transfer::is_transfer(act) {
+                let mut in_lists = groups().map(|group| group.choice).chain(lines());
+                in_lists.all(|listed| listed.id != choice.id)
+            } else {
+                !placed.contains(choice.id.as_str())
+            }
+        })
+        .map(Choice::action)
+        .collect()
 }
 
 /// How wide the pending withdrawal's label draws, and how wide its row is, when the decision
@@ -3723,48 +4332,170 @@ pub(super) fn check_panel_row_and_commit_fit(view: &Observation) -> Vec<String> 
     };
     let listed = transfers.chain(enemies);
     violations.extend(listed.filter_map(|choice| commit_fits(choice.action())));
-    let ui = Interface::default();
-    for (choice, _) in panel_rows(view, &ui) {
-        let act = choice.action();
-        let (label, pill) = row_presentation(view, choice);
-        let offered = ui.can_confirm(choice);
-        let accompanies = choice.accompanies.is_some();
-        let (lx, size, face) = if offered {
-            (fig::LABEL[0], fig::LABEL_SIZE, lettering::Face::Bold)
-        } else if accompanies {
-            (fig::SA_LABEL_X, fig::QUIET_SIZE, lettering::Face::Regular)
-        } else {
-            (
-                fig::QUIET_LABEL[0],
-                fig::QUIET_SIZE,
-                lettering::Face::Regular,
-            )
-        };
-        // Room for Kidnap's longer reasons.
-        let wide_pill = act == "terror:kidnap";
-        let pill_width = if wide_pill {
-            fig::PILL_WIDE
-        } else {
-            fig::PILL_W
-        };
-        let label_right = if pill.is_some() {
-            fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
-        } else {
-            fig::ROW_W - fig::LABEL[0]
-        };
-        let row_col = Column {
-            size,
-            width: label_right - lx,
-            naming: Naming::Names,
-        };
-        let row_w = row_col.width_in(face, label, &seen);
-        if row_w > row_col.width {
-            violations.push(format!(
+    let check_row_fit =
+        |choice: &Choice,
+         ui_ref: &Interface,
+         violations: &mut Vec<String>,
+         commit_fits: &mut dyn FnMut(&str) -> Option<String>| {
+            let act = choice.action();
+            let (label, pill) = row_presentation(view, choice);
+            let offered = ui_ref.can_confirm(choice);
+            let accompanies = choice.accompanies.is_some();
+            let (lx, size, face) = if offered {
+                (fig::LABEL[0], fig::LABEL_SIZE, lettering::Face::Bold)
+            } else if accompanies {
+                (fig::SA_LABEL_X, fig::QUIET_SIZE, lettering::Face::Regular)
+            } else {
+                (
+                    fig::QUIET_LABEL[0],
+                    fig::QUIET_SIZE,
+                    lettering::Face::Regular,
+                )
+            };
+            // Room for Kidnap's longer reasons.
+            let wide_pill = act == "terror:kidnap";
+            let pill_width = if wide_pill {
+                fig::PILL_WIDE
+            } else {
+                fig::PILL_W
+            };
+            let label_right = if pill.is_some() {
+                fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
+            } else {
+                fig::ROW_W - fig::LABEL[0]
+            };
+            let row_col = Column {
+                size,
+                width: label_right - lx,
+                naming: Naming::Names,
+            };
+            let row_w = row_col.width_in(face, label, &seen);
+            if row_w > row_col.width {
+                violations.push(format!(
                 "row `{act}` ({label:?}) measures {row_w:.1} > {:.1} (supported={}, pill={pill:?})",
                 row_col.width, choice.supported
             ));
+            }
+            violations.extend(commit_fits(act));
+        };
+    let check_card_fit = |name: &str,
+                          title: &str,
+                          subtitle: &str,
+                          pill: Option<&'static str>,
+                          offered: bool,
+                          violations: &mut Vec<String>| {
+        let title_right = if pill.is_some() {
+            layout_e::CARD_W
+                - layout_e::CARD_PAD_RIGHT
+                - layout_e::CARD_PILL_W
+                - layout_e::CARD_TITLE_PILL_GAP
+        } else {
+            layout_e::CARD_W - layout_e::CARD_PAD_RIGHT
+        };
+        let title_col = Column {
+            size: layout_e::CARD_TITLE_SIZE,
+            width: title_right - layout_e::CARD_PAD_X,
+            naming: Naming::Names,
+        };
+        let face = if offered {
+            lettering::Face::Bold
+        } else {
+            lettering::Face::Regular
+        };
+        let title_w = title_col.width_in(face, title, &seen);
+        if title_w > title_col.width {
+            violations.push(format!(
+                "card `{name}` title ({title:?}) measures {title_w:.1} > {:.1} (pill={pill:?})",
+                title_col.width
+            ));
         }
-        violations.extend(commit_fits(act));
+        let sub_col = Column {
+            size: layout_e::CARD_SUB_SIZE,
+            width: layout_e::CARD_W - layout_e::CARD_PAD_X - layout_e::CARD_PAD_RIGHT,
+            naming: Naming::Names,
+        };
+        let sub_w = sub_col.width_in(lettering::Face::Regular, subtitle, &seen);
+        if sub_w > sub_col.width {
+            violations.push(format!(
+                "card `{name}` subtitle ({subtitle:?}) measures {sub_w:.1} > {:.1}",
+                sub_col.width
+            ));
+        }
+        if let Some(pill) = pill {
+            let pill_w =
+                lettering::line_width(lettering::Face::Bold, layout_e::CARD_PILL_SIZE, pill)
+                    + layout_e::CARD_PILL_SPACING * pill.chars().count().saturating_sub(1) as f32;
+            if pill_w > layout_e::CARD_PILL_W - 12. {
+                violations.push(format!(
+                    "card `{name}` pill ({pill:?}) measures {pill_w:.1} > {:.1}",
+                    layout_e::CARD_PILL_W - 12.
+                ));
+            }
+        }
+    };
+    let main_ui = Interface::default();
+    let main_layout = build_panel_layout(view, &main_ui, rows_top(view, &main_ui));
+    let mut has_gate = false;
+    for item in &main_layout.items {
+        match item {
+            PanelControl::Row { choice, .. } => {
+                check_row_fit(choice, &main_ui, &mut violations, &mut commit_fits);
+            }
+            PanelControl::Card {
+                choice,
+                title,
+                subtitle,
+                pill,
+                ..
+            } => {
+                check_card_fit(
+                    choice.action(),
+                    title,
+                    subtitle,
+                    *pill,
+                    main_ui.can_confirm(choice),
+                    &mut violations,
+                );
+                violations.extend(commit_fits(choice.action()));
+            }
+            PanelControl::ActivityGate {
+                activities,
+                is_card,
+                subtitle,
+                pill,
+                ..
+            } => {
+                has_gate = true;
+                let offered = activities.iter().any(|c| main_ui.can_confirm(c));
+                if *is_card {
+                    check_card_fit(
+                        layout_e::SPECIAL_ACTIVITY,
+                        "Special Activity",
+                        subtitle,
+                        *pill,
+                        offered,
+                        &mut violations,
+                    );
+                }
+            }
+            PanelControl::ActivityBack { .. } => {}
+        }
+    }
+    if has_gate {
+        let mut sub_ui = Interface::default();
+        sub_ui.choice.activity_menu = true;
+        let sub_layout = build_panel_layout(view, &sub_ui, rows_top(view, &sub_ui));
+        for item in &sub_layout.items {
+            if let PanelControl::Row { choice, .. } = item {
+                check_row_fit(choice, &sub_ui, &mut violations, &mut commit_fits);
+            }
+        }
+        if activity_menu_briefing(view, layout_e::SPECIAL_ACTIVITY).is_none() {
+            violations.push("missing briefing for Special Activity gate".into());
+        }
+        if activity_menu_briefing(view, layout_e::SPECIAL_ACTIVITY_BACK).is_none() {
+            violations.push("missing briefing for Special Activity Back row".into());
+        }
     }
     violations
 }
@@ -3847,9 +4578,11 @@ pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static s
             continue;
         };
         seen.push(id);
-        let limited = first_non_pass.is_some_and(|first| {
-            first.faction != choice.owner && !matches!(first.kind, crate::CardActionKind::Event(_))
-        });
+        let limited = view.launder_menu().is_some()
+            || first_non_pass.is_some_and(|first| {
+                first.faction != choice.owner
+                    && !matches!(first.kind, crate::CardActionKind::Event(_))
+            });
         if let Some(fixed) = fixed_limited
             && fixed != limited
         {
@@ -3989,31 +4722,6 @@ pub(super) fn panel(
         Some(rs(fig::SUBTITLE_LINE) * s),
     );
     part(commands, subtitle, "choice-subtitle");
-    for (name, top, words) in sections(view) {
-        let label = text(
-            commands,
-            art,
-            Prose::named(words),
-            rx(fig::ROW_X),
-            ry(top),
-            rs(fig::ROW_W),
-            rs(fig::CAPS_SIZE),
-            s,
-            o,
-            5,
-        );
-        commands.entity(label).insert(TextColor(QUIET));
-        style(
-            commands,
-            label,
-            art,
-            true,
-            rs(fig::CAPS_SIZE) * s,
-            rs(fig::CAPS_SPACING) * s,
-            None,
-        );
-        part(commands, label, name);
-    }
     let column = column(view, ui);
     for line in column.lines {
         // An instruction is in the subtitle's quiet type, a rule note in grey italic;
@@ -4064,159 +4772,140 @@ pub(super) fn panel(
     }
     let withdrawal = pending_withdrawal(view, ui);
     let withdrawal_top = rows_top(view, ui);
-    for (choice, top) in panel_rows(view, ui).chain(withdrawal.map(|c| (c, withdrawal_top))) {
-        let act = choice.action();
-        let name = format!("option:{act}");
-        let (label, pill) = row_presentation(view, choice);
-        let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
-        // A playable option has the paper plate; the others only a pickable area, and so
-        // does an agent's, which the human may read (#206).
-        let offered = ui.can_confirm(choice);
-        let node = if offered {
-            let plate = picture(commands, art, "atlas-choice-row.png", row, s, o, 3);
-            commands.entity(plate).remove::<Pickable>();
-            plate
+    let layout = build_panel_layout(view, ui, withdrawal_top);
+    for heading in &layout.headings {
+        let (size, spacing) = if heading.compact {
+            (layout_e::HEADING_SIZE, layout_e::HEADING_SPACING)
         } else {
-            commands
-                .spawn((
-                    UiRoot,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(o.x + row[0] * s),
-                        top: px(o.y + row[1] * s),
-                        width: px(row[2] * s),
-                        height: px(row[3] * s),
-                        ..default()
-                    },
-                    GlobalZIndex(3),
-                ))
-                .id()
+            (fig::CAPS_SIZE, fig::CAPS_SPACING)
         };
-        let control = if withdrawal.is_some_and(|withdraw| withdraw.id == choice.id) {
-            Control {
-                name: choice.id.clone(),
-                choice: true,
-                action: Action::Decision(choice.owner, view.revision),
-            }
-        } else {
-            Control {
-                name: name.clone(),
-                choice: false,
-                action: Action::Pin(act.into()),
-            }
-        };
-        commands
-            .entity(node)
-            .insert((control, Part(name.clone())))
-            .observe(super::click);
-        let accompanies = choice.accompanies.is_some();
-        let (lx, ly, size) = if offered {
-            (fig::LABEL[0], fig::LABEL[1], fig::LABEL_SIZE)
-        } else if accompanies {
-            (fig::SA_LABEL_X, fig::QUIET_LABEL[1], fig::QUIET_SIZE)
-        } else {
-            (fig::QUIET_LABEL[0], fig::QUIET_LABEL[1], fig::QUIET_SIZE)
-        };
-        if accompanies {
-            let [cx, cy, cw, ch] = fig::CONNECTOR;
-            picture(
-                commands,
-                art,
-                "atlas-briefing-rule.png",
-                rect(fig::ROW_X + cx, top + cy, cw, ch),
-                s,
-                o,
-                5,
-            );
-        }
-        // Room for Kidnap's longer reasons.
-        let wide_pill = act == "terror:kidnap";
-        let pill_width = if wide_pill {
-            fig::PILL_WIDE
-        } else {
-            fig::PILL_W
-        };
-        let label_right = if pill.is_some() {
-            fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
-        } else {
-            fig::ROW_W
-        };
-        let words = text(
+        let label = text(
             commands,
             art,
-            Prose::named(label),
-            rx(fig::ROW_X + lx),
-            ry(top + ly),
-            rs(label_right - lx),
+            Prose::named(heading.words.clone()),
+            rx(fig::ROW_X),
+            ry(heading.top),
+            rs(fig::ROW_W),
             rs(size),
             s,
             o,
             5,
         );
-        commands
-            .entity(words)
-            .insert(TextColor(if choice.supported { INK } else { QUIET }));
-        style(commands, words, art, offered, rs(size) * s, 0., None);
-        part(commands, words, &format!("{name}-label"));
-        if let Some(pill) = pill {
-            let left = fig::ROW_X + fig::PILL_RIGHT - pill_width;
-            let plate = picture(
-                commands,
-                art,
-                if wide_pill {
-                    "atlas-choice-pill-wide.png"
+        commands.entity(label).insert(TextColor(QUIET));
+        style(
+            commands,
+            label,
+            art,
+            true,
+            rs(size) * s,
+            rs(spacing) * s,
+            None,
+        );
+        part(commands, label, &heading.part);
+    }
+    for item in &layout.items {
+        match item {
+            PanelControl::Row { choice, top } => {
+                draw_option_row(commands, art, view, ui, choice, *top, false, s, o);
+            }
+            PanelControl::Card {
+                choice,
+                rect: box_rect,
+                title,
+                subtitle,
+                pill,
+            } => {
+                let act = choice.action();
+                let name = format!("option:{act}");
+                draw_layout_e_card(
+                    commands,
+                    art,
+                    *box_rect,
+                    &name,
+                    Control {
+                        name: name.clone(),
+                        choice: false,
+                        action: Action::Pin(act.into()),
+                    },
+                    title,
+                    subtitle,
+                    *pill,
+                    ui.can_confirm(choice),
+                    choice.supported,
+                    s,
+                    o,
+                );
+            }
+            PanelControl::ActivityGate {
+                activities,
+                rect: box_rect,
+                is_card,
+                subtitle,
+                pill,
+            } => {
+                let name = format!("option:{}", layout_e::SPECIAL_ACTIVITY);
+                let any_supported = activities.iter().any(|c| c.supported);
+                let any_confirmable = activities.iter().any(|c| ui.can_confirm(c));
+                let control = Control {
+                    name: name.clone(),
+                    choice: false,
+                    action: Action::ActivityMenu(true),
+                };
+                if *is_card {
+                    draw_layout_e_card(
+                        commands,
+                        art,
+                        *box_rect,
+                        &name,
+                        control,
+                        "Special Activity",
+                        subtitle,
+                        *pill,
+                        any_confirmable,
+                        any_supported,
+                        s,
+                        o,
+                    );
                 } else {
-                    "atlas-choice-pill.png"
-                },
-                rect(left, top + fig::PILL_TOP, pill_width, fig::PILL_H),
-                s,
-                o,
-                5,
-            );
-            part(commands, plate, &format!("pill:{act}"));
-            let words = text(
-                commands,
-                art,
-                Prose::named(pill),
-                rx(left + fig::PILL_TEXT[0]),
-                ry(top + fig::PILL_TOP + fig::PILL_TEXT[1]),
-                rs(pill_width - fig::PILL_TEXT[0]),
-                rs(fig::PILL_SIZE),
-                s,
-                o,
-                6,
-            );
-            commands.entity(words).insert(TextColor(QUIET));
-            style(
-                commands,
-                words,
-                art,
-                true,
-                rs(fig::PILL_SIZE) * s,
-                rs(fig::PILL_SPACING) * s,
-                None,
-            );
-            part(commands, words, &format!("pill:{act}-label"));
-        } else if Faction::from_pass_action(act).is_some() {
-            // Pass shows its gain from the game's own label.
-            let value = choice.label.split_once(" · ").map_or("", |(_, gain)| gain);
-            let words = text(
-                commands,
-                art,
-                Prose::named(value),
-                rx(fig::ROW_X),
-                ry(top + fig::VALUE_TOP),
-                rs(fig::VALUE_RIGHT),
-                rs(fig::VALUE_SIZE),
-                s,
-                o,
-                5,
-            );
-            commands
-                .entity(words)
-                .insert((TextColor(QUIET), TextLayout::justify(Justify::Right)));
-            part(commands, words, &format!("{name}-value"));
+                    draw_gate_row(
+                        commands,
+                        art,
+                        box_rect[1],
+                        &name,
+                        control,
+                        "Special Activity",
+                        *pill,
+                        any_confirmable,
+                        any_supported,
+                        s,
+                        o,
+                    );
+                }
+            }
+            PanelControl::ActivityBack { label, top } => {
+                let name = format!("option:{}", layout_e::SPECIAL_ACTIVITY_BACK);
+                draw_gate_row(
+                    commands,
+                    art,
+                    *top,
+                    &name,
+                    Control {
+                        name: name.clone(),
+                        choice: false,
+                        action: Action::ActivityMenu(false),
+                    },
+                    label,
+                    None,
+                    true,
+                    true,
+                    s,
+                    o,
+                );
+            }
         }
+    }
+    if let Some(choice) = withdrawal {
+        draw_option_row(commands, art, view, ui, choice, withdrawal_top, true, s, o);
     }
     if let Some(strip) = super::seat_cards::strip(view, ui) {
         let hint = strip_hint(view, ui, strip.0);
@@ -4347,7 +5036,8 @@ pub(super) fn primary(
         .insert(Part(format!("{part_name}-label")));
 }
 
-/// A click on an option row or a page. Neither changes the match.
+/// A click on an option row, a Layout E Special Activity gate/back, or a page. Neither changes
+/// the match.
 pub(super) fn activate(ui: &mut Interface, action: &Action) {
     match action {
         Action::Pin(option) => {
@@ -4357,10 +5047,443 @@ pub(super) fn activate(ui: &mut Interface, action: &Action) {
                 Some(option.clone())
             };
         }
+        Action::ActivityMenu(open) => {
+            ui.choice.activity_menu = *open;
+            ui.choice.pinned = None;
+        }
         Action::Page(page) => pages::turn(ui, *page),
         _ => {}
     }
     ui.dirty = true;
+}
+
+/// Draws one standard full-width option row (`atlas-choice-row.png` when offered).
+#[allow(clippy::too_many_arguments)]
+fn draw_option_row(
+    commands: &mut Commands,
+    art: &Art,
+    view: &Observation,
+    ui: &Interface,
+    choice: &Choice,
+    top: f32,
+    is_withdrawal: bool,
+    s: f32,
+    o: Vec2,
+) {
+    let act = choice.action();
+    let name = format!("option:{act}");
+    let (label, pill) = row_presentation(view, choice);
+    let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
+    let offered = ui.can_confirm(choice);
+    let node = if offered {
+        let plate = picture(commands, art, "atlas-choice-row.png", row, s, o, 3);
+        commands.entity(plate).remove::<Pickable>();
+        plate
+    } else {
+        commands
+            .spawn((
+                UiRoot,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(o.x + row[0] * s),
+                    top: px(o.y + row[1] * s),
+                    width: px(row[2] * s),
+                    height: px(row[3] * s),
+                    ..default()
+                },
+                GlobalZIndex(3),
+            ))
+            .id()
+    };
+    let control = if is_withdrawal {
+        Control {
+            name: choice.id.clone(),
+            choice: true,
+            action: Action::Decision(choice.owner, view.revision),
+        }
+    } else {
+        Control {
+            name: name.clone(),
+            choice: false,
+            action: Action::Pin(act.into()),
+        }
+    };
+    commands
+        .entity(node)
+        .insert((control, Part(name.clone())))
+        .observe(super::click);
+    let accompanies = choice.accompanies.is_some();
+    let (lx, ly, size) = if offered {
+        (fig::LABEL[0], fig::LABEL[1], fig::LABEL_SIZE)
+    } else if accompanies {
+        (fig::SA_LABEL_X, fig::QUIET_LABEL[1], fig::QUIET_SIZE)
+    } else {
+        (fig::QUIET_LABEL[0], fig::QUIET_LABEL[1], fig::QUIET_SIZE)
+    };
+    if accompanies {
+        let [cx, cy, cw, ch] = fig::CONNECTOR;
+        picture(
+            commands,
+            art,
+            "atlas-briefing-rule.png",
+            rect(fig::ROW_X + cx, top + cy, cw, ch),
+            s,
+            o,
+            5,
+        );
+    }
+    let wide_pill = act == "terror:kidnap";
+    let pill_width = if wide_pill {
+        fig::PILL_WIDE
+    } else {
+        fig::PILL_W
+    };
+    let label_right = if pill.is_some() {
+        fig::PILL_RIGHT - pill_width - fig::PILL_TEXT[0]
+    } else {
+        fig::ROW_W
+    };
+    let words = text(
+        commands,
+        art,
+        Prose::named(label),
+        rx(fig::ROW_X + lx),
+        ry(top + ly),
+        rs(label_right - lx),
+        rs(size),
+        s,
+        o,
+        5,
+    );
+    commands
+        .entity(words)
+        .insert(TextColor(if choice.supported { INK } else { QUIET }));
+    style(commands, words, art, offered, rs(size) * s, 0., None);
+    commands.entity(words).insert(Part(format!("{name}-label")));
+    if let Some(pill) = pill {
+        let left = fig::ROW_X + fig::PILL_RIGHT - pill_width;
+        let plate = picture(
+            commands,
+            art,
+            if wide_pill {
+                "atlas-choice-pill-wide.png"
+            } else {
+                "atlas-choice-pill.png"
+            },
+            rect(left, top + fig::PILL_TOP, pill_width, fig::PILL_H),
+            s,
+            o,
+            5,
+        );
+        commands.entity(plate).insert(Part(format!("pill:{act}")));
+        let words = text(
+            commands,
+            art,
+            Prose::named(pill),
+            rx(left + fig::PILL_TEXT[0]),
+            ry(top + fig::PILL_TOP + fig::PILL_TEXT[1]),
+            rs(pill_width - fig::PILL_TEXT[0]),
+            rs(fig::PILL_SIZE),
+            s,
+            o,
+            6,
+        );
+        commands.entity(words).insert(TextColor(QUIET));
+        style(
+            commands,
+            words,
+            art,
+            true,
+            rs(fig::PILL_SIZE) * s,
+            rs(fig::PILL_SPACING) * s,
+            None,
+        );
+        commands
+            .entity(words)
+            .insert(Part(format!("pill:{act}-label")));
+    } else if Faction::from_pass_action(act).is_some() {
+        let value = choice.label.split_once(" · ").map_or("", |(_, gain)| gain);
+        let words = text(
+            commands,
+            art,
+            Prose::named(value),
+            rx(fig::ROW_X),
+            ry(top + fig::VALUE_TOP),
+            rs(fig::VALUE_RIGHT),
+            rs(fig::VALUE_SIZE),
+            s,
+            o,
+            5,
+        );
+        commands
+            .entity(words)
+            .insert((TextColor(QUIET), TextLayout::justify(Justify::Right)));
+        commands.entity(words).insert(Part(format!("{name}-value")));
+    }
+}
+
+/// Draws one Layout E full-width gate or submenu-back row (`Special Activity`, `Back to <Op>`).
+#[allow(clippy::too_many_arguments)]
+fn draw_gate_row(
+    commands: &mut Commands,
+    art: &Art,
+    top: f32,
+    name: &str,
+    control: Control,
+    label: &str,
+    pill: Option<&'static str>,
+    offered: bool,
+    supported: bool,
+    s: f32,
+    o: Vec2,
+) {
+    let row = rect(fig::ROW_X, top, fig::ROW_W, fig::ROW_H);
+    let node = if offered {
+        let plate = picture(commands, art, "atlas-choice-row.png", row, s, o, 3);
+        commands.entity(plate).remove::<Pickable>();
+        plate
+    } else {
+        commands
+            .spawn((
+                UiRoot,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(o.x + row[0] * s),
+                    top: px(o.y + row[1] * s),
+                    width: px(row[2] * s),
+                    height: px(row[3] * s),
+                    ..default()
+                },
+                GlobalZIndex(3),
+            ))
+            .id()
+    };
+    commands
+        .entity(node)
+        .insert((control, Part(name.into())))
+        .observe(super::click);
+    let (lx, ly, size) = if offered {
+        (fig::LABEL[0], fig::LABEL[1], fig::LABEL_SIZE)
+    } else {
+        (fig::QUIET_LABEL[0], fig::QUIET_LABEL[1], fig::QUIET_SIZE)
+    };
+    let label_right = if pill.is_some() {
+        fig::PILL_RIGHT - fig::PILL_W - fig::PILL_TEXT[0]
+    } else {
+        fig::ROW_W
+    };
+    let words = text(
+        commands,
+        art,
+        Prose::named(label),
+        rx(fig::ROW_X + lx),
+        ry(top + ly),
+        rs(label_right - lx),
+        rs(size),
+        s,
+        o,
+        5,
+    );
+    commands
+        .entity(words)
+        .insert(TextColor(if supported { INK } else { QUIET }));
+    style(commands, words, art, offered, rs(size) * s, 0., None);
+    commands.entity(words).insert(Part(format!("{name}-label")));
+    if let Some(pill) = pill {
+        let left = fig::ROW_X + fig::PILL_RIGHT - fig::PILL_W;
+        let plate = picture(
+            commands,
+            art,
+            "atlas-choice-pill.png",
+            rect(left, top + fig::PILL_TOP, fig::PILL_W, fig::PILL_H),
+            s,
+            o,
+            5,
+        );
+        commands.entity(plate).insert(Part(format!("pill:{name}")));
+        let words = text(
+            commands,
+            art,
+            Prose::named(pill),
+            rx(left + fig::PILL_TEXT[0]),
+            ry(top + fig::PILL_TOP + fig::PILL_TEXT[1]),
+            rs(fig::PILL_W - fig::PILL_TEXT[0]),
+            rs(fig::PILL_SIZE),
+            s,
+            o,
+            6,
+        );
+        commands.entity(words).insert(TextColor(QUIET));
+        style(
+            commands,
+            words,
+            art,
+            true,
+            rs(fig::PILL_SIZE) * s,
+            rs(fig::PILL_SPACING) * s,
+            None,
+        );
+        commands
+            .entity(words)
+            .insert(Part(format!("pill:{name}-label")));
+    }
+}
+
+/// Draws one Layout E two-up card (`Special Activity` / sole SA on the left, `Launder` on the
+/// right), matching `E · Either-or SA and Launder cards` in `syndicate-march-launder.figcraft`.
+#[allow(clippy::too_many_arguments)]
+fn draw_layout_e_card(
+    commands: &mut Commands,
+    art: &Art,
+    box_rect: [f32; 4],
+    name: &str,
+    control: Control,
+    title: &str,
+    subtitle: &str,
+    pill: Option<&'static str>,
+    offered: bool,
+    supported: bool,
+    s: f32,
+    o: Vec2,
+) {
+    let [x, y, w, h] = box_rect;
+    let r = rect(x, y, w, h);
+    let border_w = if offered {
+        layout_e::CARD_BORDER
+    } else {
+        layout_e::CARD_QUIET_BORDER
+    };
+    let mut node_entity = commands.spawn((
+        UiRoot,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(o.x + r[0] * s),
+            top: px(o.y + r[1] * s),
+            width: px(r[2] * s),
+            height: px(r[3] * s),
+            border: UiRect::all(px(rs(border_w) * s)),
+            border_radius: BorderRadius::all(px(rs(layout_e::CARD_RADIUS) * s)),
+            ..default()
+        },
+        BorderColor::all(RULE),
+        GlobalZIndex(3),
+        control,
+        Part(name.into()),
+    ));
+    if offered {
+        node_entity.insert(BackgroundColor(PAPER));
+    }
+    node_entity.observe(super::click);
+
+    let title_right = if pill.is_some() {
+        w - layout_e::CARD_PAD_RIGHT - layout_e::CARD_PILL_W - layout_e::CARD_TITLE_PILL_GAP
+    } else {
+        w - layout_e::CARD_PAD_RIGHT
+    };
+    let title_ent = text(
+        commands,
+        art,
+        Prose::named(title),
+        rx(x + layout_e::CARD_PAD_X),
+        ry(y + layout_e::CARD_TITLE_TOP),
+        rs(title_right - layout_e::CARD_PAD_X),
+        rs(layout_e::CARD_TITLE_SIZE),
+        s,
+        o,
+        5,
+    );
+    commands.entity(title_ent).insert((
+        TextColor(if supported { INK } else { QUIET }),
+        TextLayout::no_wrap(),
+    ));
+    style(
+        commands,
+        title_ent,
+        art,
+        offered,
+        rs(layout_e::CARD_TITLE_SIZE) * s,
+        0.,
+        None,
+    );
+    commands
+        .entity(title_ent)
+        .insert(Part(format!("{name}-label")));
+
+    let sub_ent = text(
+        commands,
+        art,
+        Prose::named(subtitle),
+        rx(x + layout_e::CARD_PAD_X),
+        ry(y + layout_e::CARD_SUB_TOP),
+        rs(w - layout_e::CARD_PAD_X - layout_e::CARD_PAD_RIGHT),
+        rs(layout_e::CARD_SUB_SIZE),
+        s,
+        o,
+        5,
+    );
+    commands
+        .entity(sub_ent)
+        .insert((TextColor(QUIET), TextLayout::no_wrap()));
+    commands
+        .entity(sub_ent)
+        .insert(Part(format!("{name}-subtitle")));
+
+    if let Some(pill) = pill {
+        let px_left = x + w - layout_e::CARD_PAD_RIGHT - layout_e::CARD_PILL_W;
+        let py_top = y + layout_e::CARD_PILL_TOP;
+        let pr = rect(
+            px_left,
+            py_top,
+            layout_e::CARD_PILL_W,
+            layout_e::CARD_PILL_H,
+        );
+        let slug = name.strip_prefix("option:").unwrap_or(name);
+        commands.spawn((
+            UiRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(o.x + pr[0] * s),
+                top: px(o.y + pr[1] * s),
+                width: px(pr[2] * s),
+                height: px(pr[3] * s),
+                border: UiRect::all(px(rs(layout_e::CARD_BORDER) * s)),
+                border_radius: BorderRadius::all(px(rs(layout_e::CARD_PILL_RADIUS) * s)),
+                ..default()
+            },
+            BackgroundColor(DESK),
+            BorderColor::all(RULE),
+            GlobalZIndex(5),
+            Pickable::IGNORE,
+            Part(format!("pill:{slug}")),
+        ));
+        let pill_ent = text(
+            commands,
+            art,
+            Prose::named(pill),
+            rx(px_left),
+            ry(py_top + layout_e::CARD_PILL_TEXT_TOP),
+            rs(layout_e::CARD_PILL_W),
+            rs(layout_e::CARD_PILL_SIZE),
+            s,
+            o,
+            6,
+        );
+        commands
+            .entity(pill_ent)
+            .insert((TextColor(QUIET), TextLayout::justify(Justify::Center)));
+        style(
+            commands,
+            pill_ent,
+            art,
+            true,
+            rs(layout_e::CARD_PILL_SIZE) * s,
+            rs(layout_e::CARD_PILL_SPACING) * s,
+            None,
+        );
+        commands
+            .entity(pill_ent)
+            .insert(Part(format!("pill:{slug}-label")));
+    }
 }
 
 /// The controls Tab moves through, in order, by their seat names, each with what
@@ -4455,12 +5578,25 @@ pub(super) fn panel_focusable(view: &Observation, ui: &Interface) -> Vec<(String
         let done = column(view, ui).focusable();
         let plan = planned::list(view, ui).map_or_else(Vec::new, |list| list.focusable());
         let pieces = enemy_pieces(view, ui).map_or_else(Vec::new, |block| block.focusable());
-        let rows = panel_rows(view, ui).map(|(c, _)| {
-            (
-                format!("option:{}", c.action()),
-                Action::Pin(c.action().into()),
-            )
-        });
+        let layout = build_panel_layout(view, ui, rows_top(view, ui));
+        let rows: Vec<(String, Action)> = layout
+            .items
+            .into_iter()
+            .map(|item| match item {
+                PanelControl::Row { choice, .. } | PanelControl::Card { choice, .. } => (
+                    format!("option:{}", choice.action()),
+                    Action::Pin(choice.action().into()),
+                ),
+                PanelControl::ActivityGate { .. } => (
+                    format!("option:{}", layout_e::SPECIAL_ACTIVITY),
+                    Action::ActivityMenu(true),
+                ),
+                PanelControl::ActivityBack { .. } => (
+                    format!("option:{}", layout_e::SPECIAL_ACTIVITY_BACK),
+                    Action::ActivityMenu(false),
+                ),
+            })
+            .collect();
         let block = transfers(view, ui);
         let lines = block.map_or_else(Vec::new, |block| block.focusable());
         let above = done.into_iter().chain(plan).chain(pieces);
@@ -4594,7 +5730,12 @@ pub(super) fn keys(
             ui.choice.focus = Some(stop);
         }
         popover.close_all();
-        ui.choice.close();
+        if ui.choice.pinned.is_none() && ui.choice.activity_menu {
+            ui.choice.activity_menu = false;
+            ui.choice.focus = Some(format!("option:{}", layout_e::SPECIAL_ACTIVITY));
+        } else {
+            ui.choice.close();
+        }
         ui.dirty = true;
         return;
     }
@@ -4632,6 +5773,19 @@ pub(super) fn keys(
             proclamation_composer::open(&play, &mut ui);
         }
         Action::Pin(_) => activate(&mut ui, &action),
+        Action::ActivityMenu(open) => {
+            activate(&mut ui, &action);
+            if open {
+                if let Some((first, _)) = panel_focusable(&view, &ui).into_iter().find(|(n, _)| {
+                    n.starts_with("option:")
+                        && n != &format!("option:{}", layout_e::SPECIAL_ACTIVITY_BACK)
+                }) {
+                    ui.choice.focus = Some(first);
+                }
+            } else {
+                ui.choice.focus = Some(format!("option:{}", layout_e::SPECIAL_ACTIVITY));
+            }
+        }
         Action::CashAmount(holder, amount) => {
             cash_transfers::choose_amount(&view, &mut ui, &holder, amount);
         }
@@ -4825,12 +5979,14 @@ fn run_in(
 }
 
 /// What [`draw`] last drew: the revision, the shown option and whether it is pinned, the
-/// factions the human plays, the chosen Cash transfer amounts, and the window size.
+/// factions the human plays, the chosen Cash transfer amounts, whether the Special Activity
+/// submenu is open, and the window size.
 type Drawn = (
     u64,
     Option<(String, bool)>,
     [bool; 4],
     std::collections::BTreeMap<String, u8>,
+    bool,
     [u32; 2],
 );
 
@@ -4842,6 +5998,7 @@ fn drawn(revision: u64, wanted: Option<&(String, bool)>, ui: &Interface, size: [
         wanted.cloned(),
         ui.played(),
         ui.choice.cash_send.clone(),
+        ui.choice.activity_menu,
         size,
     )
 }
@@ -4897,21 +6054,59 @@ pub(super) fn draw(
             .entity(plate)
             .insert((Tag, layers::Beneath, Part("option-active".into())));
     }
-    if let Some([x, y, w, h]) = option_row(&view, &ui, &option) {
-        let plate = picture(
-            &mut commands,
-            &art,
-            "atlas-choice-row-active.png",
-            rect(x, y, w, h),
-            s,
-            o,
-            4,
-        );
-        commands.entity(plate).remove::<UiRoot>().insert((
-            Tag,
-            layers::Beneath,
-            Part("option-active".into()),
-        ));
+    if let Some(([x, y, w, h], is_card)) = option_row(&view, &ui, &option) {
+        if is_card {
+            let r = rect(x, y, w, h);
+            commands.spawn((
+                Tag,
+                layers::Beneath,
+                Part("option-active".into()),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(o.x + r[0] * s),
+                    top: px(o.y + r[1] * s),
+                    width: px(r[2] * s),
+                    height: px(r[3] * s),
+                    border: UiRect::all(px(rs(layout_e::CARD_ACTIVE_BORDER) * s)),
+                    border_radius: BorderRadius::all(px(rs(layout_e::CARD_RADIUS) * s)),
+                    ..default()
+                },
+                BorderColor::all(INK),
+                GlobalZIndex(4),
+                Pickable::IGNORE,
+            ));
+            let bar = rect(x, y, layout_e::CARD_ACTIVE_BAR_W, h);
+            commands.spawn((
+                Tag,
+                layers::Beneath,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(o.x + bar[0] * s),
+                    top: px(o.y + bar[1] * s),
+                    width: px(bar[2] * s),
+                    height: px(bar[3] * s),
+                    ..default()
+                },
+                BackgroundColor(PRIMARY),
+                GlobalZIndex(4),
+                Pickable::IGNORE,
+            ));
+        } else {
+            let plate = picture(
+                &mut commands,
+                &art,
+                "atlas-choice-row-active.png",
+                rect(x, y, w, h),
+                s,
+                o,
+                4,
+            );
+            commands.entity(plate).remove::<UiRoot>().insert((
+                Tag,
+                layers::Beneath,
+                Part("option-active".into()),
+            ));
+        }
     }
     // The tag's plate, text and pin on one layer, so nothing draws between them
     // (#354); the active row's outline stays on the panel's.
@@ -5585,8 +6780,9 @@ mod tests {
         assert_eq!(
             names(&game.observe(), &ui),
             [
-                "option:back-to-choice",
                 "option:terror:finish",
+                "option:launder",
+                "option:back-to-choice",
                 "option:transfer",
                 "option:remove",
                 "choice-commit",
@@ -5918,22 +7114,38 @@ mod tests {
                 .collect()
         };
         let pitch = fig::ROWS[2] - fig::ROWS[1];
-        // The map line names the Special Activities on a second line: the rows follow it after
-        // the gap.
+        // The map line names the Special Activities on a second line: Layout E's sections follow
+        // it after the gap: Operation step (`end-assault`), `ADD TO OPERATION · AT MOST ONE`
+        // (`Special Activity` gate + `Launder` card), and `TABLE ACTIONS` (`transfer`, `remove`,
+        // `back-to-choice`).
         let map_line = fig::ASSAULT_MAP_LINE[0];
         let top = map_line + 2. * fig::SUBTITLE_LINE + fig::ROWS_GAP;
+        let card_top = top + fig::ROW_H + layout_e::SECTION_GAP + layout_e::HEADING_TO_CONTENT;
+        let table_top =
+            card_top + layout_e::CARD_H + layout_e::SECTION_GAP + layout_e::HEADING_TO_CONTENT;
         assert_eq!(
             rows(&view),
             [
                 ("end-assault".to_owned(), top),
-                ("transport".to_owned(), top + pitch),
-                ("air-strike".to_owned(), top + 2. * pitch),
-                ("reprisal".to_owned(), top + 3. * pitch),
-                ("launder".to_owned(), top + 4. * pitch),
-                ("transfer".to_owned(), top + 5. * pitch),
-                ("remove".to_owned(), top + 6. * pitch),
+                ("launder".to_owned(), card_top),
+                ("transfer".to_owned(), table_top),
+                ("remove".to_owned(), table_top + pitch),
                 // Before its first effect an Assault may go back (local policy, #563).
-                ("back-to-choice".to_owned(), top + 7. * pitch),
+                ("back-to-choice".to_owned(), table_top + 2. * pitch),
+            ]
+        );
+        // Opening Layout E's Special Activity gate reveals all three Government Special Activities.
+        let mut sub_ui = Interface::default();
+        activate(&mut sub_ui, &Action::ActivityMenu(true));
+        let sub_top = top + layout_e::HEADING_TO_CONTENT;
+        assert_eq!(
+            panel_rows(&view, &sub_ui)
+                .map(|(c, y)| (c.action().to_owned(), y))
+                .collect::<Vec<_>>(),
+            [
+                ("transport".to_owned(), sub_top),
+                ("air-strike".to_owned(), sub_top + pitch),
+                ("reprisal".to_owned(), sub_top + 2. * pitch),
             ]
         );
         let text = assault_lines(&view);
@@ -6020,8 +7232,9 @@ mod tests {
         for game in [assault(4), assault(0), paid] {
             let view = game.observe();
             let targeting = aim(&view);
-            let rows: Vec<&str> = panel_rows(&view, &Interface::default())
-                .map(|(c, _)| c.id.as_str())
+            let rows: Vec<&str> = rows_and_pieces(&view, &Interface::default())
+                .into_iter()
+                .map(|c| c.id.as_str())
                 .collect();
             assert!(view.choices.iter().any(|c| c.site.is_some()));
             for choice in &view.choices {
@@ -6686,12 +7899,10 @@ mod tests {
         let ui = Interface::default();
         let order = stops(&view, &ui, &aim(&view), &Popover::default());
         assert_eq!(
-            order[..22],
+            order[..20],
             [
                 "option:end-assault",
-                "option:transport",
-                "option:air-strike",
-                "option:reprisal",
+                "option:special-activity",
                 "option:launder",
                 "option:transfer",
                 "option:remove",
@@ -6714,13 +7925,27 @@ mod tests {
             ],
             "{order:?}"
         );
-        assert_eq!(order[22], "marker-supply");
+        assert_eq!(order[20], "marker-supply");
+        // Opening Layout E's Special Activity submenu exposes all three SAs and Back to Assault.
+        let mut sub = Interface::default();
+        activate(&mut sub, &Action::ActivityMenu(true));
+        let sub_order = stops(&view, &sub, &aim(&view), &Popover::default());
+        assert_eq!(
+            sub_order[..5],
+            [
+                "option:transport",
+                "option:air-strike",
+                "option:reprisal",
+                "option:special-activity:back",
+                "choice-commit",
+            ]
+        );
         // With Government short of the cost, Havana and Santiago are blocked and still
         // come before the no-effect spaces.
         let short = assault(0).observe();
         let order = stops(&short, &ui, &aim(&short), &Popover::default());
         assert_eq!(
-            order[9..12],
+            order[7..10],
             ["space:havana", "space:santiago", "space:camaguey-city"]
         );
         // A paid space is no stop.

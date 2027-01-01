@@ -199,7 +199,7 @@ pub fn choose(game: &mut Game, action: &str) {
 
 /// Finishes 26July's open card-22 Rally after one paid Sierra Maestra space that places
 /// nothing: Finish needs a paid space (R 2.3.4, 3.1, 4.1; #563). With no Resource,
-/// Government gives 1 first; with Cash on the map, 26July declines the R 2.3.6 Launder.
+/// Government gives 1 first.
 pub fn finish_rally_placing_nothing(game: &mut Game) {
     if game.observe().resources[Faction::M26.index()] == 0 {
         for action in ["transfer", "ask:0:1", "authorize:1"] {
@@ -208,14 +208,6 @@ pub fn finish_rally_placing_nothing(game: &mut Game) {
     }
     choose(game, "paid-rally:sierra-maestra:place:0");
     choose(game, "paid-rally:finish");
-    if game
-        .observe()
-        .choices
-        .iter()
-        .any(|c| c.action() == "paid-rally:decline-launder")
-    {
-        choose(game, "paid-rally:decline-launder");
-    }
 }
 
 /// The choices explored. Of the transfer amounts: 1 and the largest offered in each

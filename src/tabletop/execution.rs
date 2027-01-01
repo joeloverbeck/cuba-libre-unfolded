@@ -400,7 +400,7 @@ fn settled_by(
             notes.insert(0, left());
             (
                 format!("{name} · {}", e.construct_name()),
-                choice::construct_done(view).collect(),
+                choice::construct_done(view),
             )
         }
         (_, Some(_)) => (
@@ -1150,6 +1150,7 @@ mod tests {
                 game.apply(action).unwrap();
             }
             let paid: Vec<(String, String)> = choice::construct_done(&game.observe())
+                .into_iter()
                 .map(|(part, item)| (part, item.text))
                 .collect();
             assert_eq!(paid.len(), if profit { 2 } else { 1 });

@@ -83,6 +83,9 @@ pub struct March {
     pub(super) faction: Faction,
     groups: Vec<MovingGroup>,
     resolved: Vec<ResolvedGroup>,
+    /// Destinations paid ahead for before a Launder, which cost nothing more when moving there
+    /// (R 2.3.6).
+    paid_destinations: Vec<String>,
     selection: MarchSelection,
     pub(super) activity: Option<SyndicateActivity>,
 }
@@ -93,6 +96,7 @@ impl March {
             faction,
             groups: Vec::new(),
             resolved: Vec::new(),
+            paid_destinations: Vec::new(),
             selection: MarchSelection::Origin,
             activity: None,
         }
@@ -107,8 +111,49 @@ impl March {
         self.faction
     }
 
+    pub(super) fn at_origin(&self) -> bool {
+        self.selection == MarchSelection::Origin
+    }
+
     pub(super) fn has_moved(&self) -> bool {
         !self.resolved.is_empty()
+    }
+
+    pub(super) fn has_paid_ahead(&self) -> bool {
+        !self.paid_destinations.is_empty()
+    }
+
+    pub(super) fn committed(&self) -> bool {
+        self.has_moved() || self.has_paid_ahead()
+    }
+
+    pub(super) fn paid_ahead_unmoved(&self) -> impl Iterator<Item = &str> {
+        self.paid_destinations
+            .iter()
+            .map(String::as_str)
+            .filter(|id| !self.moved_to(id))
+    }
+
+    pub(crate) fn paid_destinations(&self) -> &[String] {
+        &self.paid_destinations
+    }
+
+    pub(super) fn planned_groups_mut(&mut self) -> &mut [MovingGroup] {
+        &mut self.groups
+    }
+
+    fn paid_destination(&self, id: &str) -> bool {
+        self.paid_destinations.iter().any(|paid| paid == id)
+    }
+
+    /// The one destination a Limited March is bound to, once any has been paid, moved to, or
+    /// planned (R 2.3.5).
+    fn limited_destination(&self) -> Option<&str> {
+        self.paid_destinations
+            .first()
+            .map(String::as_str)
+            .or_else(|| self.resolved.first().map(|g| g.moved.destination.as_str()))
+            .or_else(|| self.groups.first().map(|g| g.destination.as_str()))
     }
 
     /// The groups that have moved, in the order they did, with the faces they arrived with.
@@ -168,6 +213,46 @@ impl March {
                 route_text(origin, destination, arrived, &arrived_cash)
             })
             .collect()
+    }
+
+    /// A copy of this March with the Cash marker spent by a Launder removed from its planned
+    /// groups when the marker's holder is among the moving Guerrillas (R 2.3.6, 4.5.2).
+    pub(crate) fn without_laundered_cash(&self, spaces: &[Space], cash: &LaunderedCash) -> Self {
+        let mut adjusted = self.clone();
+        let Some(space) = spaces.iter().find(|s| s.id == cash.from.space) else {
+            return adjusted;
+        };
+        let (piece, held) = (cash.from.piece(), cash.held);
+        if piece.0 != self.faction || piece.1 != Kind::Guerrilla {
+            return adjusted;
+        }
+        let face = usize::from(piece.2 == State::Active);
+        let alike = space
+            .holders_of(piece)
+            .into_iter()
+            .filter(|&h| h == held)
+            .count()
+            .saturating_sub(1);
+        let mut planned: Vec<&mut Vec<u8>> = adjusted
+            .groups
+            .iter_mut()
+            .filter(|g| g.origin == cash.from.space)
+            .map(|g| &mut g.cash[face])
+            .filter(|c| c.contains(&held))
+            .collect();
+        let count = |c: &&mut Vec<u8>| c.iter().filter(|&&one| one == held).count();
+        if planned.iter().map(count).sum::<usize>() > alike {
+            let carried = &mut *planned[0];
+            if let Some(at) = carried.iter().position(|&one| one == held) {
+                if held > 1 {
+                    carried[at] -= 1;
+                    carried.sort_unstable_by(|a, b| b.cmp(a));
+                } else {
+                    carried.remove(at);
+                }
+            }
+        }
+        adjusted
     }
 
     pub(crate) fn resolved_group_count(&self) -> usize {
@@ -353,13 +438,71 @@ impl March {
         self.clear_plan();
     }
 
+    /// Keeps `resolved`'s already-moved Guerrilla counts consistent when a Launder's free
+    /// Operation changed `before` into `after`: flips preserve moved identity, and removals or
+    /// departures take moved Guerrillas first so counts never exceed what remains on the board.
+    pub(super) fn reconcile_spaces(&mut self, before: &[Space], after: &[Space]) {
+        for (was, is) in before.iter().zip(after) {
+            if was.pieces == is.pieces {
+                continue;
+            }
+            let counts = |space: &Space| {
+                [State::Underground, State::Active]
+                    .map(|state| space.count((self.faction, Kind::Guerrilla, state)))
+            };
+            let b = counts(was);
+            let a = counts(is);
+            if b == a {
+                continue;
+            }
+            let moved_here = |resolved: &[ResolvedGroup], face: usize| -> u8 {
+                resolved
+                    .iter()
+                    .filter(|group| group.moved.destination == is.id)
+                    .map(|group| group.remaining_at_destination[face])
+                    .sum()
+            };
+            let moved = [moved_here(&self.resolved, 0), moved_here(&self.resolved, 1)];
+            if moved == [0, 0] {
+                continue;
+            }
+            // Flips between faces (e.g. free Terror/Attack activating Underground, or free Rally
+            // flipping Active Underground) keep already-moved Guerrillas marked as moved.
+            let mut shift = |from: usize, to: usize, amount: u8| {
+                let mut left = amount;
+                for group in self
+                    .resolved
+                    .iter_mut()
+                    .filter(|group| group.moved.destination == is.id)
+                {
+                    let take = left.min(group.remaining_at_destination[from]);
+                    left -= take;
+                    group.remaining_at_destination[from] -= take;
+                    group.remaining_at_destination[to] += take;
+                }
+            };
+            if b[0] > a[0] && a[1] > b[1] {
+                let flipped = (b[0] - a[0]).min(a[1] - b[1]).min(moved[0]);
+                shift(0, 1, flipped);
+            } else if b[1] > a[1] && a[0] > b[0] {
+                let flipped = (b[1] - a[1]).min(a[0] - b[0]).min(moved[1]);
+                shift(1, 0, flipped);
+            }
+            for (face, &present) in a.iter().enumerate() {
+                let tracked = moved_here(&self.resolved, face);
+                if tracked > present {
+                    self.deduct_moved(&is.id, face, tracked - present);
+                }
+            }
+        }
+    }
+
     fn destination_allowed(&self, origin: &Space, destination: &Space, limited: bool) -> bool {
         adjacent(&origin.id, &destination.id)
             && (!limited
                 || self
-                    .groups
-                    .first()
-                    .is_none_or(|group| group.destination == destination.id))
+                    .limited_destination()
+                    .is_none_or(|dest| dest == destination.id))
             && !self
                 .resolved
                 .iter()
@@ -550,13 +693,55 @@ impl Game {
         .refused_as(Refusal::NoGuerrilla)
     }
 
-    fn march_cost(&self, march: &March) -> u8 {
+    pub(super) fn march_cost(&self, march: &March) -> u8 {
+        if self.operations.free() {
+            return 0;
+        }
         march
             .destinations()
             .filter(|id| {
-                !march.moved_to(id) && self.march_space(id).terrain != Terrain::EconomicCenter
+                !march.moved_to(id)
+                    && !march.paid_destination(id)
+                    && self.march_space(id).terrain != Terrain::EconomicCenter
             })
             .count() as u8
+    }
+
+    /// Pays ahead for the unpaid City or Province destinations in the open March plan, before
+    /// a Launder (R 2.3.6).
+    pub(super) fn pay_for_march(&mut self) -> Result<(), String> {
+        let march = self.operations.march().ok_or("March is not open.")?;
+        let unpaid: Vec<String> = march
+            .destinations()
+            .filter(|id| {
+                !march.moved_to(id)
+                    && !march.paid_destination(id)
+                    && self.march_space(id).terrain != Terrain::EconomicCenter
+            })
+            .map(str::to_owned)
+            .collect();
+        let cost = u8::try_from(unpaid.len()).map_err(|_| "Too many March destinations.")?;
+        if cost == 0 {
+            return Err("No unpaid March destination to pay for.".into());
+        }
+        self.operations.pay(cost, &mut self.resources);
+        self.operations
+            .march_mut()
+            .expect("March is open")
+            .paid_destinations
+            .extend(unpaid);
+        Ok(())
+    }
+
+    /// The moving groups of a March commit, read after any Laundered Cash marker has left.
+    pub(super) fn march_commit_items(&self, action: &str) -> Vec<ResultItem> {
+        if !matches!(action, FINISH | RESOLVE_PLAN) {
+            return vec![];
+        }
+        let Some(march) = self.operations.march() else {
+            return vec![];
+        };
+        march.group_items(&self.spaces)
     }
 
     /// `choice`, refused because the planned moves of `march` cost more than its faction
@@ -596,7 +781,14 @@ impl Game {
                     .iter()
                     .filter(move |to| bare.destination_allowed(origin, to, limited))
             })
-            .map(|to| u8::from(to.terrain != Terrain::EconomicCenter && !bare.moved_to(&to.id)))
+            .map(|to| {
+                u8::from(
+                    !self.operations.free()
+                        && to.terrain != Terrain::EconomicCenter
+                        && !bare.moved_to(&to.id)
+                        && !bare.paid_destination(&to.id),
+                )
+            })
             .min()
     }
 
@@ -739,33 +931,42 @@ impl Game {
                         );
                     }
                 }
+                let free = self.operations.free();
                 let funded = self.resources[march.faction.index()] >= cost;
-                let finish_supported = (!march.groups.is_empty() || march.has_moved()) && funded;
-                let caption = if march.groups.is_empty() && march.has_moved() {
+                let finish_supported =
+                    (!march.groups.is_empty() || march.has_moved() || march.has_paid_ahead())
+                        && funded;
+                let caption = if march.groups.is_empty()
+                    && (march.has_moved() || march.has_paid_ahead())
+                {
                     "Settle March with the moves and Activity already resolved.".to_owned()
                 } else if march.groups.is_empty() {
                     "Choose a moving group on the map before finishing.".to_owned()
                 } else if !funded {
                     format!("The plan costs {cost}. Request Resources or remove a planned move.")
+                } else if free {
+                    format!(
+                        "Commit all planned moves together (free, R 3.1.2). {}",
+                        self.finishing().records(self.current_card)
+                    )
                 } else {
                     format!(
                         "Commit all planned moves together and pay {}.",
                         resources(cost)
                     )
                 };
+                let finish_label = if free {
+                    "Finish March · free".to_owned()
+                } else {
+                    format!("Finish March · {}", resources(cost))
+                };
                 let mut finish = self
-                    .offer(
-                        FINISH,
-                        format!("Finish March · {}", resources(cost)),
-                        finish_supported,
-                        RULE,
-                        caption,
-                    )
+                    .offer(FINISH, finish_label, finish_supported, RULE, caption)
                     .refused_as(Refusal::Rules);
                 let minimum = self.march_minimum_cost(march.faction, None);
-                if march.groups.is_empty() && !march.has_moved() {
+                if march.groups.is_empty() && !march.has_moved() && !march.has_paid_ahead() {
                     if minimum.is_some_and(|minimum| {
-                        minimum <= self.balance_after_transfers(march.faction)
+                        free || minimum <= self.balance_after_transfers(march.faction)
                     }) {
                         finish = finish.after_step("Plan a March group");
                     }
@@ -776,6 +977,7 @@ impl Game {
                 let balance = self.resources[march.faction.index()];
                 let can_move = |gain: u8| {
                     march.has_moved()
+                        || march.has_paid_ahead()
                         || minimum.is_some_and(|minimum| minimum <= balance.saturating_add(gain))
                 };
                 let before = match march.faction {
@@ -800,23 +1002,37 @@ impl Game {
                     }
                     _ => None,
                 };
-                if let Some(activity) = before
-                    && !march.groups.is_empty()
-                {
-                    let label = if march.faction == Faction::Syndicate {
-                        format!("Move before {activity} · {}", resources(cost))
-                    } else {
-                        format!("Move groups before {activity} · {}", resources(cost))
-                    };
-                    let resolve = self.offer(
-                        RESOLVE_PLAN,
-                        label,
-                        funded,
-                        "R 3.3.2, 4.1",
-                        format!(
-                            "Commit these moves and keep March open. {activity} targets are checked on the new board."
+                choices.extend(self.launder_offer());
+                let paid_so_far = self
+                    .operations
+                    .current()
+                    .is_some_and(|operation| operation.paid() > 0);
+                let resolve_for_launder = before.is_none()
+                    && self.launder_possible()
+                    && (!limited || cost > 0 || paid_so_far);
+                if (before.is_some() || resolve_for_launder) && !march.groups.is_empty() {
+                    let (label, rule, words) = match before {
+                        Some(activity) => {
+                            let label = if march.faction == Faction::Syndicate {
+                                format!("Move before {activity} · {}", resources(cost))
+                            } else {
+                                format!("Move groups before {activity} · {}", resources(cost))
+                            };
+                            (
+                                label,
+                                "R 3.3.2, 4.1",
+                                format!(
+                                    "Commit these moves and keep March open. {activity} targets are checked on the new board."
+                                ),
+                            )
+                        }
+                        None => (
+                            format!("Move before Launder · {}", resources(cost)),
+                            "R 2.3.6, 3.3.2",
+                            "Commit these moves and keep March open so Launder may follow.".into(),
                         ),
-                    );
+                    };
+                    let resolve = self.offer(RESOLVE_PLAN, label, funded, rule, words);
                     choices.push(if funded {
                         resolve
                     } else {
@@ -843,19 +1059,27 @@ impl Game {
             }
             MarchSelection::Destination { origin } => {
                 let origin = self.march_space(origin);
+                let free = self.operations.free();
                 for destination in &self.spaces {
                     if march.destination_allowed(origin, destination, limited) {
                         let paid = march.moved_to(&destination.id)
+                            || march.paid_destination(&destination.id)
                             || march
                                 .groups
                                 .iter()
                                 .any(|group| group.destination == destination.id);
-                        let price =
-                            u8::from(!paid && destination.terrain != Terrain::EconomicCenter);
+                        let price = u8::from(
+                            !free && !paid && destination.terrain != Terrain::EconomicCenter,
+                        );
+                        let label = if free {
+                            format!("March to {} · free", destination.name)
+                        } else {
+                            format!("March to {} · {}", destination.name, resources(price))
+                        };
                         choices.push(
                             self.offer(
                                 &format!("march:destination:{}", destination.id),
-                                format!("March to {} · {}", destination.name, resources(price)),
+                                label,
                                 true,
                                 RULE,
                                 "Select how many Guerrillas will move here.",
@@ -1026,6 +1250,9 @@ impl Game {
     }
 
     pub(super) fn march_back_choice(&self, march: &March) -> Choice {
+        if self.operations.laundered() {
+            return self.laundered_back_choice("back-to-choice");
+        }
         let mut back = self.offer(
             "back-to-choice",
             "Back to the action choice",

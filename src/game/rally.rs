@@ -31,6 +31,8 @@ impl Rally {
 pub struct RallyResolution {
     pub space: String,
     pub action: RallyAction,
+    /// Resources paid for this space: 1 for a paid Rally, 0 for a free Rally (R 3.1.2, 3.3.1).
+    pub paid: u8,
     /// Cash movements committed atomically with a Base exchange (R 4.5.2).
     pub cash_moves: Vec<ReturnedCash>,
     /// Cash markers carried Underground by flipped Guerrillas (R 4.5.2).
@@ -42,6 +44,7 @@ impl RallyResolution {
         Self {
             space,
             action,
+            paid: 0,
             cash_moves: vec![],
             carried_cash: 0,
         }

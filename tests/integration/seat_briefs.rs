@@ -731,7 +731,6 @@ fn later_card_routes() -> Vec<(&'static str, Game)> {
     for action in [
         "paid-rally:camaguey-province:place:2",
         "paid-rally:finish",
-        "paid-rally:decline-launder",
         "advance-card",
     ] {
         explore::choose(&mut shaded, action);

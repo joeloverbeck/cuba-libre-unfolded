@@ -1092,7 +1092,7 @@ fn a_save_reopens_at_every_decision_of_a_launder_and_one_of_format_67_is_refused
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 67; this build reads format 68"),
+        error.contains("in format 67; this build reads format 69"),
         "{error}"
     );
     assert_eq!(files(), before);

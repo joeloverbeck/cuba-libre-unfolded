@@ -113,13 +113,16 @@ pub struct State {
     pub garrison: Option<crate::GarrisonView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sweep: Option<crate::SweepView>,
-    /// Government's Launder on this card: its marker, and the Operation that it interrupts while
+    /// A faction's Launder on this card: its marker, and the Operation that it interrupts while
     /// the free one is open (R 2.3.6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launder: Option<crate::LaunderView>,
     /// The Assault space that Government has paid for and not resolved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assault_ahead: Option<String>,
+    /// The Construct space that Syndicate has paid for and not resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub construct_ahead: Option<String>,
     /// The shaded Event of The Twelve on card 20: the tied spaces, each one's quota
     /// and groups while it is open, then what it returned.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -304,10 +307,6 @@ impl Decision {
             &seen.transfer,
             Some(Transfer::Authorizing { waited: true, .. })
         );
-        let rally_launder_pending = seen
-            .paid_rally
-            .as_ref()
-            .is_some_and(|rally| rally.launder_pending);
         let in_side_decision = seen.removal.is_some() || seen.transfer.is_some();
         let mut note = match stands {
             Stands::Ended => format!(
@@ -322,10 +321,6 @@ impl Decision {
             }
             Stands::Open if yours && waited => {
                 "You set this Transfer request aside. It stays yours to answer until it is answered or withdrawn."
-                    .to_owned()
-            }
-            Stands::Open if yours && rally_launder_pending => {
-                "Rally's payment step is closed. Inspect the R 2.3.6 Launder options or confirm Finish without laundering to finish the Rally."
                     .to_owned()
             }
             Stands::Open
@@ -372,9 +367,6 @@ impl Decision {
             ),
             Stands::Open if choices.iter().any(|choice| choice.supported) => format!(
                 "{decider} decides. Your choices below stay offered meanwhile, and nothing waits for them."
-            ),
-            Stands::Open if rally_launder_pending => format!(
-                "{decider} closed Rally's payment step and decides whether to Launder Cash (R 2.3.6) or finish without laundering."
             ),
             Stands::Open => format!("{decider} decides."),
         };
@@ -430,7 +422,8 @@ impl Decision {
             && launder.phase != crate::LaunderPhase::Done
         {
             note.push_str(&format!(
-                " Government’s {} waits while it Launders, and goes on afterwards (R 2.3.6).",
+                " {}’s {} waits while it Launders, and goes on afterwards (R 2.3.6).",
+                launder.faction.name(),
                 launder.operation.name()
             ));
         }
@@ -460,6 +453,7 @@ impl State {
             sweep: seen.sweep.clone(),
             launder: seen.launder.clone(),
             assault_ahead: seen.assault_ahead.clone(),
+            construct_ahead: seen.construct_ahead.clone(),
             the_twelve: seen.the_twelve.clone(),
             fangio_shaded: seen.fangio_shaded.clone(),
             fangio: seen.fangio.clone(),

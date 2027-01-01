@@ -22,8 +22,8 @@ use super::{
     shuffled_deck::{events, order},
 };
 use cuba_libre_unfolded::{
-    BribeEffect, CashHolder, CashQuestionAction, Faction, Game, Group, Kind, Observation, Refusal,
-    Space, Start, State, Terrain, save::Session,
+    BribeEffect, CashHolder, CashQuestionAction, Faction, Game, Group, Kind, LaunderPhase,
+    Observation, Refusal, Space, Start, State, Terrain, save::Session,
 };
 use serde_json::json;
 use std::{
@@ -133,8 +133,14 @@ struct Plan {
     late_activity: BTreeSet<(&'static str, String)>,
     /// Whether any `places 2 Cash` Profit part is still missing.
     two_cash: bool,
+    /// Whether `Terror with Kidnap: takes Cash` is still missing.
+    kidnap_cash: bool,
     /// Whether no game has Trained in a Province with a Government Base yet.
     trains_at_base: bool,
+    /// Missing Launder parts by `(faction, base operation)`: free Limited Operation names or
+    /// `"ahead"` for pay-ahead Launder, and whether any non-Launder part of that operation is
+    /// still missing (so Launder steering does not starve Construct Cash transfers or similar).
+    launders: BTreeMap<(&'static str, String), (Vec<String>, bool)>,
     /// The rare action that the factions of this card aim at.
     card: Option<Cell>,
     /// What the faction that acts now set out to do.
@@ -194,6 +200,42 @@ impl Plan {
         let two_cash = missing
             .iter()
             .any(|item| matches!(item, Wanted::Part(_, part) if part.ends_with(": places 2 Cash")));
+        let kidnap_cash = missing.contains(&Wanted::Part(
+            M26.name(),
+            "Terror with Kidnap: takes Cash".into(),
+        ));
+        let mut launders: BTreeMap<(&'static str, String), (Vec<String>, bool)> = BTreeMap::new();
+        for item in missing {
+            if let Wanted::Part(by, part) = item
+                && let Some((op, rest)) = part.split_once(": ")
+            {
+                if let Some(free) = rest.strip_prefix("launders a free ") {
+                    launders
+                        .entry((*by, op.to_owned()))
+                        .or_default()
+                        .0
+                        .push(free.to_owned());
+                } else if rest == "pays, launders and resolves what it paid for" {
+                    launders
+                        .entry((*by, op.to_owned()))
+                        .or_default()
+                        .0
+                        .push("ahead".to_owned());
+                }
+            }
+        }
+        for ((by, op), (_, has_other)) in &mut launders {
+            let prefix = format!("{op}: ");
+            *has_other = missing.iter().any(|item| match item {
+                Wanted::Part(f, part) if *f == *by => {
+                    part.strip_prefix(&prefix).is_some_and(|rest| {
+                        !rest.starts_with("launders a free ")
+                            && rest != "pays, launders and resolves what it paid for"
+                    })
+                }
+                _ => false,
+            });
+        }
         Self {
             seed,
             needed,
@@ -217,10 +259,12 @@ impl Plan {
                 .collect(),
             late_activity,
             two_cash,
+            kidnap_cash,
             trains_at_base: missing.contains(&Wanted::Part(
                 Government.name(),
                 "Train: in a Province with a Government Base".into(),
             )),
+            launders,
             card: None,
             aim: String::new(),
             spent: 0,
@@ -250,8 +294,24 @@ impl Plan {
 
     fn pick(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
         let steered = match &reader.turn {
-            // The marker and the free Operation of a Launder.
-            None if reader.interrupted.is_some() => None,
+            // The marker and the free Operation of a Launder: prefer a still-missing free type,
+            // or back out once the turn has already spent more than LONG steps.
+            None if reader.interrupted.is_some() => {
+                if self.spent > LONG {
+                    explore::pick_any_of(now, picks, |action| action == "launder:back")
+                } else {
+                    let interrupted = reader.interrupted.as_ref().unwrap();
+                    let op = interrupted.name.trim_start_matches("Limited ");
+                    self.launders
+                        .get(&(interrupted.actor.name(), op.to_owned()))
+                        .and_then(|(wants, _)| {
+                            explore::pick_any_of(now, picks, |action| {
+                                menu(Role::AfterOperation, action)
+                                    .is_ok_and(|name| wants.contains(&name))
+                            })
+                        })
+                }
+            }
             None => self.opens(now, reader, picks),
             Some(turn) => {
                 self.spent += 1;
@@ -304,6 +364,23 @@ impl Plan {
         };
         if picks.below(16) < passes {
             return named("Pass");
+        }
+        // Syndicate starts with no Guerrillas and no Cash; if a Syndicate Launder part is still
+        // missing and Syndicate holds no Cash yet, open Rally with Profit to put Cash on a
+        // Syndicate Guerrilla instead of starving Profit behind plain Operations.
+        if now.owner == Faction::Syndicate
+            && now.cash_available > 0
+            && !matches!(role, Role::AfterOperation | Role::AfterActivity)
+            && self.launders.keys().any(|(by, _)| *by == owner)
+            && !now
+                .spaces
+                .iter()
+                .flat_map(|s| &s.cash)
+                .any(|h| h.faction == Faction::Syndicate)
+            && let Some(rally) = named("Rally")
+        {
+            self.aim = "Rally with Profit".into();
+            return Some(rally);
         }
         for list in [
             self.needed.get_mut(&(owner, role)),
@@ -394,6 +471,31 @@ impl Plan {
         {
             return Some("march:resolve-plan".into());
         }
+        if self.kidnap_cash
+            && (wanted == Some("Kidnap") || (wanted.is_none() && turn.name == "Terror"))
+            && let Some(ransom) = explore::pick_any_of(now, picks, |action| {
+                action.starts_with("kidnap:ransom:")
+                    || (action.starts_with("kidnap")
+                        && now.choices.iter().any(|c| {
+                            c.action() == action && c.explanation.contains("takes 1 Cash marker")
+                        }))
+            })
+        {
+            return Some(ransom);
+        }
+        if wanted == Some("Profit")
+            && self.launders.keys().any(|(by, _)| *by == "Syndicate")
+            && !now
+                .spaces
+                .iter()
+                .flat_map(|s| &s.cash)
+                .any(|h| h.faction == Faction::Syndicate)
+            && let Some(place) = explore::pick_any_of(now, picks, |action| {
+                action.starts_with("profit:place:") && action.contains(":syndicate:")
+            })
+        {
+            return Some(place);
+        }
         if self.two_cash
             && wanted == Some("Profit")
             && picks.below(4) > 0
@@ -401,6 +503,39 @@ impl Plan {
                 explore::pick_any_of(now, picks, |action| action.starts_with("profit:place:"))
         {
             return Some(place);
+        }
+        if wanted.is_none()
+            && !turn.free
+            && !turn.laundered
+            && let Some((wants, has_other)) = self.launders.get(&(
+                turn.actor.name(),
+                turn.name.trim_start_matches("Limited ").to_owned(),
+            ))
+            && (!*has_other || picks.below(4) == 0)
+        {
+            let ahead_only = wants.iter().all(|w| w == "ahead");
+            let open_launder = explore::pick_any_of(now, picks, |action| {
+                if ahead_only {
+                    (action == "launder"
+                        && now
+                            .choices
+                            .iter()
+                            .any(|c| c.action() == "launder" && c.label.contains("pay")))
+                        || action.starts_with("launder:assault:")
+                        || action.starts_with("launder:rally:")
+                        || action.starts_with("launder:terror:")
+                        || action.starts_with("launder:construct:")
+                } else {
+                    action == "launder"
+                        || action.starts_with("launder:assault:")
+                        || action.starts_with("launder:rally:")
+                        || action.starts_with("launder:terror:")
+                        || action.starts_with("launder:construct:")
+                }
+            });
+            if open_launder.is_some() {
+                return open_launder;
+            }
         }
         if wanted.is_some() && !wait_for_space && picks.below(2) == 0 {
             let opened = |action: &str| activity_of(action) == wanted;
@@ -477,17 +612,27 @@ fn event_moves_resources(before: &Observation, by: Faction, action: &str, after:
 /// to `after` is the first effect of its free Operation (R 2.3.6, #806).
 fn without_laundered_cash(before: &Observation, after: &Observation) -> Observation {
     let mut without = before.clone();
+    let playing_unspent = before
+        .launder
+        .as_ref()
+        .is_some_and(|launder| launder.phase == LaunderPhase::Playing && !launder.spent);
     let spent = |view: &Observation| view.launder.as_ref().is_some_and(|launder| launder.spent);
-    if spent(before) || !spent(after) {
+    if !playing_unspent || !spent(after) {
         return without;
     }
-    let cash = before.launder.as_ref().and_then(|l| l.cash.clone());
-    let cash = cash.expect("a chosen marker");
-    assert_eq!(cash.from.faction, Government, "the marker's owner");
+    let launder = before.launder.as_ref().expect("a Launder in progress");
+    let cash = launder.cash.clone().expect("a chosen marker");
+    assert_eq!(cash.from.faction, launder.faction, "the marker's owner");
     let space = without.spaces.iter_mut().find(|s| s.id == cash.from.space);
     let held = &mut space.unwrap().cash;
     let holder = |h: &CashHolder| {
-        (h.faction, h.kind, h.cash) == (cash.from.faction, cash.from.kind, cash.held)
+        (h.faction, h.kind, h.state, h.cash)
+            == (
+                cash.from.faction,
+                cash.from.kind,
+                cash.from.state,
+                cash.held,
+            )
     };
     let at = held.iter().position(holder).expect("a holder there");
     held[at].cash -= 1;
@@ -781,11 +926,9 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
                     _ => false,
                 };
                 assert!(
-                    unbuilt_event
-                        || matches!(id, "paid-rally:launder:own" | "paid-rally:launder:other"),
+                    unbuilt_event,
                     "card {}: {id} says not built yet: {}",
-                    now.current_card,
-                    choice.explanation
+                    now.current_card, choice.explanation
                 );
             }
         }
@@ -799,11 +942,12 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         let by = choice.owner;
         game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
-        keeps_cash_with_its_piece(&without_laundered_cash(&now, &after), &action, &after);
+        let before_cash = without_laundered_cash(&now, &after);
+        keeps_cash_with_its_piece(&before_cash, &action, &after);
         if let Some(turn) = &reader.turn {
-            cash_goes_by_the_rules(&now, turn.actor, &action, &after);
+            cash_goes_by_the_rules(&before_cash, turn.actor, &action, &after);
         }
-        turns_the_holder_picked(&now, by, &action, &after);
+        turns_the_holder_picked(&before_cash, by, &action, &after);
         // Only the Events of other cards than 17 are not read by the rules' names.
         let mut turns = reader.turn.iter();
         let event = turns.any(|turn| turn.name.starts_with("Event"));

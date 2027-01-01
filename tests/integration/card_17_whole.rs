@@ -30,7 +30,7 @@ use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles},
     card_17_legal::{
         Compared, asks_for_cash, compare, follows, launder_menu, legal_menu, train_waits,
-        unresolved,
+        unresolved, unresolved_price,
     },
     card_17_worked::FREE_FLIP,
     cash_holders::cash_faults,
@@ -719,16 +719,35 @@ const NO_LAUNDER: &str = "R 2.3.6: only Profit puts Cash on the map, Syndicate a
     Operation with Profit has executed a Special Activity. After an earlier Operation without one \
     Syndicate takes only a Limited Operation, so no Profit.";
 
-/// What Government's Launder adds to the Operation that it interrupts (R 2.3.6): the free one of
-/// any of its types (R 2.3.5), and a payment that comes before it while what it pays for comes
-/// after. No position of card 17 has one.
-const LAUNDERS: [&str; 5] = [
-    "launders a free Limited Train",
-    "launders a free Limited Garrison",
-    "launders a free Limited Sweep",
-    "launders a free Limited Assault",
-    PAYS_AHEAD,
-];
+/// What a faction's Launder adds to the Operation that it interrupts (R 2.3.6): the free one of
+/// any of its legal types (R 2.3.5; Construct is never free, R 3.3.5), and a payment that comes
+/// before it while what it pays for comes after (Attack pays for its space before rolling or
+/// Ambush directly, so it has no separate pay-ahead step). No position of card 17 has one.
+fn launders_for(faction: Faction, operation: &str) -> Vec<&'static str> {
+    let mut parts: Vec<&'static str> = match faction {
+        Government => vec![
+            "launders a free Limited Train",
+            "launders a free Limited Garrison",
+            "launders a free Limited Sweep",
+            "launders a free Limited Assault",
+        ],
+        M26 | Directorio => vec![
+            "launders a free Limited Rally",
+            "launders a free Limited March",
+            "launders a free Limited Attack",
+            "launders a free Limited Terror",
+        ],
+        Syndicate => vec![
+            "launders a free Limited Rally",
+            "launders a free Limited March",
+            "launders a free Limited Terror",
+        ],
+    };
+    if operation != "Attack" {
+        parts.push(PAYS_AHEAD);
+    }
+    parts
+}
 const PAYS_AHEAD: &str = "pays, launders and resolves what it paid for";
 
 /// The positions that a table is about: over the whole deck, none of card 17's closes a cell.
@@ -823,8 +842,8 @@ pub(super) fn table(never: &[Never], positions: Positions) -> Table {
                 {
                     parts.extend(CASH);
                 }
-                if whole_deck && faction == Government {
-                    parts.extend(LAUNDERS);
+                if whole_deck {
+                    parts.extend(launders_for(faction, operation.name));
                 }
                 for part in parts {
                     name(faction, role, format!("{played}: {part}"), None);
@@ -901,6 +920,9 @@ pub(super) struct Turn {
     /// The Special Activity committed, and how many spaces were paid for before it.
     pub(super) activity: Option<(&'static str, usize)>,
     pub(super) paid: usize,
+    /// Resources actually paid by this Operation so far (R 2.3.6: 0-cost EC Terror or EC March
+    /// opens no Launder until something is paid for).
+    pub(super) spent_resources: u32,
     /// The spaces its Operation, or the free Rally, has selected.
     pub(super) selected: BTreeSet<String>,
     /// Train's Base or Civic Action is under way, so no space may follow (R 3.2.1).
@@ -952,6 +974,7 @@ impl Turn {
             name,
             activity: None,
             paid: 0,
+            spent_resources: 0,
             selected: BTreeSet::new(),
             followed_up: false,
             free_rally: None,
@@ -1144,9 +1167,6 @@ fn families(
         _ => owner,
     };
     let named = |part: &str| Ok(vec![turn.part(by, part)]);
-    if action.starts_with("paid-rally:") && action.contains("launder") {
-        return Ok(vec!["Launder".into()]);
-    }
     if NAVIGATION.contains(&action) || NAVIGATION_WITH.iter().any(|p| action.starts_with(p)) {
         return Ok(vec![]);
     }
@@ -1299,7 +1319,7 @@ fn families(
         ["attack", _] if turn.paid > 0 => named("in two spaces"),
         ["attack", _] => Ok(vec![]),
         // Terror.
-        ["terror", "finish"] => Ok(vec![]),
+        ["terror", "finish"] | ["terror", _, "none"] => Ok(vec![]),
         ["terror", id, ..] => named(match space(view, id).terrain {
             Terrain::City => "in a City",
             Terrain::EconomicCenter => "in an Economic Center",
@@ -1349,7 +1369,7 @@ fn families(
         }
         ["assault", _, "26july" | "directorio" | "syndicate", ..] => Ok(vec![]),
         // Construct.
-        ["end-construct"] => Ok(vec![]),
+        ["end-construct"] | ["construct", _, "none"] => Ok(vec![]),
         ["construct", _, "place"] => named("places a closed Casino"),
         ["construct", _, "open"] => named("opens a closed Casino"),
         _ => Err(format!("{action} is no choice this table names")),
@@ -1746,7 +1766,9 @@ impl Reader {
     fn compared(&self, view: &Observation) -> Vec<Compared> {
         match &self.turn {
             Some(turn) => compare(turn, view),
-            None if self.interrupted.is_some() => vec![launder_menu(view)],
+            None if self.interrupted.is_some() => {
+                vec![launder_menu(self.interrupted.as_ref().unwrap().actor, view)]
+            }
             None => {
                 let next = self.order[self.record.len()];
                 let limited = LIMITED.contains(&self.role);
@@ -2098,7 +2120,10 @@ impl Reader {
         let asks = action.starts_with("paid-rally:") && asks_for_cash(after);
         let resolves = pays_for_a_space(turn, action) || trains(turn, before, action);
         // What was paid for before a Launder is only resolved now.
-        let ahead = resolves.then(|| turn.ahead.take()).flatten().is_some();
+        let ahead = (resolves && !asks)
+            .then(|| turn.ahead.take())
+            .flatten()
+            .is_some();
         if ahead && turn.laundered {
             named.push(turn.part(actor, PAYS_AHEAD));
         }
@@ -2117,11 +2142,56 @@ impl Reader {
             {
                 named.push(format!("{} with {activity} {}", turn.name, TIMES[1]));
             }
+            if !turn.free {
+                let coin = u32::from(before.alliance.coin_cost());
+                let cost = match *action.split(':').collect::<Vec<_>>().as_slice() {
+                    ["paid-rally", ..] | ["attack", _] => 1,
+                    ["terror", id, ..] => u32::from(!is_ec(id)),
+                    ["construct", ..] => 5,
+                    ["march", "finish" | "resolve-plan"] => {
+                        let to: BTreeSet<&String> = turn.groups.iter().map(|(_, to)| to).collect();
+                        to.into_iter()
+                            .filter(|to| !turn.entered.contains(*to) && !is_ec(to))
+                            .count() as u32
+                    }
+                    ["sweep", "commit"] => {
+                        let dests = before
+                            .sweep
+                            .as_ref()
+                            .map_or(0, |sweep| sweep.destinations.len())
+                            as u32;
+                        coin * dests
+                    }
+                    ["train" | "garrison" | "assault", ..] => coin,
+                    _ => 0,
+                };
+                turn.spent_resources += cost;
+            }
             turn.paid += 1;
         }
         if matches!(action, "march:finish" | "march:resolve-plan") {
             let groups = std::mem::take(&mut turn.groups);
             turn.entered.extend(groups.into_iter().map(|(_, to)| to));
+        }
+        if let Some(interrupted) = &mut self.interrupted {
+            let changed: BTreeSet<&str> = before
+                .spaces
+                .iter()
+                .zip(&after.spaces)
+                .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
+                .map(|(was, _)| was.id.as_str())
+                .collect();
+            if !changed.is_empty() {
+                interrupted
+                    .groups
+                    .retain(|(o, _)| !changed.contains(o.as_str()));
+                if changed.contains(interrupted.origin.as_str())
+                    && !interrupted.destination.is_empty()
+                {
+                    interrupted.origin.clear();
+                    interrupted.destination.clear();
+                }
+            }
         }
         if selects {
             // Selected pieces are committed together: keep what they will play.
@@ -2154,15 +2224,33 @@ impl Reader {
         self.records(before, after);
     }
 
-    /// Follows Government's Launder (R 2.3.6, 4.5.2): out of its Operation, through the choice of
+    /// Follows any faction's Launder (R 2.3.6, 4.5.2): out of its Operation, through the choice of
     /// its marker and its free Operation, and back. Returns whether `action` is such a step.
     fn launders(&mut self, before: &Observation, action: &str, after: &Observation) -> bool {
         let free = self.turn.as_ref().filter(|turn| turn.free);
-        if action == "launder" || action.starts_with("launder:assault:") {
+        let pay_ahead_space = action
+            .strip_prefix("launder:assault:")
+            .map(|id| (id, u32::from(before.alliance.coin_cost())))
+            .or_else(|| action.strip_prefix("launder:rally:").map(|id| (id, 1)))
+            .or_else(|| action.strip_prefix("launder:terror:").map(|id| (id, 1)))
+            .or_else(|| action.strip_prefix("launder:construct:").map(|id| (id, 5)));
+        let mut commits_march = false;
+        if action == "launder" || pay_ahead_space.is_some() {
             let mut turn = self.turn.take().expect("an Operation is open");
-            let space = action.strip_prefix("launder:assault:");
-            if let Some(ahead) = space.map(str::to_owned).or(unresolved(&turn, before)) {
+            if let Some((space, price)) = pay_ahead_space {
                 turn.paid += 1;
+                turn.spent_resources += price;
+                let unpaid = std::mem::take(&mut turn.unpaid);
+                turn.cells.extend(unpaid);
+                turn.ahead = Some(space.to_owned());
+            } else if let Some(ahead) = unresolved(&turn, before) {
+                let price = unresolved_price(&turn, before);
+                turn.paid += 1;
+                turn.spent_resources += price;
+                if ahead == "March" {
+                    let dests: Vec<String> = turn.groups.iter().map(|(_, to)| to.clone()).collect();
+                    turn.entered.extend(dests);
+                }
                 let unpaid = std::mem::take(&mut turn.unpaid);
                 turn.cells.extend(unpaid);
                 turn.ahead = Some(ahead);
@@ -2176,7 +2264,8 @@ impl Reader {
                     || action.starts_with("cash-transfer:") => {}
                 _ => match menu(AfterOperation, action) {
                     Ok(name) => {
-                        let mut turn = Turn::new(Government, self.role, name);
+                        let actor = self.interrupted.as_ref().unwrap().actor;
+                        let mut turn = Turn::new(actor, self.role, name);
                         turn.free = true;
                         self.turn = Some(turn);
                     }
@@ -2188,8 +2277,10 @@ impl Reader {
                 || action == "end-assault"
                 || action.ends_with(":finish"))
         {
-            // Until its first effect the marker stays, and Government may go back (#806).
-            let played = (free.paid > 0).then(|| free.name.clone());
+            // Until its first effect the marker stays, and the faction may go back (#806, #807).
+            // A free Limited March commits its planned moves and finishes in one click.
+            commits_march = action == "march:finish" && !free.groups.is_empty();
+            let played = (free.paid > 0 || commits_march).then(|| free.name.clone());
             let finished = action != "back-to-choice";
             if finished != played.is_some() {
                 self.fault(Rule::Recorded, format!("{action} with {played:?}"));
@@ -2197,8 +2288,25 @@ impl Reader {
             self.turn = None;
             if let Some(name) = played {
                 let mut turn = self.interrupted.take().expect("a Launder interrupts one");
+                if commits_march {
+                    let changed: BTreeSet<&str> = before
+                        .spaces
+                        .iter()
+                        .zip(&after.spaces)
+                        .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
+                        .map(|(was, _)| was.id.as_str())
+                        .collect();
+                    if !changed.is_empty() {
+                        turn.groups.retain(|(o, _)| !changed.contains(o.as_str()));
+                        if changed.contains(turn.origin.as_str()) && !turn.destination.is_empty() {
+                            turn.origin.clear();
+                            turn.destination.clear();
+                        }
+                    }
+                }
+                let actor = turn.actor;
                 let part = format!("launders a free {name}");
-                turn.cells.push(turn.part(Government, &part));
+                turn.cells.push(turn.part(actor, &part));
                 turn.laundered = true;
                 self.turn = Some(turn);
             }
@@ -2210,8 +2318,9 @@ impl Reader {
         if record(before) != record(after) {
             self.fault(Rule::Recorded, format!("{action} records an action"));
         }
-        // Each of these steps leaves the board and its Cash as they were.
-        if cash(before) != cash(after) && !action.starts_with("cash-transfer:") {
+        // Each of these steps leaves the board and its Cash as they were, except one-click free
+        // March which spends Cash and moves its groups together.
+        if !commits_march && cash(before) != cash(after) && !action.starts_with("cash-transfer:") {
             self.fault(Rule::Conserved, format!("{action} changes the map"));
         }
         true
@@ -2505,7 +2614,7 @@ fn kind(action: &str) -> String {
 }
 
 /// How many kinds of comparison `card_17_legal` makes over these plays.
-const KINDS: usize = 191;
+const KINDS: usize = 207;
 
 /// Who a play means to have act 1st and 2nd; the factions before and between them Pass.
 /// Without a plan, Passes would leave Government and Syndicate few plays.

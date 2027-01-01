@@ -1152,7 +1152,6 @@ fn a_finish_records_without_asking_other_cash_owners() {
             "directorio:rally",
             "paid-rally:las-villas:place:1",
             "paid-rally:finish",
-            "paid-rally:decline-launder",
         ],
     );
     let recorded = rally.now();

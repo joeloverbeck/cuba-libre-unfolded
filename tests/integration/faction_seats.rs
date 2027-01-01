@@ -393,7 +393,9 @@ const TOLD: &[&str] = &[
     "articles",
     "assault",
     // Construct funding and held Cash, first explored on card 17 (#525).
+    "ahead",
     "assault_ahead",
+    "construct_ahead",
     "available",
     "balance",
     "before",
@@ -574,7 +576,6 @@ const TOLD: &[&str] = &[
     "active",
     "committed_side_effect",
     "finished",
-    "launder_pending",
     "paid_rally",
     "pending_exchange",
     "piece",
@@ -1376,8 +1377,12 @@ pub fn later_positions() -> Vec<History> {
             "terror:finish",
         ],
     ));
-    // Government's Launder, which no position of card 17 offers (#806).
-    for positions in super::government_launder::positions() {
+    // Government's Launder (#806) and insurgents' Launder (#807), which no position of card 17
+    // offers.
+    for positions in super::government_launder::positions()
+        .into_iter()
+        .chain(super::insurgent_launder::positions())
+    {
         found.extend((1..=positions.len()).map(|made| positions[..made].to_vec()));
     }
     found

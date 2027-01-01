@@ -95,6 +95,9 @@ impl Game {
         if !self.may_use_subvert() {
             return None;
         }
+        if let Some(refused) = self.closed_by_launder(OPEN, "Subvert") {
+            return Some(refused);
+        }
         if limited {
             return Some(
                 self.offer(

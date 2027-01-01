@@ -85,7 +85,7 @@ impl OperationInProgress {
 }
 
 impl OperationInProgress {
-    /// How far this Government Operation has gone ([`OperationProgress`]).
+    /// How far this Operation has gone ([`OperationProgress`]).
     pub(super) fn progress(&self) -> OperationProgress {
         let of = OperationProgress::default();
         match self.steps() {
@@ -110,7 +110,32 @@ impl OperationInProgress {
                 paid: assault.paid.len(),
                 ..of
             },
-            _ => unreachable!("one of Government's Operations"),
+            Steps::Rally(rally) => OperationProgress {
+                paid: rally.resolutions.len(),
+                ..of
+            },
+            Steps::March(march) => OperationProgress {
+                paid: march.resolved_group_count(),
+                before_moves: march.has_paid_ahead() && !march.has_moved(),
+                ..of
+            },
+            Steps::Attack(attack) => OperationProgress {
+                paid: attack
+                    .spaces()
+                    .iter()
+                    .filter(|s| s.result.is_some())
+                    .count(),
+                ..of
+            },
+            Steps::Terror(terror) => OperationProgress {
+                paid: terror.resolved().len(),
+                ..of
+            },
+            Steps::Construct(construct) => OperationProgress {
+                paid: construct.paid_count(),
+                ..of
+            },
+            Steps::EventRally(_) => unreachable!("an Event Rally cannot Launder"),
         }
     }
 }

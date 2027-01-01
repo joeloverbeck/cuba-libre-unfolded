@@ -79,9 +79,9 @@ impl Game {
 
     /// Whether the Operation that carries the Special Activity is still open.
     pub(super) fn activity_operation_open(&self) -> bool {
-        self.operations.current().is_some_and(|operation| {
-            operation.syndicate_activity().is_some() && !operation.launder_pending()
-        })
+        self.operations
+            .current()
+            .is_some_and(|operation| operation.syndicate_activity().is_some())
     }
 
     /// The Operation that carries the Special Activity.
@@ -102,13 +102,14 @@ impl Game {
         }
     }
 
-    /// Whether the Operation that carries the Special Activity has resolved no space or move yet.
+    /// Whether the Operation that carries the Special Activity has neither resolved nor paid ahead
+    /// for a space or move yet.
     pub(super) fn activity_before_payment(&self) -> bool {
         self.activity_carrier()
             .is_none_or(|operation| match operation.steps() {
-                Steps::Rally(rally) => rally.resolutions.is_empty(),
-                Steps::March(march) => !march.has_moved(),
-                Steps::Terror(terror) => terror.resolved().is_empty(),
+                Steps::Rally(rally) => rally.resolutions.is_empty() && rally.ahead.is_none(),
+                Steps::March(march) => !march.has_moved() && !march.has_paid_ahead(),
+                Steps::Terror(terror) => terror.resolved().is_empty() && terror.ahead.is_none(),
                 _ => operation.paid() == 0,
             })
     }

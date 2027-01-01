@@ -185,7 +185,7 @@ impl Game {
         // The marker of a Launder leaves before the cubes move.
         let spent = (!items.is_empty()).then(|| self.with_laundered_cash_spent());
         let moving = spent.as_ref().unwrap_or(self);
-        items.extend(self.preview_items(after, action, preview));
+        items.extend(self.preview_items(moving, after, action, preview));
         items.extend(self.cash_transfer_items(action));
         items.extend(moving.garrison_commit_items(action));
         items.extend(moving.sweep_commit_items(action));
@@ -513,6 +513,7 @@ impl Game {
     /// as the standings do.
     pub(super) fn preview_items(
         &self,
+        moving: &Game,
         after: &Game,
         action: &str,
         preview: &Preview,
@@ -524,16 +525,11 @@ impl Game {
                 .map_or(id.to_owned(), |s| s.name.clone())
         };
         let mut items: Vec<ResultItem> = preview.resources.iter().map(resources_item).collect();
-        let march = self
-            .operations
-            .march()
-            .filter(|_| matches!(action, march::FINISH | march::RESOLVE_PLAN));
-        if let Some(march) = march {
-            items.extend(march.group_items(&self.spaces));
-        }
         items.extend(
-            self.transport_commit_items(after, action)
+            moving
+                .march_commit_items(action)
                 .into_iter()
+                .chain(self.transport_commit_items(after, action))
                 .chain(self.air_strike_commit_items(after, action))
                 .chain(self.reprisal_commit_items(after, action))
                 .chain(self.muscle_commit_items(action)),
