@@ -565,18 +565,19 @@ fn place_zero_flip_zero_and_the_santiago_base_exchange_each_pay_for_one_space() 
     assert_eq!(reason(&flipped, SIERRA), "Rally paid here (R 3.1).");
 }
 
-/// An agent's Rally reaches the human through an Edition (#522 review G6): the human
+/// An agent's Rally is told to the human (#522 review G6): the human
 /// plays Directorio, 26July (an agent) Rallies in Sierra Maestra with a transfer from
-/// Syndicate, and Directorio's due Edition reports that Rally.
+/// Syndicate, and Directorio is told that Rally.
 #[test]
-fn an_edition_reports_26july_s_rally_to_the_human_playing_directorio() {
-    use cuba_libre_unfolded::editions::Editions;
+fn the_human_playing_directorio_is_told_26july_s_rally() {
+    use cuba_libre_unfolded::untold::Untold;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("card-17-rally-edition.json");
+    let path = dir.path().join("card-17-rally-told.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     // Faction order: Government, 26July, Directorio, Syndicate.
     let plays = [false, false, true, false];
-    let mut editions = Editions::from(&session.observe());
+    let mut untold = Untold::from(&session.observe());
+    let mut told = vec![];
     for action in [
         "rally",
         "transfer",
@@ -586,31 +587,21 @@ fn an_edition_reports_26july_s_rally_to_the_human_playing_directorio() {
         "paid-rally:finish",
     ] {
         let submitted = act(&mut session, action);
-        editions.decided(
+        told.extend(untold.decided(
             &session.observe(),
             submitted.owner,
             |revision| session.reports_since(revision),
             plays,
-        );
+        ));
     }
     assert_eq!(session.observe().owner, Directorio);
-    assert!(editions.due(), "Directorio's Edition is due");
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    let edition = editions
-        .latest_first()
-        .find(|e| e.report.faction == M26)
-        .expect("an Edition of 26July's action");
-    assert_eq!(edition.report.action, Action::PaidRally);
-    assert_eq!(edition.report.recorded, Some("Operation Only"));
-    let titles: Vec<&str> = edition
-        .report
-        .articles
+    let report = told
         .iter()
-        .map(|a| a.title.as_str())
-        .collect();
+        .rfind(|report| report.faction == M26)
+        .expect("a report of 26July's action");
+    assert_eq!(report.action, Action::PaidRally);
+    assert_eq!(report.recorded, Some("Operation Only"));
+    let titles: Vec<&str> = report.articles.iter().map(|a| a.title.as_str()).collect();
     assert!(
         titles.contains(&"Syndicate gives 26July 1 Resource"),
         "{titles:?}"

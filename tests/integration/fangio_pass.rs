@@ -20,16 +20,16 @@
 //!   - Syndicate: Eligible (`NoOperationOrEvent`)
 //! - Card 21 remains current and *Raúl* (card 22) remains readable in preview (Advance
 //!   in this build is human-owned). Government's earlier Fangio Event remains intact as context.
-//! - Editions emit Directorio's Pass report when Directorio is agent-held and stay silent
+//! - The human is told Directorio's Pass report when Directorio is agent-held and nothing
 //!   when human-played. Exact-replay reopen restores the settled position, report and
 //!   Eligibility once. Stale, repeated, wrong-seat and inspection-only submissions are
 //!   refused without mutating the match or save.
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
 use crate::seated;
-use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Host, Player, SeatState, Stands, Table, View};
 use cuba_libre_unfolded::reports::{Action, Report};
+use cuba_libre_unfolded::untold::Untold;
 use cuba_libre_unfolded::{
     CardEndEligibility, EligibilityReason, Faction, Game, ResourceChange, SequenceBox,
     save::{Proclamation, Session},
@@ -195,9 +195,9 @@ fn assert_pass_preview_and_settle(
     assert_eq!(session.observe(), handoff);
     assert_eq!(std::fs::read(path).unwrap(), saved_handoff);
 
-    // Track editions under both human-played and agent-held Directorio policies.
-    let mut human_editions = Editions::from(&handoff);
-    let mut agent_editions = Editions::from(&handoff);
+    // Track what the human is told under both human-played and agent-held Directorio policies.
+    let mut human_untold = Untold::from(&handoff);
+    let mut agent_untold = Untold::from(&handoff);
 
     // Commit Pass as Directorio.
     session
@@ -288,29 +288,31 @@ fn assert_pass_preview_and_settle(
         elig_note.lines
     );
 
-    // Edition policy: silent when human plays Directorio; emits Edition when agent holds it.
-    human_editions.decided(
-        &settled,
-        Directorio,
-        |rev| session.reports_since(rev),
-        [true, true, true, true],
+    // The human is told nothing when they play Directorio, and its Pass when an agent holds it.
+    assert_eq!(
+        human_untold.decided(
+            &settled,
+            Directorio,
+            |rev| session.reports_since(rev),
+            [true, true, true, true],
+        ),
+        []
     );
-    assert!(!human_editions.due());
 
-    agent_editions.decided(
+    let told = agent_untold.decided(
         &settled,
         Directorio,
         |rev| session.reports_since(rev),
         [true, true, false, true],
     );
-    assert!(agent_editions.due());
-    agent_editions.open_next();
-    let (_, edition) = agent_editions.open().expect("Directorio Pass edition open");
-    assert_eq!(edition.report.faction, Directorio);
-    assert_eq!(edition.report.action, Action::Pass);
-    assert_eq!(edition.report.card, 21);
+    let [report] = &told[..] else {
+        panic!("one report of Directorio's Pass: {told:?}");
+    };
+    assert_eq!(report.faction, Directorio);
+    assert_eq!(report.action, Action::Pass);
+    assert_eq!(report.card, 21);
     assert_eq!(
-        edition.report.summary.as_deref(),
+        report.summary.as_deref(),
         Some("Directorio receives 1 Resource, 4 → 5.")
     );
 

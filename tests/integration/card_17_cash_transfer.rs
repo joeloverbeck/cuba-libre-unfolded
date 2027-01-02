@@ -16,8 +16,8 @@ use super::card_17_advance::advance_to_pact;
 use super::card_17_muscle::{Table, on_commit};
 use super::session::{refused, refused_action};
 use cuba_libre_unfolded::{
-    Choice, Faction, HeldCash, Kind, Observation, SequenceBox, State, Transfer, editions::Editions,
-    reports::Report, save::Session,
+    Choice, Faction, HeldCash, Kind, Observation, SequenceBox, State, Transfer, reports::Report,
+    save::Session, untold::Untold,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -741,41 +741,33 @@ fn each_commit_states_the_pieces_and_the_owner() {
     table.reopens();
 }
 
-/// Every edition of Syndicate's action that the human playing `human` gets while `actions`
+/// Every report of Syndicate's action that the human playing `human` is told while `actions`
 /// follow three Passes, in order.
-fn syndicate_editions(human: Faction, actions: &[&str]) -> Vec<Report> {
+fn syndicate_told(human: Faction, actions: &[&str]) -> Vec<Report> {
     let plays = Faction::ALL.map(|faction| faction == human);
     let mut table = Table::after(&[]);
-    let mut editions = Editions::from(&table.view());
+    let mut untold = Untold::from(&table.view());
+    let mut told = vec![];
     for action in THREE_PASSES.iter().chain(actions) {
         let owner = offered(&table.view(), action).owner;
         table.play(&[action]);
-        editions.decided(
+        told.extend(untold.decided(
             &table.view(),
             owner,
             |revision| table.session.reports_since(revision),
             plays,
-        );
+        ));
     }
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    let mut reports: Vec<Report> = editions
-        .latest_first()
-        .map(|edition| edition.report.clone())
-        .filter(|report| report.faction == Syndicate)
-        .collect();
-    reports.reverse();
-    reports
+    told.retain(|report: &Report| report.faction == Syndicate);
+    told
 }
 
 /// Syndicate's Construct and Profit, and Government's two transfers during it before
-/// Finish. The human playing 26July reads one edition with Profit's own entry and each
+/// Finish. The human playing 26July is told one report with Profit's own entry and each
 /// transfer in order. The human playing Government is not interrupted by their own
-/// transfers and gets one edition when Syndicate finishes.
+/// transfers and is told one report when Syndicate finishes.
 #[test]
-fn editions_report_each_transfer_during_syndicate_s_action() {
+fn the_human_is_told_each_transfer_during_syndicate_s_action() {
     let (first, second) = (give(POLICE, TROOPS), give(TROOPS, DIRECTORIO));
     let actions = [
         "syndicate:construct",
@@ -797,8 +789,8 @@ fn editions_report_each_transfer_during_syndicate_s_action() {
     let profit = "Havana: 1 Cash under Government's Police, Government owns it.";
 
     for human in [M26, Government] {
-        let [whole] = &syndicate_editions(human, &actions)[..] else {
-            panic!("one edition of Syndicate's whole action for {human:?}");
+        let [whole] = &syndicate_told(human, &actions)[..] else {
+            panic!("one report of Syndicate's whole action for {human:?}");
         };
         assert!(whole.complete);
         assert_eq!(

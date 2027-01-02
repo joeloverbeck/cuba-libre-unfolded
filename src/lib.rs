@@ -14,6 +14,7 @@ pub mod seat_wait;
 #[cfg(feature = "tabletop")]
 pub mod tabletop;
 pub mod targets;
+pub mod untold;
 
 #[cfg(test)]
 #[path = "../tests/support/terror_chosen.rs"]

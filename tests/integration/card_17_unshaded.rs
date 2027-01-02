@@ -20,17 +20,17 @@
 //!   Casino management when Syndicate executes); beneficiary keeps side decisions while
 //!   directing the Rally; only the giver authorizes any Resource transfer (R 1.5.1).
 //! - Partial execution and handback retain real owners across observations, briefs,
-//!   factual reports and Editions.
+//!   factual reports, and what the human is told.
 use super::session::{act, refused};
 use crate::seated;
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EventOutcome, EventProgress,
     EventStatus, EventText, Faction, Game, Kind, Rally, SequenceBox, State,
-    editions::Editions,
     faction_seats::{Brief, Host, SeatState, Table},
     reports::{Action, Report},
     save::{Proclamation, Session},
     targets::space_targets,
+    untold::Untold,
 };
 use serde_json::{Value, json};
 use std::{
@@ -885,16 +885,18 @@ fn syndicate_unshaded_first_and_second_eligible_with_casino_management_and_trans
 }
 
 /// AC 4 & AC 5: Host wakes executor, beneficiary, giver and next Eligible in order;
-/// factual Reports and Editions preserve executor vs beneficiary attribution;
+/// factual Reports, and what the human is told, preserve executor vs beneficiary attribution;
 /// Brief does not hardcode Directorio as card 17 unshaded executor.
 #[test]
-fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and_editions() {
+fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("host-delegated-unshaded.json");
     struct Driver {
         host: Host<u32>,
         room: Room,
-        editions: Editions,
+        untold: Untold,
+        /// What the human is told, until the test takes it.
+        told: Vec<Report>,
         plays: [bool; 4],
         now: Instant,
         next_id: u32,
@@ -915,14 +917,18 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
             let seen = self.room.session.game().observe();
             let plays = self.plays;
             let room = &self.room;
-            self.editions
-                .decided(&seen, decider, |rev| room.session.reports_since(rev), plays);
+            self.told.extend(self.untold.decided(
+                &seen,
+                decider,
+                |rev| room.session.reports_since(rev),
+                plays,
+            ));
         }
     }
 
     // Human plays Syndicate; agents play 26July, Directorio, and Government.
     let session = Session::create_seeded(&path, 5).unwrap();
-    let editions = Editions::from(&session.game().observe());
+    let untold = Untold::from(&session.game().observe());
     let plays = [false, false, false, true];
     let mut d = Driver {
         host: Host::new(),
@@ -930,7 +936,8 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
             session,
             path: path.clone(),
         },
-        editions,
+        untold,
+        told: vec![],
         plays,
         now: Instant::now(),
         next_id: 0,
@@ -965,11 +972,8 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
     let dr_woke = d.answers.remove(&dr_wait).expect("Directorio woke");
     assert_eq!(dr_woke["status"], "decision");
     assert_eq!(dr_woke["view"]["decision"]["faction"], "Directorio");
-    // Clear Pass edition so we inspect Directorio's Event edition cleanly.
-    while d.editions.due() {
-        d.editions.open_next();
-        d.editions.put_away();
-    }
+    // Clear the Pass's report so we inspect Directorio's Event cleanly.
+    d.told.clear();
 
     // Directorio opens unshaded Event and grants Rally to 26July -> 26July wakes!
     let m26_wait = d.send(json!({"op":"wait","player":players[&M26]}));
@@ -1026,7 +1030,7 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
         "M26"
     );
 
-    // 26July places 4 in Sierra Maestra -> Government wakes as 2nd Eligible, and Edition fires!
+    // 26July places 4 in Sierra Maestra -> Government wakes as 2nd Eligible, and the human is told!
     let gov_wait2 = d.send(json!({"op":"wait","player":players[&Government]}));
     let r = d.send(
         json!({"op":"choose","player":players[&M26],"revision":6,"id":"6:rally:sierra-maestra:place:4"}),
@@ -1047,14 +1051,10 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
             .all(|c| !c["id"].as_str().unwrap().contains(":event:"))
     );
 
-    // Completed Edition attributes Event to Directorio, Rally to 26July, transfer to Government!
-    assert!(
-        d.editions.due(),
-        "human Syndicate receives completed Event Edition"
-    );
-    d.editions.open_next();
-    let (_, edition) = d.editions.open().unwrap();
-    let dr_report = &edition.report;
+    // The completed report attributes Event to Directorio, Rally to 26July, transfer to Government!
+    let [dr_report] = &std::mem::take(&mut d.told)[..] else {
+        panic!("human Syndicate is told one completed report of the Event");
+    };
     assert_eq!(dr_report.faction, Directorio);
     assert_eq!(dr_report.action, Action::EventUnshaded);
     assert_eq!(dr_report.role, "1st Eligible");
@@ -1105,7 +1105,6 @@ fn faction_seat_host_wakes_executor_beneficiary_giver_and_attributes_reports_and
         "{:?}",
         elig.lines
     );
-    d.editions.put_away();
 
     // Government Passes, human Syndicate Passes -> card 17 settles and waits for the
     // human to turn the card (#545).

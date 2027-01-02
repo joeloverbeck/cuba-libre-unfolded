@@ -1066,13 +1066,14 @@ fn the_action_choice_names_the_operations_that_open_bribe() {
     }
 }
 
-/// The Edition of Syndicate's action reports Bribe where it happened, between the paid
+/// The human is told of Syndicate's action, with Bribe where it happened, between the paid
 /// spaces: its space, its cost and what happened to each piece.
 #[test]
-fn an_edition_reports_bribe_between_the_spaces_it_came_between() {
-    use cuba_libre_unfolded::editions::Editions;
+fn the_human_is_told_bribe_between_the_spaces_it_came_between() {
+    use cuba_libre_unfolded::untold::Untold;
     let mut table = Table::after(&[]);
-    let mut editions = Editions::from(&table.view());
+    let mut untold = Untold::from(&table.view());
+    let mut told = vec![];
     for action in THREE_PASSES.into_iter().chain([
         "syndicate:rally",
         "paid-rally:camaguey-province:place:1",
@@ -1085,22 +1086,18 @@ fn an_edition_reports_bribe_between_the_spaces_it_came_between() {
     ]) {
         let owner = offered(&table.view(), action).owner;
         table.play(&[action]);
-        editions.decided(
+        told.extend(untold.decided(
             &table.view(),
             owner,
             |revision| table.session.reports_since(revision),
             [true, false, false, false],
-        );
+        ));
     }
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    let edition = editions
-        .latest_first()
-        .find(|e| e.report.faction == Syndicate)
-        .expect("an Edition of Syndicate's action");
-    let articles = &edition.report.articles;
+    let report = told
+        .iter()
+        .rfind(|report| report.faction == Syndicate)
+        .expect("a report of Syndicate's action");
+    let articles = &report.articles;
     let titles: Vec<_> = articles.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(
         titles,

@@ -1,18 +1,11 @@
-//! Editions (#208): which action reports the human is given to read, and when. An edition
-//! prints one report (`reports`) and adds nothing to it. This module knows no page.
-//!
-//! One is due when an action of a faction the human does not play is complete, and one
-//! partway through it when the human must decide: a giver its Resource transfer, or 26July
-//! the free Rally that Directorio's Event grants it. There is none for an action of a
-//! faction the human plays, whoever decides inside it. An edition starts where the
-//! previous one ended, so nothing is told twice. A faction's action is the human's from
-//! their first decision for it: what an agent did with one they took back is told once they
-//! hand it over again undecided, or once agents end the action themselves.
+//! Editions (#208): the newspaper's, one for each report the human is to be told. An
+//! edition prints one report (`reports`) and adds nothing to it. Which reports those are,
+//! and when, is `untold`'s.
 //!
 //! While an edition is due or open no decision is taken from the human or an agent, so the
 //! next one follows from what the human has read. The current card's editions stay to be
-//! read again. They are in no save: they start at the position a match opens at.
-use crate::{Choice, Faction, Observation, reports::Report};
+//! read again. They are in no save.
+use crate::reports::Report;
 
 /// One report, with its number among its card's editions.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,18 +25,10 @@ pub struct Open {
     pub page: usize,
 }
 
-/// The current card's editions.
+/// The current card's editions: none, as a match opens.
 #[derive(Debug, Default)]
 pub struct Editions {
     card: u8,
-    /// The revision the last edition, or the human's own action so far, ended at.
-    told: u64,
-    /// The factions whose untold doings are the human's own: those they have decided for
-    /// since they last took them back. All, as a match opens.
-    theirs: [bool; 4],
-    /// The decision that is the human's now, inside another faction's action, has had its
-    /// edition. A request the human set aside and takes up again is no new decision.
-    announced: bool,
     editions: Vec<Edition>,
     /// How many of them were opened. The others are due, in order.
     read: usize,
@@ -51,74 +36,16 @@ pub struct Editions {
 }
 
 impl Editions {
-    /// The editions of a match that opens at `seen`: none, and what led there is not told.
-    pub fn from(seen: &Observation) -> Self {
-        Self {
-            card: seen.current_card,
-            told: seen.revision,
-            theirs: [true; 4],
-            ..Self::default()
-        }
-    }
-
-    /// `decider`'s decision was committed and made `seen`. `since` gives the reports of what
-    /// followed a revision, and `plays` the factions the human plays, indexed like
-    /// `Faction::ALL`.
-    pub fn decided(
-        &mut self,
-        seen: &Observation,
-        decider: Faction,
-        since: impl FnOnce(u64) -> Vec<Report>,
-        plays: [bool; 4],
-    ) {
-        if self.card != seen.current_card {
+    /// Adds an edition for each of `reports`, which the human is to be told now that
+    /// `card` is the current card. Turning the card clears the pile.
+    pub fn print(&mut self, card: u8, reports: Vec<Report>) {
+        if self.card != card {
             *self = Self {
-                told: self.told,
-                theirs: self.theirs,
-                ..Self::from(seen)
+                card,
+                ..Self::default()
             };
         }
-        let human = plays[decider.index()];
-        self.theirs[decider.index()] |= human;
-        self.follow(seen, since(self.told), plays, human);
-    }
-
-    /// The human handed a faction over or took one back.
-    pub fn seated(
-        &mut self,
-        seen: &Observation,
-        since: impl FnOnce(u64) -> Vec<Report>,
-        plays: [bool; 4],
-    ) {
-        self.follow(seen, since(self.told), plays, false);
-    }
-
-    /// `human`: the human's decision led here.
-    fn follow(&mut self, seen: &Observation, reports: Vec<Report>, plays: [bool; 4], human: bool) {
-        for (theirs, plays) in self.theirs.iter_mut().zip(plays) {
-            *theirs &= plays;
-        }
-        let asked = plays[seen.owner.index()]
-            && seen
-                .choices
-                .iter()
-                .any(|c| c.supported && c.owner == seen.owner && !Choice::turns_the_card(c));
-        if !asked {
-            self.announced = false;
-        }
         for report in reports {
-            let plays = plays[report.faction.index()];
-            // The human's own, whichever faction decided inside it, or ended by them.
-            if plays && (self.theirs[report.faction.index()] || (report.complete && human)) {
-                self.told = report.to_revision;
-                continue;
-            }
-            // Of a faction just taken back, what its agent did waits to be told.
-            if !report.complete && (plays || !asked || self.announced) {
-                continue;
-            }
-            self.announced = !report.complete;
-            self.told = report.to_revision;
             self.editions.push(Edition {
                 number: self.editions.len() + 1,
                 report,

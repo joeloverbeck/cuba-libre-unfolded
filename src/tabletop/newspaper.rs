@@ -1,6 +1,7 @@
 //! The newspaper (#208): selected B1 · El Correo de la Isla, a front page over a scrim that
 //! prints one action report, and the pile of the current card's editions beside the
-//! Propaganda pips. Which report is printed, and when, is `crate::editions`'s.
+//! Propaganda pips (`crate::editions`). Which report is printed, and when, is
+//! `crate::untold`'s.
 //!
 //! Layout authority (foundation 4): `art/atlas/atlas-newspaper.figcraft` owns the
 //! structure, places and sizes; [`fig`] copies its frames' numbers, which
@@ -1497,7 +1498,7 @@ mod tests {
         let mut play = test_play(dir.path().join("match.json"));
         let mut ui = Interface::default();
         let seen = play.game().observe();
-        ui.editions = crate::editions::Editions::from(&seen);
+        ui.untold = crate::untold::Untold::from(&seen);
         ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
         submit(&mut play, &mut ui, Faction::M26, 0, "0:pass").unwrap();
         assert!(ui.editions.due() && ui.editions.open().is_none());

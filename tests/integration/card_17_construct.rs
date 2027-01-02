@@ -1187,32 +1187,33 @@ fn back_from_a_limited_construct_after_kidnap_names_the_event_texts_it_returns_t
 /// back; the transfer stays.
 /// - Passing gives Syndicate 17 + 1 = 18 and settles the card: 26July executed and is
 ///   Ineligible for card 18, the three that Passed are Eligible (R 2.3.3, 2.3.7). The
-///   agents' Edition of Syndicate's action, and Government's seat view, tell the
+///   report of Syndicate's action to the human, and Government's seat view, tell the
 ///   transfer.
 /// - Taking the shaded Event instead, from a reopened copy, keeps the 17.
 #[test]
 fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event() {
     use cuba_libre_unfolded::{
-        editions::Editions,
         faction_seats::{Player, View},
+        untold::Untold,
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("limited-construct-back.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
-    // The human plays 26July only; the other three are agents' (Editions tell them).
+    // The human plays 26July only; the other three are agents'.
     let plays = [false, true, false, false];
-    let mut editions = Editions::from(&session.game().observe());
+    let mut untold = Untold::from(&session.game().observe());
+    let mut told = vec![];
     let mut decide = |session: &mut Session, action: &str| {
         let view = session.game().observe();
         let id = format!("{}:{action}", view.revision);
         let owner = view.choices.iter().find(|c| c.id == id).unwrap().owner;
         act_without_launder(session, action);
-        editions.decided(
+        told.extend(untold.decided(
             &session.game().observe(),
             owner,
             |revision| session.reports_since(revision),
             plays,
-        );
+        ));
     };
     for action in [
         "terror",
@@ -1272,23 +1273,17 @@ fn back_from_a_limited_construct_keeps_a_received_transfer_for_pass_or_the_event
             (Syndicate, true)
         ]
     );
-    // The human reads each due Edition in turn.
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    let edition = editions
-        .latest_first()
-        .find(|e| e.report.faction == Syndicate)
-        .expect("an Edition of Syndicate's action");
+    let report = told
+        .iter()
+        .rfind(|report| report.faction == Syndicate)
+        .expect("a report of Syndicate's action");
     assert!(
-        edition
-            .report
+        report
             .articles
             .iter()
             .any(|a| a.title == "Government gives Syndicate 2 Resources"),
         "{:?}",
-        edition.report.articles
+        report.articles
     );
 
     let mut event = Session::open(&copy, None).unwrap();
@@ -1590,18 +1585,19 @@ fn back_withdraws_a_pending_request_and_a_declined_one_moves_nothing() {
     assert!(offered(&refused, "back-to-choice").supported);
 }
 
-/// K8: an agent's Profit Close reaches the human through an Edition. The human plays
+/// K8: an agent's Profit Close is told to the human. The human plays
 /// Government; Syndicate (an agent) closes La Habana's Casino with Profit (+3, 15 →
-/// 18, R 4.5.1), constructs in Las Villas and finishes; Government's due Edition
-/// reports that Construct and its Close.
+/// 18, R 4.5.1), constructs in Las Villas and finishes; Government is told
+/// that Construct and its Close.
 #[test]
-fn an_edition_reports_syndicate_s_profit_close_to_the_human_playing_government() {
-    use cuba_libre_unfolded::editions::Editions;
+fn the_human_playing_government_is_told_syndicate_s_profit_close() {
+    use cuba_libre_unfolded::untold::Untold;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("profit-close-edition.json");
+    let path = dir.path().join("profit-close-told.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
     let plays = [true, false, false, false];
-    let mut editions = Editions::from(&session.game().observe());
+    let mut untold = Untold::from(&session.game().observe());
+    let mut told = vec![];
     for action in [
         "pass",
         "directorio:pass",
@@ -1618,29 +1614,20 @@ fn an_edition_reports_syndicate_s_profit_close_to_the_human_playing_government()
         let id = format!("{}:{action}", view.revision);
         let owner = view.choices.iter().find(|c| c.id == id).unwrap().owner;
         act_without_launder(&mut session, action);
-        editions.decided(
+        told.extend(untold.decided(
             &session.game().observe(),
             owner,
             |revision| session.reports_since(revision),
             plays,
-        );
+        ));
     }
     assert!(session.game().observe().eligibility.next_card.is_some());
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    let edition = editions
-        .latest_first()
-        .find(|e| e.report.faction == Syndicate)
-        .expect("an Edition of Syndicate's action");
-    let titles: Vec<&str> = edition
-        .report
-        .articles
+    let report = told
         .iter()
-        .map(|a| a.title.as_str())
-        .collect();
+        .rfind(|report| report.faction == Syndicate)
+        .expect("a report of Syndicate's action");
+    let titles: Vec<&str> = report.articles.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Profit", "Construct in Las Villas"]);
-    let profit = &edition.report.articles[0].lines;
+    let profit = &report.articles[0].lines;
     assert!(profit.iter().any(|l| l.contains("La Habana")), "{profit:?}");
 }

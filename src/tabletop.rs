@@ -263,6 +263,8 @@ struct Interface {
     seat_press: Option<double_press::SeatPress>,
     /// The human's faction whose card asks which agent is to play it.
     choosing: Option<Faction>,
+    /// What agents did that the human has not been told yet.
+    untold: crate::untold::Untold,
     /// The current card's editions (#208): while one is due or open nothing is decided.
     editions: crate::editions::Editions,
     composer: proclamation_composer::State,
@@ -1255,7 +1257,8 @@ fn admit_session(art_root: &Path, play: &mut Play, ui: &mut Interface) {
     match result {
         Ok(session) => {
             let view = session.observe();
-            ui.editions = crate::editions::Editions::from(&view);
+            ui.untold = crate::untold::Untold::from(&view);
+            ui.editions = default();
             ui.choice.planned = planned::State::opened(&view);
             play.session = Some(session);
         }
@@ -1610,8 +1613,13 @@ fn submit(
         ui.piece_flips = flips;
     }
     let played = ui.played();
-    ui.editions
-        .decided(&after, owner, |told| session.reports_since(told), played);
+    let reports = ui.untold.decided(
+        &after,
+        owner,
+        |revision| session.reports_since(revision),
+        played,
+    );
+    ui.editions.print(after.current_card, reports);
     if name.ends_with(":kidnap:roll") || name.ends_with(":attack:roll") {
         // The result is saved; the tray shows it from this frame's clock
         // (die::present), and the notice names it once the die lands.

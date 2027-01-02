@@ -26,10 +26,10 @@ use crate::seated;
 use cuba_libre_unfolded::{
     CardActionKind, CardEndEligibility, EligibilityReason, EligibilityRestriction, EventOutcome,
     EventProgress, EventStatus, EventText, Faction, Game, Kind, Operation, SpecialActivity, State,
-    editions::Editions,
     faction_seats::{Host, SeatState, Stands, Table},
     reports::{Action, Report},
     save::{Proclamation, Session},
+    untold::Untold,
 };
 use serde_json::{Value, json};
 use std::{
@@ -1056,18 +1056,20 @@ impl Table for Room {
     }
 }
 
-/// AC 2 & AC 5 (Host/Editions seam): Government plays shaded after two Passes with a
+/// AC 2 & AC 5 (Host/Untold seam): Government plays shaded after two Passes with a
 /// Resource request to human-played Syndicate; the right seat wakes at every step,
-/// wrong-seat and stale submissions are refused without mutation, and factual Editions
-/// attribute the Event and transfer to the right factions.
+/// wrong-seat and stale submissions are refused without mutation, and the factual
+/// reports told to the human attribute the Event and transfer to the right factions.
 #[test]
-fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editions() {
+fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_reports_told() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("host-shaded.json");
     struct Driver {
         host: Host<u32>,
         room: Room,
-        editions: Editions,
+        untold: Untold,
+        /// What the human is told, until the test takes it.
+        told: Vec<Report>,
         plays: [bool; 4],
         now: Instant,
         next_id: u32,
@@ -1088,14 +1090,18 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
             let seen = self.room.session.game().observe();
             let plays = self.plays;
             let room = &self.room;
-            self.editions
-                .decided(&seen, decider, |rev| room.session.reports_since(rev), plays);
+            self.told.extend(self.untold.decided(
+                &seen,
+                decider,
+                |rev| room.session.reports_since(rev),
+                plays,
+            ));
         }
     }
 
     // Human plays Syndicate; agents play 26July, Directorio, and Government.
     let session = Session::create_seeded(&path, 5).unwrap();
-    let editions = Editions::from(&session.game().observe());
+    let untold = Untold::from(&session.game().observe());
     let plays = [false, false, false, true];
     let mut d = Driver {
         host: Host::new(),
@@ -1103,7 +1109,8 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
             session,
             path: path.clone(),
         },
-        editions,
+        untold,
+        told: vec![],
         plays,
         now: Instant::now(),
         next_id: 0,
@@ -1141,11 +1148,8 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
             .any(|c| c["id"] == "2:event:shaded" && c["supported"] == true)
     );
 
-    // Clear the two Pass editions so we inspect Government's Event editions cleanly.
-    while d.editions.due() {
-        d.editions.open_next();
-        d.editions.put_away();
-    }
+    // Clear the two Passes' reports so we inspect the Event's cleanly.
+    d.told.clear();
 
     // Wrong seat (Directorio) refused on Government's event:shaded.
     let wrong = d.send(
@@ -1161,25 +1165,20 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
         d.note_decision(Government);
     }
 
-    // Interim Edition notifies human Syndicate of Government's request; Government cannot authorize.
+    // An interim report tells human Syndicate of Government's request; Government cannot authorize.
+    let [request] = &std::mem::take(&mut d.told)[..] else {
+        panic!("human Syndicate is told one report of the transfer request");
+    };
+    assert_eq!(request.faction, Government);
+    assert_eq!(request.action, Action::EventShaded);
     assert!(
-        d.editions.due(),
-        "human Syndicate receives transfer request Edition"
-    );
-    d.editions.open_next();
-    let (_, req_edition) = d.editions.open().unwrap();
-    assert_eq!(req_edition.report.faction, Government);
-    assert_eq!(req_edition.report.action, Action::EventShaded);
-    assert!(
-        req_edition
-            .report
+        request
             .summary
             .as_deref()
             .is_some_and(|s| s.contains("Government asks Syndicate for 2 Resources")),
         "unexpected interim summary: {:?}",
-        req_edition.report.summary
+        request.summary
     );
-    d.editions.put_away();
 
     let gov_auth_refused = d.send(
         json!({"op":"choose","player":players[&Government],"revision":5,"id":"5:authorize:2"}),
@@ -1211,7 +1210,7 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
         SeatState::Thinking
     );
 
-    // Government resolves shaded Event -> final Edition attributes Event to Government!
+    // Government resolves shaded Event -> the final report attributes Event to Government!
     let r = d.send(
         json!({"op":"choose","player":players[&Government],"revision":6,"id":"6:resolve-shaded"}),
     );
@@ -1220,26 +1219,21 @@ fn faction_seat_host_wakes_shaded_executor_giver_and_second_eligible_with_editio
     assert_eq!(applied["view"]["state"]["event_executor"], "Government");
     d.note_decision(Government);
 
+    let [event] = &std::mem::take(&mut d.told)[..] else {
+        panic!("human Syndicate is told one completed report of Government's Event");
+    };
+    assert_eq!(event.faction, Government);
+    assert_eq!(event.action, Action::EventShaded);
+    assert!(event.complete);
     assert!(
-        d.editions.due(),
-        "human Syndicate receives completed Government Event Edition"
-    );
-    d.editions.open_next();
-    let (_, event_edition) = d.editions.open().unwrap();
-    assert_eq!(event_edition.report.faction, Government);
-    assert_eq!(event_edition.report.action, Action::EventShaded);
-    assert!(event_edition.report.complete);
-    assert!(
-        event_edition
-            .report
+        event
             .articles
             .iter()
             .any(|a| a.title.contains("Alberto Bayo")
                 || a.lines.iter().any(|l| l.contains("Santiago de Cuba"))),
-        "Event Edition should report shaded flips: {:?}",
-        event_edition.report.articles
+        "the Event's report should tell the shaded flips: {:?}",
+        event.articles
     );
-    d.editions.put_away();
 
     // Stale revision refused for Government after resolving.
     let stale = d.send(
