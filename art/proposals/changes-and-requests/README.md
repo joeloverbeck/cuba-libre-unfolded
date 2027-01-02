@@ -1,6 +1,6 @@
 # DONE, Changes and the results behind a request
 
-Three alternatives for [#924](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/924), the first ticket of [#862](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/862). Two things had no accepted design: the switch between **DONE** and **Changes** in the action panel, and the way from a Resource request to the results so far and back.
+Three alternatives and two merges for [#924](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/924), the first ticket of [#862](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/862). Two things had no accepted design: the switch between **DONE** and **Changes** in the action panel, and the way from a Resource request to the results so far and back.
 
 | Alternative | The switch | How Changes is laid out | From a request to the results so far | A Pass |
 |---|---|---|---|---|
@@ -10,7 +10,9 @@ Three alternatives for [#924](https://github.com/joeloverbeck/cuba-libre-unfolde
 
 The switch, the layout of Changes and the request can be chosen apart.
 
-Each alternative has four sheets. The first two show panels: a finished Terror held with **Continue** (1), a finished Pass (2), a Garrison of 27 groups on two pages beside the player's own Cash moves (3), a settled card with **Advance** (4), and an open Assault that asks about a removed piece's Cash (5). The other two show the whole table with a Resource request (6). Open a picture at its original size: one of its pixels is one pixel of the owner's display.
+Each alternative has four sheets. The first two show panels: a finished Terror held with **Continue** (1), a finished Pass (2), a Garrison of 27 cubes on two pages beside the player's own Cash moves (3), a settled card with **Advance** (4), and an open Assault that asks about a removed piece's Cash (5). The other two show the whole table with a Resource request (6). Open a picture at its original size: one of its pixels is one pixel of the owner's display.
+
+The owner then asked for stronger merges, and **D** and **E** were drawn. [They stand below](#the-merges), after A, B and C.
 
 ## A · Tabs
 
@@ -42,6 +44,53 @@ Each alternative has four sheets. The first two show panels: a finished Terror h
 - **For:** it is the smallest change, in the form of the page controls that the lists already have. Changes says which step moved each figure. During a request the results are beside the amount without a click, and the accepted window stays as it is but for one control.
 - **Against:** the control is easy to miss, and on a long list a second pair of page controls stands below it. The account is the longest of the three, and it repeats a total in every step that moves it. The tab that brings the window back is the one that **Wait** uses, so the two look alike afterwards.
 
+## What the owner said of them
+
+On 2027-01-02, of A, B and C:
+
+- **Liked:** A's two tabs, which part what was done from what it changed, and its subject labels (RESOURCES, VICTORY and so on). The lines between kinds of change in B and C. C's names for what caused a change ("Air Strike", "Syndicate gave 2", "Havana"). C's **See the map**, as long as the way back is obvious.
+- **Wanted:** a quiet separator where two factions share a row, and distinct colours for the two ends of Support and Opposition.
+- **Disliked:** B's headings and its cramped columns, and its request inside the panel, since a request is a state of its own and deserves its window. C's switch, which took a moment to find. "27 groups moved", which reads as 27 pieces. A's tabs on the request's window, which look misaligned with its heading. The shadow over most of the screen: the window should have a shadow of its own.
+
+## The merges
+
+Both keep A's tabs and subject labels, B's and C's lines between kinds of change, and the request's own window without the dimmed table. They share every DONE list.
+
+| Merge | What leads in Changes | The way back to the request |
+|---|---|---|
+| D · What changed, and why | The subject, with the cause in grey at the right | The window folds to its green heading over open sea, with **Back to the request** on it |
+| E · Step by step | The step, with its subjects under it and the sums last | The window goes, and the panel's main button becomes **Back to the request** |
+
+The two ways back can be swapped.
+
+### D · What changed, and why
+
+[![D, results](d-what-and-why-1.png)](d-what-and-why-1.png)
+[![D, long list and settled card](d-what-and-why-2.png)](d-what-and-why-2.png)
+[![D, a request](d-what-and-why-3.png)](d-what-and-why-3.png)
+[![D, the window folded to its heading](d-what-and-why-4.png)](d-what-and-why-4.png)
+
+- **For:** it answers what changed in one look, and the cause is beside each figure that needs one. It stays short: a Terror in six spaces takes about 12 lines. It adds to DONE, which already goes step by step. The folded window is plainly the same object, in its faction's colour, with its button in the same corner.
+- **Against:** the cause is a few words and not a full account. A reader who wants the figures after each step has only the values on the way (0 → 2 → 1 → 0). The folded heading stays over the sea above the map.
+
+### E · Step by step
+
+[![E, Changes](e-step-by-step-1.png)](e-step-by-step-1.png)
+[![E, the window gone](e-step-by-step-2.png)](e-step-by-step-2.png)
+
+- **For:** every figure stands under what caused it, and the balance and the total can be followed step by step. The whole table is free while the window is away, and the main button is hard to miss.
+- **Against:** it repeats the order of DONE, and the same subjects return under every step. A Terror in six spaces would take about 36 lines, which is three pages. With the window gone, nothing in the middle of the table says that a request is open.
+
+### Common to D and E
+
+- **Support and Opposition** are drawn on the scale of the map's tags, from red (Active Opposition) to blue (Active Support). The full cell is where the space stands now, and the outlined one is where it stood.
+- **Two factions in one row** have a thin upright line between them.
+- **A cause** is given only where the action's own name does not give it.
+- **A Pass** keeps the plain heading DONE, since one tab alone would promise another.
+- **Nothing is dimmed.** The window has a shadow of its own, as [its accepted design](../../atlas/TRANSFER.md) drew it and the game never did. Everything around it can be read, but nothing there can be chosen while the request waits. The player composes their own request in the same window, so it would lose the dimming there too.
+- **Looking is not Wait.** It answers nothing and keeps the amount, and Wait keeps its own tab in the top band.
+- The request's window is the game's own. Only **See the map**, the shadow and the undimmed table are new.
+
 ## Common to all of them
 
 - **The button keeps its place.** **Continue** stands where the panel's button always stands, so a short result leaves paper above it. Above it, one line says who is next and who plays them.
@@ -51,9 +100,9 @@ Each alternative has four sheets. The first two show panels: a finished Terror h
 - **Said once:** one grey line under Changes explains the margin.
 - **Every panel ends at 940 reference px.** The seat cards begin at 1123.
 
-## Recommendation: A, with C's request
+## Recommendation: D
 
-The tabs are the clearest switch, and A's Changes is the easiest to scan for someone who has forgotten the rules. For the request, C is stronger: the results so far stand bright beside the window at once, and one click frees the map. The two fit together, since the panel's tabs work the same whether or not a request is open.
+DONE already tells the steps in order, so Changes serves best by telling what it all came to, and D says why without telling the steps again. Its request keeps one object in view from the first look to the answer. E is the choice if following each step's figures matters more than a short list.
 
 ## Selection
 
@@ -61,13 +110,13 @@ Not chosen yet.
 
 ## Sources and exports
 
-- **Layout:** [`changes-and-requests.figcraft`](changes-and-requests.figcraft) holds the twelve frames, with the `Atlas` colours of `art/atlas/atlas-action-choice.variables.json`. Each is 6144×3456 at the accepted panel's scale (reference ×2.7), exported at scale 0.625.
+- **Layout:** [`changes-and-requests.figcraft`](changes-and-requests.figcraft) holds the eighteen frames, with the `Atlas` colours of `art/atlas/atlas-action-choice.variables.json`. Each is 6144×3456 at the accepted panel's scale (reference ×2.7), exported at scale 0.625.
 - **Graphics:** only accepted Atlas exports.
-- **Table:** the development seat's 3840×2160 captures at `5288e86b`, with the request open and set aside. Drawn over them are the panel, the words, chair and button of the three seat cards that agents hold, and each alternative's own controls. In A and C the request's window is the captured one.
+- **Table:** the development seat's 3840×2160 captures at `5288e86b`, with the request open and set aside. Drawn over them are the panel, the words, chair and button of the three seat cards that agents hold, and each alternative's own controls. In A, C and D the request's window is the captured one.
 - **Facts:** each position was played through the game's rules at `5288e86b`, and the figures are those of its Action report and of the standings after each decision.
   - **1:** the prepared position, 26July's Terror in Oriente and Santiago de Cuba, for which Syndicate gives 2 of 3 Resources.
   - **2:** Government's Pass on card 18, after the shaded Event on card 17.
-  - **3:** a Garrison with Air Strike on card 22, from a start that spreads Government's cubes over six spaces so that the list is long enough to turn pages.
+  - **3:** a Garrison of 27 cubes with Air Strike on card 22, from a start that spreads Government's cubes over six spaces so that the list is long enough to turn pages.
   - **4:** after 1, Directorio's Limited Terror in Havana, for which Syndicate gives 2.
   - **5:** Government's Assault on card 39 in a shuffled game.
   - **6:** the prepared position, 26July's Kidnap and its Terror in Oriente, then its request for 3.
