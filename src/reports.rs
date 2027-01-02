@@ -638,7 +638,7 @@ enum Item {
     /// What came of asking `owner` to spend its Cash for a Launder (R 2.3.6).
     CashRequest {
         owner: Faction,
-        answer: CashAnswer,
+        status: CashRequestStatus,
     },
     /// The Cash marker that a Launder removed, and the Cash Available before and after
     /// (R 2.3.6).
@@ -790,9 +790,9 @@ impl CasinoEffects {
     }
 }
 
-/// What came of a request to spend Cash for a Launder.
+/// What has come of a Cash request: nothing yet, or its end.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum CashAnswer {
+enum CashRequestStatus {
     Pending,
     Agreed,
     Declined,
@@ -974,7 +974,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
 
 /// Adds what one decision changed, besides going back.
 fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
-    asked_for_cash(before, after, items);
+    cash_requested(before, after, items);
     let name = |id: &str| after.space(id).name.clone();
     let spent = |moment: &Moment| moment.launder.as_ref().is_some_and(|launder| launder.spent);
     if before.laundering()
@@ -1596,35 +1596,35 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     }
 }
 
-fn asked_for_cash(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
-    let (owner, answer) = match (before.asked_for_cash(), after.asked_for_cash()) {
-        (None, Some(owner)) => (owner, CashAnswer::Pending),
-        (Some(owner), None) if after.withdrawn_request => (owner, CashAnswer::Withdrawn),
+fn cash_requested(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
+    let (owner, status) = match (before.asked_for_cash(), after.asked_for_cash()) {
+        (None, Some(owner)) => (owner, CashRequestStatus::Pending),
+        (Some(owner), None) if after.withdrawn_request => (owner, CashRequestStatus::Withdrawn),
         (Some(owner), None) => {
             let launder = after.launder.as_ref();
             let agreed = launder.is_some_and(|launder| launder.cash.is_some());
-            let answer = if agreed {
-                CashAnswer::Agreed
+            let status = if agreed {
+                CashRequestStatus::Agreed
             } else {
-                CashAnswer::Declined
+                CashRequestStatus::Declined
             };
-            (owner, answer)
+            (owner, status)
         }
         _ => return,
     };
     // An answer takes the place of its request, where this report tells that too.
-    if answer != CashAnswer::Pending {
+    if status != CashRequestStatus::Pending {
         items.retain(|item| {
             !matches!(
                 item,
                 Item::CashRequest {
-                    answer: CashAnswer::Pending,
+                    status: CashRequestStatus::Pending,
                     ..
                 }
             )
         });
     }
-    items.push(Item::CashRequest { owner, answer });
+    items.push(Item::CashRequest { owner, status });
 }
 
 fn transferred(before: &Moment, after: &Moment, items: &mut Vec<Item>) {

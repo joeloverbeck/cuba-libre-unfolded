@@ -266,6 +266,29 @@ fn each_owner_is_asked_once_at_one_point_of_the_operation() {
     assert!(closed(&played, "launder").contains("has asked Government and Directorio already"));
 }
 
+/// Resources that move reopen asking, even where a second transfer undoes the first.
+#[test]
+fn an_owner_can_be_asked_again_after_transfers_that_cancel_out() {
+    let mut played = playing(directorio_has_the_cash());
+    played.play(&[
+        "rally",
+        "paid-rally:oriente:place:1",
+        "launder",
+        "launder:ask:directorio",
+        "launder:decline",
+    ]);
+    let before = played.now().resources;
+    assert!(closed(&played, "launder").contains("has asked Directorio already"));
+    // A request that moves nothing changes nothing.
+    played.play(&["transfer", "ask:2:1", "authorize:0"]);
+    assert!(closed(&played, "launder").contains("has asked Directorio already"));
+    played.play(&["transfer", "give:2:1", "transfer", "ask:2:1", "authorize:1"]);
+    assert_eq!(played.now().resources, before);
+    assert!(offered(&played, "launder").supported);
+    played.play(&["launder", "launder:ask:directorio"]);
+    assert_eq!(played.now().owner, Directorio);
+}
+
 /// 26July has Cash of its own, and may keep it: the menu has both its marker and the request.
 #[test]
 fn a_faction_with_cash_may_keep_its_own() {
@@ -313,23 +336,22 @@ fn each_faction_asks_each_other() {
         (Directorio, "las-villas", ug(Directorio)),
         (Syndicate, "camaguey-province", ug(Syndicate)),
     ];
-    let pays_and_marches = |asker: Faction| -> (u8, [&str; 2], [&str; 5]) {
+    let pays_and_marches = |asker: Faction| -> (u8, [&str; 2], &'static [&'static str]) {
         match asker {
             Government => (
                 1,
                 ["government:assault", "assault:havana:26july"],
-                [
+                &[
                     "government:sweep",
                     "sweep:dest:add:matanzas",
                     "sweep:commit",
                     "sweep:finish",
-                    "",
                 ],
             ),
             M26 => (
                 17,
                 ["rally", "paid-rally:oriente:place:1"],
-                [
+                &[
                     "march",
                     "march:origin:sierra-maestra",
                     "march:destination:oriente",
@@ -340,7 +362,7 @@ fn each_faction_asks_each_other() {
             Directorio => (
                 25,
                 ["directorio:rally", "paid-rally:oriente:place:1"],
-                [
+                &[
                     "directorio:march",
                     "march:origin:las-villas",
                     "march:destination:camaguey-province",
@@ -351,7 +373,7 @@ fn each_faction_asks_each_other() {
             Syndicate => (
                 37,
                 ["syndicate:rally", "paid-rally:oriente:place:1"],
-                [
+                &[
                     "syndicate:march",
                     "march:origin:camaguey-province",
                     "march:destination:las-villas",
@@ -400,8 +422,7 @@ fn each_faction_asks_each_other() {
             played.play(&[&marker]);
             assert_eq!(played.now().owner, asker, "{pair}");
             assert_eq!(held_in(&played, space).len(), 1, "{pair}");
-            let steps: Vec<&str> = free.into_iter().filter(|step| !step.is_empty()).collect();
-            played.play(&steps);
+            played.play(free);
             assert_eq!(held_in(&played, space), [], "{pair}");
             assert_eq!(played.now().cash_available, 4, "{pair}");
             assert_eq!(resources(&played, asker), paid, "{pair}: free");
@@ -513,8 +534,7 @@ fn the_limit_of_one_marker_is_the_acting_factions() {
     );
 }
 
-/// R 2.3.6, 3.3.2: nobody Launders before paying, while another Launder is played, or where no
-/// Cash is on the map.
+/// R 2.3.6: nobody Launders before paying for the Operation, or where no Cash is on the map.
 #[test]
 fn a_launder_needs_a_payment_and_cash_on_the_map() {
     let mut played = playing(directorio_has_the_cash());

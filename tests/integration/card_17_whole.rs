@@ -29,8 +29,8 @@
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles},
     card_17_legal::{
-        Compared, asks_for_cash, compare, follows, launder_menu, legal_menu, may_launder,
-        train_waits, unresolved, unresolved_price,
+        Compared, asks_for_cash, cash_piece, compare, follows, launder_menu, legal_menu,
+        may_launder, train_waits, unresolved, unresolved_price,
     },
     card_17_worked::FREE_FLIP,
     cash_holders::cash_faults,
@@ -976,6 +976,25 @@ pub(super) enum Side {
 }
 
 impl Turn {
+    /// The moves that it plans out of a space whose pieces or whose Cash of its own a free
+    /// Operation changes are planned again (local policy, #806, #808).
+    fn plans_again(&mut self, before: &Observation, after: &Observation) {
+        let own_cash = |space: &Space| -> Vec<_> {
+            let held = space.cash.iter().cloned();
+            held.filter(|holder| holder.faction == self.actor).collect()
+        };
+        let changed: BTreeSet<&str> = (before.spaces.iter().zip(&after.spaces))
+            .filter(|(was, is)| was.pieces != is.pieces || own_cash(was) != own_cash(is))
+            .map(|(was, _)| was.id.as_str())
+            .collect();
+        self.groups
+            .retain(|(from, _)| !changed.contains(from.as_str()));
+        if changed.contains(self.origin.as_str()) && !self.destination.is_empty() {
+            self.origin.clear();
+            self.destination.clear();
+        }
+    }
+
     fn new(actor: Faction, role: Role, name: String) -> Self {
         Self {
             actor,
@@ -2213,24 +2232,7 @@ impl Reader {
             turn.entered.extend(groups.into_iter().map(|(_, to)| to));
         }
         if let Some(interrupted) = &mut self.interrupted {
-            let changed: BTreeSet<&str> = before
-                .spaces
-                .iter()
-                .zip(&after.spaces)
-                .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
-                .map(|(was, _)| was.id.as_str())
-                .collect();
-            if !changed.is_empty() {
-                interrupted
-                    .groups
-                    .retain(|(o, _)| !changed.contains(o.as_str()));
-                if changed.contains(interrupted.origin.as_str())
-                    && !interrupted.destination.is_empty()
-                {
-                    interrupted.origin.clear();
-                    interrupted.destination.clear();
-                }
-            }
+            interrupted.plans_again(before, after);
         }
         if selects {
             // Selected pieces are committed together: keep what they will play.
@@ -2317,7 +2319,18 @@ impl Reader {
                     let turn = self.interrupted.as_mut().unwrap();
                     turn.asked_for_cash.extend(self.cash_asked);
                 }
-                _ if action.starts_with("launder:cash:") => self.cash_asked = None,
+                _ if let Some(marker) = action.strip_prefix("launder:cash:") => {
+                    self.cash_asked = None;
+                    let chosen = after.launder.as_ref().and_then(|l| l.cash.as_ref());
+                    let name = chosen.map(|cash| {
+                        let (from, held) = (&cash.from, cash.from.holder.unwrap_or(0));
+                        let piece = cash_piece(from.kind, from.state);
+                        format!("{}:{}:{piece}:{held}", from.space, from.faction.slug())
+                    });
+                    if name.as_deref() != Some(marker) {
+                        self.fault(Rule::Conserved, format!("{action} spends {chosen:?}"));
+                    }
+                }
                 // Cash moves at any time (R 4.5.2).
                 _ if action.starts_with("cash-transfer:") => {}
                 _ => match menu(AfterOperation, action) {
@@ -2347,20 +2360,7 @@ impl Reader {
             if let Some(name) = played {
                 let mut turn = self.interrupted.take().expect("a Launder interrupts one");
                 if commits_march {
-                    let changed: BTreeSet<&str> = before
-                        .spaces
-                        .iter()
-                        .zip(&after.spaces)
-                        .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
-                        .map(|(was, _)| was.id.as_str())
-                        .collect();
-                    if !changed.is_empty() {
-                        turn.groups.retain(|(o, _)| !changed.contains(o.as_str()));
-                        if changed.contains(turn.origin.as_str()) && !turn.destination.is_empty() {
-                            turn.origin.clear();
-                            turn.destination.clear();
-                        }
-                    }
+                    turn.plans_again(before, after);
                 }
                 let actor = turn.actor;
                 let part = format!("launders a free {name}");

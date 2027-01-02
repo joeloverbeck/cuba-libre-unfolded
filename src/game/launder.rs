@@ -697,7 +697,7 @@ impl Game {
             actions::WITHDRAW,
             format!("Withdraw request · continue {continues}"),
             true,
-            BACK_RULE,
+            WITHDRAW_RULE,
             format!(
                 "{} keeps its Cash. {}.",
                 asked.name(),
@@ -758,15 +758,11 @@ impl Game {
     /// asks it.
     fn launder_cash_choices(&self, owner: Faction) -> Vec<Choice> {
         let faction = self.laundering_faction().expect("a Launder's Operation");
-        let (pays, stays) = if faction == owner {
-            (String::new(), String::new())
-        } else {
-            let asker = faction.name();
-            (
-                format!("{asker}'s "),
-                format!(" It stays if {asker} goes back before that ({ASK_POLICY})."),
-            )
-        };
+        let asker = (faction != owner).then(|| faction.name());
+        let whose = asker.map_or("the".to_owned(), |asker| format!("{asker}'s"));
+        let stays = asker.map_or(String::new(), |asker| {
+            format!("It stays if {asker} goes back before that ({ASK_POLICY}).")
+        });
         let choice = |cash: LaunderedCash| {
             let space = self.space_named(&cash.from.space);
             let piece = cash::held_piece(cash.from.piece());
@@ -776,12 +772,11 @@ impl Game {
                 true,
                 LAUNDER_RULE,
                 Said::words(format!(
-                    "1 Cash of this piece pays for {}free Limited Operation. It leaves {} with that Operation's first effect.",
-                    if pays.is_empty() { "the " } else { &pays },
+                    "1 Cash of this piece pays for {whose} free Limited Operation. It leaves {} with that Operation's first effect.",
                     space.name
                 ))
                 .cites()
-                .then(stays.trim_start()),
+                .then(&stays),
             )
             .picking(Some(&format!("holding {}", cash::cash_words(cash.held))))
             .at(&space.id, true)

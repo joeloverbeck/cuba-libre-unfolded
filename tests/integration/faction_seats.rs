@@ -2887,6 +2887,30 @@ fn a_person_and_an_agent_each_ask_for_cash_and_answer() {
     assert_eq!(told["choice"]["status"], "applied");
     assert!(actions(&told["view"]).contains(&"march".into()));
 
+    // The same, and the human declines. The agent asks again after its next payment, and this time
+    // it withdraws the request.
+    let mut s = Sitting::starting(super::launder_requests::directorio_has_the_cash());
+    let m26 = s.seat(M26);
+    for action in ["rally", "paid-rally:oriente:place:1", "launder"] {
+        s.applied(&m26, action);
+    }
+    let sent = s.choose_and_wait(&m26, "launder:ask:directorio");
+    s.human("launder:decline");
+    let told = s.answer(sent).unwrap();
+    assert_eq!(told["status"], "decision");
+    let choices = told["view"]["choices"].as_array().unwrap();
+    let named = |c: &&Value| c["id"].as_str().unwrap().ends_with(":launder");
+    let launder = choices.iter().find(named).unwrap();
+    assert_eq!(launder["supported"], false, "{launder}");
+    s.applied(&m26, "paid-rally:camaguey-province:place:1");
+    s.applied(&m26, "launder");
+    s.applied(&m26, "launder:ask:directorio");
+    assert_eq!(s.room.session.observe().owner, Directorio);
+    let held = s.room.session.observe().cash_available;
+    s.applied(&m26, "withdraw-request");
+    assert_eq!(s.room.session.observe().owner, M26);
+    assert_eq!(s.room.session.observe().cash_available, held);
+
     // Human 26July asks agent Directorio.
     let mut s = Sitting::starting(super::launder_requests::directorio_has_the_cash());
     let directorio = s.seat(Directorio);

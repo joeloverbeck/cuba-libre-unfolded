@@ -1,7 +1,7 @@
 //! A report's words, fixed per kind of action. They state what changed and judge nothing.
 
 use super::{
-    Action, Article, Balance, CashAnswer, CasinoEffects, FromTo, Item, Moment, Transfers,
+    Action, Article, Balance, CashRequestStatus, CasinoEffects, FromTo, Item, Moment, Transfers,
     kind_name, standings,
 };
 use crate::{
@@ -191,7 +191,7 @@ pub(super) fn summary(faction: Faction, items: &[Item]) -> Option<String> {
         Item::Transfers(told) => pending(told),
         Item::CashRequest {
             owner,
-            answer: CashAnswer::Pending,
+            status: CashRequestStatus::Pending,
         } => Some(format!(
             "{} asks {owner} to spend 1 Cash for its Launder. {owner} decides.",
             faction.name(),
@@ -544,17 +544,14 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 lines = with_cash(lines, &outcome.cash);
                 Some(article(format!("Assassinate in {space}"), lines))
             }
-            // In the summary.
-            Item::CashRequest {
-                answer: CashAnswer::Pending,
-                ..
-            } => None,
-            Item::CashRequest { owner, answer } => {
+            Item::CashRequest { owner, status } => {
                 let (asker, owner) = (faction.name(), owner.name());
-                let line = match answer {
-                    CashAnswer::Agreed => format!("{owner} agrees to spend 1 Cash."),
-                    CashAnswer::Withdrawn => format!("{asker} withdraws its request."),
-                    _ => format!("{owner} declines to spend Cash."),
+                let line = match status {
+                    // In the summary.
+                    CashRequestStatus::Pending => return None,
+                    CashRequestStatus::Agreed => format!("{owner} agrees to spend 1 Cash."),
+                    CashRequestStatus::Withdrawn => format!("{asker} withdraws its request."),
+                    CashRequestStatus::Declined => format!("{owner} declines to spend Cash."),
                 };
                 Some(article(
                     format!("{asker} asks {owner} for Cash to Launder"),

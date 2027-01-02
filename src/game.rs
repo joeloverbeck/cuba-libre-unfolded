@@ -85,7 +85,7 @@ pub(crate) mod actions {
     pub(crate) const EXECUTOR_TRANSFER: &str = "executor:transfer";
     pub(crate) const EXECUTOR_REMOVE: &str = "executor:remove";
     /// Closes the asker's own pending Transfer request, and nothing else, where Back is not
-    /// offered (#757).
+    /// offered (#757), or its pending Cash request (#808).
     pub(crate) const WITHDRAW: &str = "withdraw-request";
 
     /// Whether `action`, offered while a Transfer request waits, is the withdrawal that the
@@ -791,7 +791,7 @@ const ORDINARY_BACK_RULE: &str = "R 2.3.3 · local policy";
 /// The rule that `actions::WITHDRAW`, and Back from a Rally that is not Limited, fall under: a
 /// request binds no one, a transfer is not an effect, and those made stay (R 1.5.1; local
 /// policy, #284, #757). Every other Back keeps its own rule while a request waits, as a
-/// Limited Rally's keeps `LIMITED_BACK_RULE`.
+/// Limited Rally's keeps `LIMITED_BACK_RULE`. A Cash request is withdrawn under it too (#808).
 const WITHDRAW_RULE: &str = "R 1.5.1 · local policy";
 /// The local policies that keep an ordinary Operation from being stranded: Back before
 /// its first effect, and a removal that waits until the faction can pay for a space.
@@ -1734,8 +1734,8 @@ pub struct Choice {
     /// its parts. A surface reads a part by what it states, never by its words.
     #[serde(skip)]
     pub said: Said,
-    /// The faction that may submit it. Usually the observation's owner; while a
-    /// Transfer request awaits its giver, the faction that asked may withdraw it.
+    /// The faction that may submit it. Usually the observation's owner; while a Transfer
+    /// request or a Cash request awaits its answer, the faction that asked may withdraw it.
     pub owner: Faction,
     /// The Operation named by this row when Government or Syndicate lists its
     /// alternatives on Back. Support is decided separately, including Cash refusals.
@@ -3683,8 +3683,9 @@ impl Game {
         self.cash_removal.as_ref().map(CashRemoval::view)
     }
 
-    /// Who decides now: a pending giver, a faction asked to spend its Cash, the executor of a Manifesto side decision, the faction
-    /// placing under the Manifesto, or the owner of another open action.
+    /// Who decides now: a pending giver, a faction asked to spend its Cash, the executor of a
+    /// Manifesto side decision, the faction placing under the Manifesto, or the owner of
+    /// another open action.
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
@@ -4986,6 +4987,9 @@ impl Game {
     fn move_resources(&mut self, giver: Faction, recipient: Faction, amount: u8) {
         self.resources[giver.index()] -= amount;
         self.resources[recipient.index()] += amount;
+        if amount > 0 {
+            self.operations.reopen_cash_requests();
+        }
         // A transfer stands but is no Operation effect, in any Operation: Back stays
         // offered until the first real effect, and a Limited Operation that still
         // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of

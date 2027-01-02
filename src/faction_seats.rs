@@ -9,12 +9,13 @@
 //! know ([`View`]), what it is told as it first looks ([`Brief`]), the requests and the
 //! answers' words.
 //!
-//! **Who decides** is asked of the rules authority for each choice, never for the
-//! position as a whole: while a giver decides a Transfer request, the withdrawal stays the
-//! asker's own (#757). A session's event is that its faction is the deciding one and has a
-//! choice this build plays. A faction that only owns a withdrawal sees it in its view and
-//! is not woken for it, nor is a giver whose session answered Wait, until a new decision
-//! comes. Turning the card is the human's and is no agent's choice.
+//! **Who decides** is asked of the rules authority for each choice, never for the position
+//! as a whole: while a giver decides a Transfer request, or an owner of Cash a Cash
+//! request, the withdrawal stays the asker's own (#757, #808). A session's event is that
+//! its faction is the deciding one and has a choice this build plays. A faction that only
+//! owns a withdrawal sees it in its view and is not woken for it, nor is a giver whose
+//! session answered Wait, until a new decision comes. Turning the card is the human's and
+//! is no agent's choice.
 //!
 //! A choice goes through [`Game::submit`] with the faction, the revision and the choice's
 //! id, by way of the table's own commit, which saves it before it is shown. It is applied

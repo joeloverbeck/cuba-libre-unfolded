@@ -642,25 +642,23 @@ pub(super) fn launder_menu(turn: &Turn, asked: Option<Faction>, view: &Observati
     } else {
         let choices = view.choices.iter().filter(|c| c.supported);
         let choices = choices.filter(|c| !c.action().starts_with("cash-transfer:"));
-        // Markers under like pieces are told apart by their holder's number, which is left out.
-        let offered = choices.map(|c| {
-            let words: Vec<_> = c.action().split(':').take(5).collect();
-            format!("{}: {}", c.owner.name(), words.join(":"))
-        });
+        let offered = choices.map(|c| format!("{}: {}", c.owner.name(), c.action()));
         let payer = asked.unwrap_or(actor);
-        let owned = view.spaces.iter().flat_map(|s| {
-            let held = s.cash.iter().filter(move |holder| holder.faction == payer);
-            held.map(move |holder| {
-                let piece = match (holder.kind, holder.state) {
-                    (Troops, _) => "troops",
-                    (Police, _) => "police",
-                    (Guerrilla, Active) => "active",
-                    _ => "underground",
-                };
-                let (owner, slug) = (payer.name(), payer.slug());
-                format!("{owner}: launder:cash:{}:{slug}:{piece}", s.id)
-            })
-        });
+        // Each group's holders are numbered from 1, and only the first of those alike is offered.
+        let mut owned = vec![];
+        for s in &view.spaces {
+            let mut groups: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+            for holder in s.cash.iter().filter(|holder| holder.faction == payer) {
+                let piece = cash_piece(holder.kind, holder.state);
+                let held = groups.entry(piece).or_default();
+                let alike = held.contains(&holder.cash);
+                held.push(holder.cash);
+                if !alike {
+                    let (owner, slug, n) = (payer.name(), payer.slug(), held.len());
+                    owned.push(format!("{owner}: launder:cash:{}:{slug}:{piece}:{n}", s.id));
+                }
+            }
+        }
         let others = Faction::ALL.into_iter().filter(|owner| {
             let mut held = view.spaces.iter().flat_map(|s| &s.cash);
             *owner != actor
@@ -677,12 +675,22 @@ pub(super) fn launder_menu(turn: &Turn, asked: Option<Faction>, view: &Observati
                 .chain([format!("{}: launder:back", actor.name())])
                 .collect(),
         };
-        (offered.collect(), owned.chain(beside).collect())
+        (offered.collect(), owned.into_iter().chain(beside).collect())
     };
     Compared {
         what: format!("{}'s Launder", actor.name()),
         offered,
         legal,
+    }
+}
+
+/// A piece that holds Cash, as choice ids name it.
+pub(super) fn cash_piece(kind: Kind, state: State) -> &'static str {
+    match (kind, state) {
+        (Troops, _) => "troops",
+        (Police, _) => "police",
+        (Guerrilla, Active) => "active",
+        _ => "underground",
     }
 }
 

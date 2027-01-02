@@ -688,7 +688,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
 /// On the retained unshaded Fangio / Directorio Pass route, Havana sits at Passive Support
 /// with Government Cash and Directorio remains Eligible. 26July Rally must exclude Havana
 /// (contrast Directorio rallying Havana on card 21), allow Sierra Maestra `place:4`, and
-/// offer other-faction-only `Launder · Government Cash` before handing Syndicate 2nd Eligible.
+/// offer a Launder that asks Government for its Cash before handing Syndicate 2nd Eligible.
 #[test]
 fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_launder() {
     let dir = tempfile::tempdir().unwrap();

@@ -516,6 +516,13 @@ impl Operations {
             .cash_requests = Some(requests);
     }
 
+    /// Resources moved, so every owner of Cash can be asked again (local policy, #808).
+    pub(super) fn reopen_cash_requests(&mut self) {
+        for operation in &mut self.0 {
+            operation.cash_requests = None;
+        }
+    }
+
     /// Opens, changes or closes the Launder of the Operation in progress.
     pub(super) fn set_launder(&mut self, launder: Option<Launder>) {
         self.current_mut()

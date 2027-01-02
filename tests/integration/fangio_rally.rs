@@ -1669,8 +1669,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
 ///    Directorio opens Rally, voluntarily removes its Havana Cash holder and transfers Cash
 ///    to Syndicate's Havana Guerrilla, pays Camagüey Province (`place:2` -> 6 local, 9 Available,
 ///    3 Resources, Directorio Control), and commits `paid-rally:finish`. Before finishing, inline
-///    `launder` reflects the live custody change (unsupported because Directorio owns no Cash;
-///    other-faction Cash stays in #808), and `paid-rally:finish` settles card 21 once while
+///    `launder` reflects the live custody change (Directorio owns no Cash and may ask Government
+///    or Syndicate for theirs, #808), and `paid-rally:finish` settles card 21 once while
 ///    preserving both transferred Cash markers with their new owners (`cash_available == 2`),
 ///    emitting one completed Rally report and reopening cleanly.
 /// 2. Played own-only shaded *Fangio* position (only Directorio holds 1 Cash in Havana,
@@ -1678,8 +1678,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
 ///    Province pays `place:2`, inline `launder` is refused, and `paid-rally:finish` settles
 ///    card 21 directly.
 /// 3. Played Havana Base exchange route (only Directorio holds 1 Cash in Havana): Base exchange
-///    moves Directorio's Cash to Government Police, inline `launder` is refused (Directorio owns
-///    no Cash), and `paid-rally:finish` preserves Government's Police Cash and settles card 21.
+///    moves Directorio's Cash to Government Police, inline `launder` is offered (Directorio may ask
+///    Government for it), and `paid-rally:finish` preserves Government's Police Cash and settles card 21.
 #[test]
 fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     use cuba_libre_unfolded::HeldCash;
@@ -1688,7 +1688,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     let dir = tempfile::tempdir().unwrap();
 
     // Route A: Accepted shaded Fangio -> transfer Directorio's Havana Cash to Syndicate ->
-    // Camagüey place:2 -> inline Launder refused (Directorio owns no Cash) -> Finish Rally.
+    // Camagüey place:2 -> inline Launder may ask Government or Syndicate -> Finish Rally.
     let route_a_path = dir.path().join("custody-to-syndicate-launder.json");
     let mut a = accepted_card_21_opening(&route_a_path);
     for action in [
