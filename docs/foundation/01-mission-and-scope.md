@@ -26,7 +26,9 @@ Excluded: a general COIN engine, other COIN games, built-in decision bots or aut
 
 Acceptance of the later game requires independent rules evidence and a representative native game task with the owner, including decisions, communication, and save/resume. Subsequent expansion must obtain the constitution's second-use and return-use evidence where those claims apply. The first implementation issue must choose a source-derived difficult interaction, not declare a convenient tutorial sufficient for the full fidelity promise.
 
-Choose gameplay increments against a named playable milestone. Prefer closing a missing legal choice within that milestone over reaching a later card along a supported sequence. The owner may explicitly select another priority. A card is complete from a stated position when players can take every rules-legal choice reachable there and carry the consequences through the card’s settlement and handoff.
+Choose gameplay increments against a named playable milestone, in a game that starts from the printed standard set-up with a shuffled deck. Prefer closing a missing legal choice within that milestone over starting the next one. The owner may explicitly select another priority.
+
+What a player can do depends on the state of the game, not on a card number or the route that led there. An Operation or Special Activity is complete when every faction that the rules allow can take it, in every role and on any legal board, with its consequences carried through. An Event is complete on the same terms for every faction entitled to it, wherever its card comes in the deck. A Capability or Momentum is complete when it changes every action that its text reaches. Prepared positions serve tests and playtests. What they cannot reach is unbuilt, not out of scope.
 
 ## Portfolio decision and next boundary
 
