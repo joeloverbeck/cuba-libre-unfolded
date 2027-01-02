@@ -88,8 +88,8 @@ pub(crate) mod actions {
     /// offered (#757), or its pending Cash request (#808).
     pub(crate) const WITHDRAW: &str = "withdraw-request";
 
-    /// Whether `action`, offered while a Transfer request waits, is the withdrawal that the
-    /// authority gives the asker: the open Operation's Back, or [`WITHDRAW`].
+    /// Whether `action`, offered while a Transfer request or a Cash request waits, is the
+    /// withdrawal that the authority gives the asker: the open Operation's Back, or [`WITHDRAW`].
     #[cfg(feature = "tabletop")]
     pub(crate) fn withdraws_request(action: &str) -> bool {
         matches!(action, BACK_TO_CHOICE | WITHDRAW)

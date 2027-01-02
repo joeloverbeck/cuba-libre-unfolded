@@ -976,8 +976,8 @@ pub(super) enum Side {
 }
 
 impl Turn {
-    /// The moves that it plans out of a space whose pieces or whose Cash of its own a free
-    /// Operation changes are planned again (local policy, #806, #808).
+    /// The moves that it plans out of a space are planned again where a decision that interrupts
+    /// it changes the pieces or the faction's own Cash there (local policy, #806, #808).
     fn plans_again(&mut self, before: &Observation, after: &Observation) {
         let own_cash = |space: &Space| -> Vec<_> {
             let held = space.cash.iter().cloned();
@@ -2331,8 +2331,11 @@ impl Reader {
                         self.fault(Rule::Conserved, format!("{action} spends {chosen:?}"));
                     }
                 }
-                // Cash moves at any time (R 4.5.2).
-                _ if action.starts_with("cash-transfer:") => {}
+                // Cash moves at any time (R 4.5.2), and a group is planned by the Cash it carries.
+                _ if action.starts_with("cash-transfer:") => {
+                    let interrupted = self.interrupted.as_mut().unwrap();
+                    interrupted.plans_again(before, after);
+                }
                 _ => match menu(AfterOperation, action) {
                     Ok(name) => {
                         let actor = self.interrupted.as_ref().unwrap().actor;
