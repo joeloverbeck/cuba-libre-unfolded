@@ -4,13 +4,13 @@ Three alternatives and two merges for [#924](https://github.com/joeloverbeck/cub
 
 | Alternative | The switch | How Changes is laid out | From a request to the results so far | A Pass |
 |---|---|---|---|---|
-| A · Tabs | Two paper tabs on the list's top edge | By subject: Resources, victory, spaces, Control, supply, next card | Tabs on the request's window lift it off the table, and **REQUEST** or **Back to the request** returns | One tab |
+| A · Tabs | Two paper tabs on the list's top edge | By subject: Resources, victory, spaces, Control, Available Forces, marker supply, next card | Tabs on the request's window lift it off the table, and **REQUEST** or **Back to the request** returns | One tab |
 | B · Folding headings | Two headings, one of them open | A ledger: a row for each faction, then each space, then the supply | None is needed: the request stands in the panel under the results | One heading |
 | C · Turned like pages | A red control beside the heading | A running account: each step and what it moved, then the sums | The panel stays bright beside the window, and **See the map** puts the window aside | No control |
 
 The switch, the layout of Changes and the request can be chosen apart.
 
-Each alternative has four sheets. The first two show panels: a finished Terror held with **Continue** (1), a finished Pass (2), a Garrison of 27 cubes on two pages beside the player's own Cash moves (3), a settled card with **Advance** (4), and an open Assault that asks about a removed piece's Cash (5). The other two show the whole table with a Resource request (6). Open a picture at its original size: one of its pixels is one pixel of the owner's display.
+Each alternative has four sheets. The first two show panels: a finished Terror held with **Continue** (1), a finished Pass (2), a Garrison of 27 cubes on two pages beside the player's own Cash transfers (3), a settled card with **Advance** (4), and an open Assault that asks about a removed piece's Cash (5). The other two show the whole table with a Resource request (6). Open a picture at its original size: one of its pixels is one pixel of the owner's display.
 
 The owner then asked for stronger merges, and **D** and **E** were drawn. [They stand below](#the-merges), after A, B and C.
 
@@ -85,18 +85,25 @@ The two ways back can be swapped.
 
 - **Support and Opposition** are drawn on the scale of the map's tags, from red (Active Opposition) to blue (Active Support). The full cell is where the space stands now, and the outlined one is where it stood.
 - **Two factions in one row** have a thin upright line between them.
-- **A cause** is given only where the action's own name does not give it.
+- **A cause** stands beside each change of Resources, victory or Eligibility. In D the other rows name one only where something beside the Operation caused them, such as Air Strike.
 - **A Pass** keeps the plain heading DONE, since one tab alone would promise another.
-- **Nothing is dimmed.** The window has a shadow of its own, as [its accepted design](../../atlas/TRANSFER.md) drew it and the game never did. Everything around it can be read, but nothing there can be chosen while the request waits. The player composes their own request in the same window, so it would lose the dimming there too.
+- **Nothing is dimmed.** The window has a shadow of its own, as [its accepted design](../../atlas/TRANSFER.md) drew it and the game never did. The rest of the table can be read, and no move can be made there while the request waits. The seat cards work as always, and so do the panel's tabs and pages. The player composes their own request in the same window, so it would lose the dimming there too.
 - **Looking is not Wait.** It answers nothing and keeps the amount, and Wait keeps its own tab in the top band.
-- The request's window is the game's own. Only **See the map**, the shadow and the undimmed table are new.
+- **New in the request:** **See the map**, the window's shadow, the undimmed table, and the folded heading with its words. The window is otherwise the game's own.
+
+## What the build takes from D
+
+- **When the tabs appear:** as soon as Changes can tell more than DONE. Syndicate's Pass has them when its Resources move its margin, and the Pass drawn here does not. Before an action has done anything there are none.
+- **Values on the way:** a figure that goes and comes back shows each value, be it Resources or a count of pieces. Where such a row is long, its cause takes a second line.
+- **Cash transfers during a hold:** a click pins one and the panel's button then names and commits it, as in [its accepted form](../cash-transfers/README.md). After that the button is **Continue** again.
+- **Without the dimming,** whose layer also stops clicks and the camera today, the build itself must keep moves from the map. Tags and the camera work with the window open or folded.
 
 ## Common to all of them
 
 - **The button keeps its place.** **Continue** stands where the panel's button always stands, so a short result leaves paper above it. Above it, one line says who is next and who plays them.
-- **Everything else is accepted:** the DONE lines ([pieces first](../drawn-results/README.md)), the page line ([long plans](../long-plans/README.md)), the Cash moves ([by owner](../cash-transfers/README.md)), the option rows, the rule notes, the request's window and its pending tab.
+- **Everything else is accepted:** the DONE lines ([pieces first](../drawn-results/README.md)), the page line ([long plans](../long-plans/README.md)), the Cash transfers ([by owner](../cash-transfers/README.md)), the option rows, the rule notes, the request's window and its pending tab.
 - **A finished result opens on its first page,** since nothing more will be added to it. An open action's list opens on its newest page, as today.
-- **A transfer is one result of two lines:** what was asked and given, then both balances.
+- **A Resource transfer is one result of two lines:** what was asked and given, then both balances.
 - **Said once:** one grey line under Changes explains the margin.
 - **Every panel ends at 940 reference px.** The seat cards begin at 1123.
 
@@ -108,10 +115,12 @@ DONE already tells the steps in order, so Changes serves best by telling what it
 
 The owner chose **D · What changed, and why** on 2027-01-02 ([#924](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/924)), as recommended: "D is very good and clear. I don't have any problem with it. [...] Let's go with D." Of E they said that it "presents the same information in a more confusing way". A, B, C and E are not built.
 
+The review then corrected some words in the drawings. The line on the margin had said that a faction "wins above 0", which is not the rule. Pieces returned to Available Forces no longer stand under SUPPLY, the window again says "Transfer request", and B's folded line for the Assault names victory. D's and E's opinion scale is a little narrower, so that the longest row fits.
+
 ## Sources and exports
 
 - **Layout:** [`changes-and-requests.figcraft`](changes-and-requests.figcraft) holds the eighteen frames, with the `Atlas` colours of `art/atlas/atlas-action-choice.variables.json`. Each is 6144×3456 at the accepted panel's scale (reference ×2.7), exported at scale 0.625.
-- **Graphics:** only accepted Atlas exports.
+- **Graphics:** accepted Atlas exports, except the scale of Support and Opposition in D and E. It is drawn in FigCraft as a stand-in for the scale of the map's tags (`atlas-opinion-*.png`), smaller and with an outline for where the space stood. The build needs it from VectorCraft.
 - **Table:** the development seat's 3840×2160 captures at `5288e86b`, with the request open and set aside. Drawn over them are the panel, the words, chair and button of the three seat cards that agents hold, and each alternative's own controls. In A, C and D the request's window is the captured one.
 - **Facts:** each position was played through the game's rules at `5288e86b`, and the figures are those of its Action report and of the standings after each decision.
   - **1:** the prepared position, 26July's Terror in Oriente and Santiago de Cuba, for which Syndicate gives 2 of 3 Resources.
