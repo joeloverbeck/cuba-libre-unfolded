@@ -834,10 +834,10 @@ impl Game {
             "rally" => self
                 .operations
                 .open_free(true, Steps::Rally(PaidRally::new(Faction::M26))),
-            paid_rally::START | paid_rally::LIMITED => self
+            paid_rally::LIMITED => self
                 .operations
                 .open_free(true, Steps::Rally(PaidRally::new(Faction::Directorio))),
-            paid_rally::SYNDICATE_START | paid_rally::SYNDICATE_LIMITED => self
+            paid_rally::SYNDICATE_LIMITED => self
                 .operations
                 .open_free(true, Steps::Rally(PaidRally::new(Faction::Syndicate))),
             "march" => self

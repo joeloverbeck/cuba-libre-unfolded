@@ -465,14 +465,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     match view.operation_decision() {
         Some(OperationDecision::Launder(_)) => {
             let choice = listed(view, option)?;
-            let label = match option {
-                crate::game::actions::TRANSFER => "GIVER'S DECISION",
-                crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => {
-                    "VOLUNTARY REMOVAL"
-                }
-                _ => "LAUNDER",
-            };
-            let (entries, rules) = option_entries(choice, label);
+            let (entries, rules) = option_entries(choice, "LAUNDER");
             return Some(Briefing {
                 option: option.into(),
                 title: choice.label.clone(),
@@ -1786,8 +1779,9 @@ mod tests {
     }
 
     /// #917: `briefing::content` follows `Observation::operation_decision()` across Launder's
-    /// `ChoosingCash`, `Asking`, and `ChoosingOperation` phases and back into the free or outer
-    /// Operation, while keeping independent Cash transfers under `OPTION`.
+    /// `ChoosingCash`, `Asking`, and `ChoosingOperation` phases, into the free Limited March, and
+    /// back into the resumed outer Paid Rally, while keeping supported independent Cash transfers
+    /// under `ON COMMIT` and refused Cash transfers under `OPTION` (never `LAUNDER`).
     #[test]
     fn launder_and_operation_briefings_follow_operation_decision() {
         let mut start = crate::Start {
@@ -1808,6 +1802,17 @@ mod tests {
             count: 2,
         });
         las_villas.cash.push(crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+        let camaguey = start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "camaguey-province")
+            .unwrap();
+        camaguey.cash.push(crate::CashHolder {
             faction: Faction::Directorio,
             kind: crate::Kind::Guerrilla,
             state: crate::State::Underground,
@@ -1851,6 +1856,21 @@ mod tests {
         );
         assert!(
             !cash_transfer_briefing
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+        let refused_cash_transfer = choosing
+            .choices
+            .iter()
+            .find(|c| !c.supported && crate::game::cash_transfer::is_transfer(c.action()))
+            .expect("Directorio Cash in Camagüey Province has no receiver")
+            .action()
+            .to_owned();
+        let refused_briefing = content(&choosing, &refused_cash_transfer).unwrap();
+        assert!(refused_briefing.entries.iter().any(|e| e.label == "OPTION"));
+        assert!(
+            !refused_briefing
                 .entries
                 .iter()
                 .any(|e| e.label == "LAUNDER")
@@ -1904,5 +1924,22 @@ mod tests {
                 .iter()
                 .any(|e| e.label == "OPTION")
         );
+
+        for action in [
+            "march:origin:oriente",
+            "march:destination:camaguey-province",
+            "march:group:1:0",
+            "march:finish",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let resumed_rally = game.observe();
+        assert_eq!(
+            resumed_rally.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::PaidRally))
+        );
+        let resumed_launder = content(&resumed_rally, "launder").unwrap();
+        assert!(resumed_launder.entries.iter().any(|e| e.label == "OPTION"));
+        assert!(!resumed_launder.entries.iter().any(|e| e.label == "LAUNDER"));
     }
 }

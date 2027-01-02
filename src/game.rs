@@ -1505,8 +1505,9 @@ pub struct Observation {
     #[serde(skip_serializing)]
     pub(crate) assassination: Option<Assassination>,
     /// Whether an open Launder or the Operation in progress currently governs choices, map
-    /// reasons, and tabletop presentation, decided once by [`Game::operation_decision`] and
-    /// published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective, #917).
+    /// reasons, and tabletop presentation: decided once by `Operations::governing` and published
+    /// here via [`Game::operation_decision`] (`CODING_STANDARDS.md`, "One authority"; #550
+    /// retrospective, #917).
     #[serde(skip_serializing)]
     pub(crate) operation_decision: Option<OperationDecision>,
     /// The Sequence of Play status of the currently open Operation (1st Eligible, 2nd Eligible
@@ -1551,11 +1552,9 @@ pub struct Observation {
     /// it may take no Special Activity or takes another.
     pub bribe: Option<BribeView>,
 }
-/// Which Operation is currently executing, decided once by [`Game::active_operation`]
-/// and published on [`Observation`] (`CODING_STANDARDS.md`, "One authority"; #550
-/// retrospective). Exhaustive matching replaces negative boolean chains across game
-/// and tabletop logic so adding a future Operation fails at compile time wherever a
-/// surface does not handle it.
+/// The Sequence of Play status of the open Operation, decided once by
+/// [`Game::operation_sequence`] and published on [`Observation`] (`CODING_STANDARDS.md`,
+/// "One authority").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
 pub(crate) enum OperationSequence {
@@ -1565,8 +1564,8 @@ pub(crate) enum OperationSequence {
     FreeLimited,
 }
 
-/// What currently governs the Operation in progress, decided once by
-/// [`Game::operation_decision`] and published on [`Observation`]
+/// What currently governs the Operation in progress, decided once by `Operations::governing`
+/// and published on [`Observation`] via [`Game::operation_decision`]
 /// (`CODING_STANDARDS.md`, "One authority"; #917). While an open Launder pauses its
 /// Operation, this is [`Self::Launder`] rather than the paused Operation so callers
 /// matching this decision cannot fall through into the paused Operation's branch.
@@ -1577,6 +1576,10 @@ pub(crate) enum OperationDecision {
     Operation(ActiveOperation),
 }
 
+/// Which Operation currently governs choices, published inside [`OperationDecision::Operation`]
+/// (`CODING_STANDARDS.md`, "One authority"; #550 retrospective, #917). Exhaustive matching
+/// replaces negative boolean chains across game and tabletop logic so adding a future
+/// Operation fails at compile time wherever a surface does not handle it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveOperation {
     Terror,

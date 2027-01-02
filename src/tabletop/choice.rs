@@ -4167,6 +4167,10 @@ pub(super) fn panel_title(view: &Observation) -> String {
             }
         };
     }
+    if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
+        return "Syndicate · Manage own pieces".into();
+    }
+    let executor = view.executing.unwrap_or(view.owner);
     match view.operation_decision() {
         Some(OperationDecision::Launder(menu)) => {
             return match menu {
@@ -4204,10 +4208,6 @@ pub(super) fn panel_title(view: &Observation) -> String {
                 .is_some_and(crate::ReprisalView::is_open)
             {
                 return "Government · Reprisal".into();
-            }
-            let executor = view.executing.unwrap_or(view.owner);
-            if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
-                return "Syndicate · Manage own pieces".into();
             }
             return match active {
                 ActiveOperation::March => {
@@ -4277,10 +4277,6 @@ pub(super) fn panel_title(view: &Observation) -> String {
         }
         None => {}
     }
-    if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
-        return "Syndicate · Manage own pieces".into();
-    }
-    let executor = view.executing.unwrap_or(view.owner);
     match &view.event {
         _ if view.manifesto.is_some() && view.event_pending => view.cards.current.title.into(),
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
