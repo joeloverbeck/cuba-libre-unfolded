@@ -10,15 +10,14 @@
 //! agent's Cash is not listed: only its seat may transfer it.
 //!
 //! The rules authority offers the transfers and says what each piece holds
-//! ([`cash_transfer::held`]). This module only arranges them.
+//! ([`crate::CashTransferOffer`]). This module only arranges them.
 use super::choice::{self, Part, fig, rect, rs};
 use super::lettering::{Face, line_width};
 use super::palette::{INK, PAPER, QUIET, RULE};
 use super::pieces::Piece;
 use super::planned;
 use super::*;
-use crate::game::cash_transfer::{self, Held};
-use crate::{CashPlacement, Choice, Observation};
+use crate::{CashPlacement, CashTransferOffer, CashTransferOutcome, Choice, Observation};
 
 /// Sizes and places in the panel's frame units, from the node `D · Pieces to click, by owner`
 /// in `art/proposals/cash-transfers/cash-transfers.figcraft`. Places across are from the rows'
@@ -112,8 +111,8 @@ pub(super) enum To<'a> {
 #[derive(Debug)]
 pub(super) struct Line<'a> {
     owner: Faction,
-    /// The holder as the choices name it: the start of each transfer's action.
-    holder: String,
+    /// Opaque handle for this holder from the rules authority, for controls and part names.
+    holder: &'a str,
     pub space: &'a str,
     pub giver: Piece,
     pub cash: u8,
@@ -210,44 +209,47 @@ pub(super) struct Block<'a> {
 
 /// The lines of every faction the human plays, in the order drawn, with whose they are.
 fn lines<'a>(view: &'a Observation, ui: &Interface) -> Vec<Line<'a>> {
-    let offered: Vec<&Choice> = choice::panel_options(view, ui)
-        .filter(|choice| cash_transfer::is_transfer(choice.action()))
-        .collect();
-    let find = |action: String| {
-        let mut offered = offered.iter();
-        offered.find(|choice| choice.action() == action).copied()
-    };
-    // Pieces stand by faction, then Troops, Police, Underground and Active Guerrillas.
+    let mut grouped: Vec<(&'a CashTransferOffer, Vec<&'a Choice>)> = vec![];
+    for choice in choice::panel_options(view, ui) {
+        let Some(offer) = choice.cash_transfer.as_ref() else {
+            continue;
+        };
+        if let Some((_, group)) = grouped.iter_mut().find(|(head, _)| head.from == offer.from) {
+            group.push(choice);
+        } else {
+            grouped.push((offer, vec![choice]));
+        }
+    }
+    // Pieces stand by space order, then faction, Troops, Police, Underground and Active
+    // Guerrillas, then held Cash.
     let order = |at: &CashPlacement| (at.faction.index(), at.kind as u8, at.state as u8);
-    let mut lines = vec![];
-    for space in &view.spaces {
-        let mut holders = cash_transfer::held(space, view.paused_cash.as_deref());
-        holders.sort_by_key(|held| (order(&held.at), held.cash));
-        for held in holders {
-            let holder = held.action(None);
-            let Some(offered) = to(&held, &holder, ui, &order, &find) else {
-                continue;
-            };
-            let alike = |other: &&crate::CashHolder| {
-                other.piece() == held.at.piece() && other.cash == held.cash
-            };
-            lines.push(Line {
-                owner: held.at.faction,
-                holder,
-                space: &space.name,
-                giver: Piece::of(&held.at),
-                cash: held.cash,
+    let space_index = |id: &str| {
+        view.spaces
+            .iter()
+            .position(|space| space.id == id)
+            .unwrap_or(usize::MAX)
+    };
+    grouped.sort_by_key(|(head, _)| (space_index(&head.from.space), order(&head.from), head.held));
+    grouped
+        .into_iter()
+        .filter_map(|(head, group)| {
+            let offered = to(head, &group, ui, &order)?;
+            Some(Line {
+                owner: head.from.faction,
+                holder: &head.holder_id,
+                space: &head.space_name,
+                giver: Piece::of(&head.from),
+                cash: head.held,
                 sending: offered.sending,
                 amounts: offered.amounts,
-                like: space.cash.iter().filter(alike).count(),
+                like: head.like,
                 to: offered.to,
                 #[cfg(test)]
                 all: offered.all,
                 max_reach: offered.max_reach,
-            });
-        }
-    }
-    lines
+            })
+        })
+        .collect()
 }
 
 /// The resolved transfer offers for one Cash holder on the panel.
@@ -260,38 +262,43 @@ struct Offered<'a> {
     max_reach: f32,
 }
 
-/// What the panel offers for the Cash of `held`, or `None` where it offers nothing for it.
+/// What the panel offers for the Cash of `head`, or `None` where it offers nothing for it.
 fn to<'a>(
-    held: &Held,
-    holder: &str,
+    head: &'a CashTransferOffer,
+    choices: &[&'a Choice],
     ui: &Interface,
     order: &impl Fn(&CashPlacement) -> (usize, u8, u8),
-    find: &impl Fn(String) -> Option<&'a Choice>,
 ) -> Option<Offered<'a>> {
-    let mut all_moves: Vec<(u8, (usize, u8, u8), Receiver<'a>)> = held
-        .moves
+    let mut all_moves: Vec<(u8, (usize, u8, u8), Receiver<'a>)> = choices
         .iter()
-        .filter_map(|m| {
-            let choice = find(held.action(Some((&m.to.at, m.amount))))?;
+        .filter_map(|&choice| {
+            let offer = choice.cash_transfer.as_ref()?;
+            let CashTransferOutcome::Move { to, holds, amount } = &offer.outcome else {
+                return None;
+            };
             Some((
-                m.amount,
-                order(&m.to.at),
+                *amount,
+                order(to),
                 Receiver {
                     choice,
-                    piece: Piece::of(&m.to.at),
-                    faction: m.to.at.faction,
-                    holds: m.to.holds,
-                    words: m.to.label(),
+                    piece: Piece::of(to),
+                    faction: to.faction,
+                    holds: *holds,
+                    words: offer.receiver_label()?,
                 },
             ))
         })
         .collect();
     if all_moves.is_empty() {
-        let why = if held.alike() { ONLY_ALIKE } else { NOBODY };
-        let refused = find(held.action(None))?;
+        let why = match head.outcome {
+            CashTransferOutcome::OnlyAlike => ONLY_ALIKE,
+            CashTransferOutcome::NoOtherPiece => NOBODY,
+            CashTransferOutcome::Move { .. } => return None,
+        };
+        let refused = *choices.first()?;
         let reach = at::REASON[0] + line_width(Face::Regular, at::REASON[2], why);
         return Some(Offered {
-            sending: held.cash,
+            sending: head.held,
             amounts: vec![],
             to: To::Nobody(refused, why),
             #[cfg(test)]
@@ -307,7 +314,7 @@ fn to<'a>(
     let sending = ui
         .choice
         .cash_send
-        .get(holder)
+        .get(&head.holder_id)
         .copied()
         .filter(|amt| amounts.contains(amt))
         .unwrap_or_else(|| *amounts.last().expect("non-empty amounts"));
@@ -585,7 +592,7 @@ impl Block<'_> {
                 for (n, target, _) in Self::cash_buttons(line) {
                     stops.push((
                         format!("option:{}-cash:{n}", line.line.holder),
-                        Action::CashAmount(line.line.holder.clone(), target),
+                        Action::CashAmount(line.line.holder.to_owned(), target),
                     ));
                 }
                 match &line.line.to {
@@ -649,46 +656,48 @@ impl Block<'_> {
 /// `holder` to keep the same receiving piece at the new amount if offered (else clearing it),
 /// and keeping keyboard focus on a live Cash control of `holder` if the focused icon disappeared.
 pub(super) fn choose_amount(view: &Observation, ui: &mut Interface, holder: &str, amount: u8) {
-    ui.choice.cash_send.insert(holder.to_owned(), amount);
-    let prefix = format!("{holder}:to:");
-    let remap_receiver = |action: &str, next: Option<&Block>| -> Option<String> {
-        let rest = action.strip_prefix(&prefix)?;
-        let receiver = cash_transfer::receiver_without_amount(rest);
-        next.and_then(|block| {
-            block
-                .choices()
-                .into_iter()
-                .map(Choice::action)
-                .find(|act| {
-                    act.strip_prefix(&prefix).is_some_and(|tail| {
-                        cash_transfer::receiver_without_amount(tail) == receiver
-                    })
-                })
-                .map(str::to_owned)
+    let focused_cash_control = ui.choice.focus.as_deref().is_some_and(|focused| {
+        block(view, ui, None, 0.).is_some_and(|prev| {
+            prev.focusable().into_iter().any(|(name, action)| {
+                name == focused && matches!(action, Action::CashAmount(h, _) if h == holder)
+            })
         })
+    });
+    ui.choice.cash_send.insert(holder.to_owned(), amount);
+    fn receiver_of<'a>(choice: &'a Choice, holder: &str) -> Option<&'a CashPlacement> {
+        let offer = choice.cash_transfer.as_ref()?;
+        match &offer.outcome {
+            CashTransferOutcome::Move { to, .. } if offer.holder_id == holder => Some(to),
+            _ => None,
+        }
+    }
+    let current_receiver = |action: &str| {
+        view.choices
+            .iter()
+            .find(|c| c.action() == action)
+            .and_then(|c| receiver_of(c, holder))
     };
     let next_block = block(view, ui, None, 0.);
-    if let Some(pinned) = ui.choice.pinned.as_deref()
-        && pinned.starts_with(&prefix)
-    {
-        ui.choice.pinned = remap_receiver(pinned, next_block.as_ref());
+    let remap_receiver = |to: &CashPlacement| -> Option<String> {
+        next_block
+            .as_ref()?
+            .choices()
+            .into_iter()
+            .find(|choice| receiver_of(choice, holder) == Some(to))
+            .map(|choice| choice.action().to_owned())
+    };
+    if let Some(to) = ui.choice.pinned.as_deref().and_then(current_receiver) {
+        ui.choice.pinned = remap_receiver(to);
     }
-    let receiver_focus = format!("option:{prefix}");
-    let cash_prefix = format!("option:{holder}-cash:");
     if let Some(focused) = ui.choice.focus.as_deref() {
-        if let Some(action) = focused.strip_prefix("option:")
-            && focused.starts_with(&receiver_focus)
-        {
-            ui.choice.focus =
-                remap_receiver(action, next_block.as_ref()).map(|act| format!("option:{act}"));
-        } else if focused.starts_with(&cash_prefix)
-            && let Some(block) = next_block.as_ref()
-        {
-            let stops = block.focusable();
+        if let Some(to) = focused.strip_prefix("option:").and_then(current_receiver) {
+            ui.choice.focus = remap_receiver(to).map(|act| format!("option:{act}"));
+        } else if focused_cash_control && let Some(next) = next_block.as_ref() {
+            let stops = next.focusable();
             if stops.iter().all(|(name, _)| name != focused) {
                 ui.choice.focus = stops
                     .into_iter()
-                    .find(|(name, _)| name.starts_with(&cash_prefix))
+                    .find(|(_, action)| matches!(action, Action::CashAmount(h, _) if h == holder))
                     .map(|(name, _)| name);
             }
         }
@@ -743,7 +752,7 @@ pub(super) fn draw(
                         commands,
                         [icon_pos[0], icon_pos[1], size, size],
                         &control_part,
-                        Action::CashAmount(line.line.holder.clone(), target),
+                        Action::CashAmount(line.line.holder.to_owned(), target),
                         s,
                         o,
                     );
@@ -1533,7 +1542,7 @@ pub(super) mod tests {
                 }
             }
             for choice in &view.choices {
-                let transfers = cash_transfer::is_transfer(choice.action());
+                let transfers = choice.cash_transfer.is_some();
                 let stop = format!("option:{}", choice.action());
                 if transfers && ui.can_confirm(choice) && !reached.contains(&stop) {
                     wrong.push(format!("agents {agents:?}: Tab does not reach {stop}"));
@@ -1569,5 +1578,114 @@ pub(super) mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// #918: stepping across every available Cash amount of every line exposes exactly one
+    /// reachable receiver button for every supported Cash transfer visible to the human, with no
+    /// duplicates and no extras, including paused spaces and refused holders.
+    #[test]
+    fn every_visible_supported_transfer_has_exactly_one_receiver_button_across_amounts() {
+        let assert_exact_parity = |label: &str, view: &Observation, agents: &[Faction]| {
+            let base_ui = seated(agents);
+            let expected: Vec<&str> = choice::panel_options(view, &base_ui)
+                .filter(|c| c.supported && c.cash_transfer.is_some())
+                .map(Choice::action)
+                .collect();
+            let mut seen: Vec<String> = vec![];
+            if let Some(base_block) = choice::transfers(view, &base_ui) {
+                let holder_amounts: Vec<(String, Vec<u8>)> = base_block
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.lines)
+                    .map(|l| (l.holder.to_owned(), l.amounts.clone()))
+                    .collect();
+                for (holder, amounts) in holder_amounts {
+                    for amount in amounts {
+                        let mut ui = seated(agents);
+                        choose_amount(view, &mut ui, &holder, amount);
+                        let block = choice::transfers(view, &ui).unwrap();
+                        let line = block
+                            .sections
+                            .iter()
+                            .flat_map(|s| &s.lines)
+                            .find(|l| l.holder == holder)
+                            .unwrap();
+                        let To::Receivers(receivers) = &line.to else {
+                            panic!("{label}: expected receivers for {holder} at amount {amount}");
+                        };
+                        for receiver in receivers {
+                            seen.push(receiver.choice.action().to_owned());
+                        }
+                    }
+                }
+            }
+            let unique: std::collections::BTreeSet<&str> =
+                seen.iter().map(String::as_str).collect();
+            assert_eq!(
+                seen.len(),
+                unique.len(),
+                "{label} (agents {agents:?}): duplicate receiver buttons across amounts: {seen:#?}"
+            );
+            let expected_set: std::collections::BTreeSet<&str> = expected.into_iter().collect();
+            assert_eq!(
+                unique, expected_set,
+                "{label} (agents {agents:?}): panel receiver buttons diverged from visible offers"
+            );
+        };
+
+        let cases: &[(&str, Board)] = &[
+            ("3 and 1 Police", &[("havana", &[P, P], &[(P, 3), (P, 1)])]),
+            (
+                "2 Cash partial + full",
+                &[("havana", &[P, P, T, D], &[(P, 2)])],
+            ),
+            (
+                "duplicate alike holders",
+                &[("havana", &[SA, T, P, P, M], &[(P, 1), (P, 1)])],
+            ),
+            (
+                "refused holders beside split",
+                &[
+                    ("havana", &[P], &[(P, 1)]),
+                    ("santiago", &[S, S, S], &[(S, 1)]),
+                    ("camaguey-city", &[S, S, S], &[(S, 2)]),
+                ],
+            ),
+            ("four spaces", FOUR),
+            ("fullest space", FULLEST),
+        ];
+        for (name, board) in cases {
+            let view = at(7, board, &[]);
+            for agents in [&[][..], &[Government], &[Government, M26]] {
+                assert_exact_parity(name, &view, agents);
+            }
+        }
+
+        // Paused space (unspent Launder marker in Havana): Havana exposes no line or button while
+        // Santiago's transfers remain exact.
+        let paused = at(
+            7,
+            &[
+                ("havana", &[P, T, D], &[(P, 1), (D, 1)]),
+                ("santiago", &[S, D, T], &[(D, 2)]),
+            ],
+            &[
+                "government:assault",
+                "assault:camaguey-city:none",
+                "launder",
+                "launder:cash:havana:government:police:1",
+            ],
+        );
+        assert!(
+            choice::transfers(&paused, &Interface::default())
+                .unwrap()
+                .sections
+                .iter()
+                .flat_map(|s| &s.lines)
+                .all(|l| l.space != "Havana"),
+            "paused space Havana must have no Cash transfer line"
+        );
+        assert_exact_parity("paused Havana via Launder", &paused, &[]);
+        assert_exact_parity("paused Havana via Launder", &paused, &[Government]);
     }
 }

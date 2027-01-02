@@ -25,14 +25,66 @@ const CLOSED: &str =
     "This build plays Cash transfers until the card settles (local policy; R 4.5.2).";
 
 /// Whether `action` transfers Cash, or names a holder whose Cash cannot be transferred.
-pub(crate) fn is_transfer(action: &str) -> bool {
+pub(super) fn is_transfer(action: &str) -> bool {
     action.starts_with(PREFIX)
 }
 
-/// Strips any trailing `:amount:<n>` from the receiver tail of a transfer action.
-#[cfg(feature = "tabletop")]
-pub(crate) fn receiver_without_amount(rest: &str) -> &str {
-    rest.split_once(AMOUNT).map_or(rest, |(to, _)| to)
+/// The voluntary Cash transfer facts attached to a [`Choice`] (#918): the panel reads the giver,
+/// holdings, receiver and refusal reason directly from it rather than repeating the holder search
+/// or parsing action IDs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CashTransferOffer {
+    /// The piece holding the Cash.
+    pub from: CashPlacement,
+    /// The display name of the holder's space (e.g. "Havana").
+    pub space_name: String,
+    /// How many Cash markers the giver holds in total (`1..=4`).
+    pub held: u8,
+    /// How many pieces alike the giver in its space hold the same amount of Cash.
+    pub like: usize,
+    /// Opaque handle identifying this holder for panel controls and development-seat component
+    /// IDs (`cash-transfer:<space>:<holder>`).
+    pub holder_id: String,
+    /// Whether this choice offers a transfer or explains why nobody in the space can receive it.
+    pub outcome: CashTransferOutcome,
+}
+
+/// What a voluntary Cash transfer choice offers for its holder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CashTransferOutcome {
+    /// A supported transfer of `amount` markers to `to`, which already holds `holds` Cash.
+    Move {
+        to: CashPlacement,
+        holds: u8,
+        amount: u8,
+    },
+    /// Refused: no other Guerrilla or cube is in the space.
+    NoOtherPiece,
+    /// Refused: only pieces alike the holder are in the space, so no transfer changes it.
+    OnlyAlike,
+}
+
+impl CashTransferOffer {
+    /// The [`CashTransfer`] this offer executes when supported, or `None` for a refused holder.
+    pub fn transfer(&self) -> Option<CashTransfer> {
+        let CashTransferOutcome::Move { to, amount, .. } = &self.outcome else {
+            return None;
+        };
+        Some(CashTransfer {
+            from: self.from.clone(),
+            to: to.clone(),
+            cash: *amount,
+        })
+    }
+
+    /// The receiving piece in words ("Government Police", "Government Police · holding 2 Cash"),
+    /// or `None` for a refused holder.
+    pub fn receiver_label(&self) -> Option<String> {
+        let CashTransferOutcome::Move { to, holds, .. } = &self.outcome else {
+            return None;
+        };
+        Some(receiver_label(to, *holds))
+    }
 }
 
 /// One Cash transfer: the piece that held the Cash and the piece that receives it.
@@ -99,16 +151,16 @@ fn piece(at: &CashPlacement) -> String {
 }
 
 /// One offered transfer from a holder: which piece receives the Cash and how many markers move.
-pub(crate) struct Move {
-    pub to: Receiver,
-    pub amount: u8,
+struct Move {
+    to: Receiver,
+    amount: u8,
 }
 
 /// A holder in `space`, and the transfers its Cash may make.
-pub(crate) struct Held {
-    pub at: CashPlacement,
-    pub cash: u8,
-    pub moves: Vec<Move>,
+struct Held {
+    at: CashPlacement,
+    cash: u8,
+    moves: Vec<Move>,
     /// Transfers whose result repeats an earlier offered one.
     repeats: Vec<(CashPlacement, u8)>,
     /// Transfers that would leave the space unchanged (pieces like the holder).
@@ -117,14 +169,14 @@ pub(crate) struct Held {
 
 impl Held {
     /// Whether any transfer left the space unchanged (only pieces like the holder beside it).
-    pub(crate) fn alike(&self) -> bool {
+    fn alike(&self) -> bool {
         !self.unchanged.is_empty()
     }
 
     /// The action that transfers `amount` of this holder's Cash to `to` (omitting `:amount:`
     /// when moving all of it), or without a receiver the action that says why no piece can
     /// receive it.
-    pub(crate) fn action(&self, to: Option<(&CashPlacement, u8)>) -> String {
+    fn action(&self, to: Option<(&CashPlacement, u8)>) -> String {
         let from = format!("{PREFIX}{}:{}", self.at.space, self.at.slug());
         match to {
             Some((to, amount)) if amount < self.cash => {
@@ -137,16 +189,20 @@ impl Held {
 }
 
 /// A piece that may receive a holder's Cash, with the Cash it holds already.
-pub(crate) struct Receiver {
-    pub at: CashPlacement,
-    pub holds: u8,
+struct Receiver {
+    at: CashPlacement,
+    holds: u8,
+}
+
+/// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
+/// alike but for their Cash, so the amount says which one is meant.
+fn receiver_label(to: &CashPlacement, holds: u8) -> String {
+    holding(held_piece(to.piece()), holds)
 }
 
 impl Receiver {
-    /// "Government Police", or "Government Police · holding 2 Cash": pieces of a group are
-    /// alike but for their Cash, so the amount says which one is meant.
-    pub(crate) fn label(&self) -> String {
-        holding(held_piece(self.at.piece()), self.holds)
+    fn label(&self) -> String {
+        receiver_label(&self.at, self.holds)
     }
 }
 
@@ -154,7 +210,7 @@ impl Receiver {
 /// markers (1..=held) to any other Guerrilla or cube there (R 4.5.2). There are none in the space
 /// that an open Cash question is about (#804). Transfers that leave the space unchanged, or that
 /// leave the same position as one before them (#824), are withheld.
-pub(crate) fn held(space: &Space, paused_space: Option<&str>) -> Vec<Held> {
+fn held(space: &Space, paused_space: Option<&str>) -> Vec<Held> {
     if paused_space == Some(space.id.as_str()) {
         return vec![];
     }
@@ -324,18 +380,6 @@ pub(crate) fn transferred_cash(before: &[Space], action: &str) -> Option<CashTra
     })
 }
 
-/// The table's notice for a Cash owner's transfer: what moved and who owns it.
-#[cfg(feature = "tabletop")]
-pub(crate) fn notice(before: &Observation, action: &str) -> Option<String> {
-    let transfer = transferred_cash(&before.spaces, action)?;
-    let space = before
-        .spaces
-        .iter()
-        .find(|space| space.id == transfer.from.space)
-        .expect("the transfer's space");
-    Some(format!("{}. Saved.", transfer.sentence(&space.name)))
-}
-
 impl Game {
     /// Whether Cash owners may transfer their Cash now: on any card until it settles.
     pub(super) fn cash_transfers_open(&self) -> bool {
@@ -344,7 +388,7 @@ impl Game {
 
     /// The space whose Cash an open question is about, or whose Cash pays for a Launder that has
     /// had no effect yet. No transfer is made there until then (local policy, #804, #806).
-    pub(super) fn paused_by_cash(&self) -> Option<&str> {
+    fn paused_by_cash(&self) -> Option<&str> {
         let asked = self.cash_removal.as_ref();
         asked
             .map(|removal| removal.space.as_str())
@@ -366,11 +410,28 @@ impl Game {
             for held in held(space, paused) {
                 let cash = held.cash;
                 let giver = held_piece(held.at.piece());
-                let mut offer = |to: Option<(&CashPlacement, u8)>, label: String, said: Said| {
+                let holder_id = held.action(None);
+                let like = space
+                    .cash
+                    .iter()
+                    .filter(|other| other.piece() == held.at.piece() && other.cash == cash)
+                    .count();
+                let mut offer = |to: Option<(&CashPlacement, u8)>,
+                                 label: String,
+                                 said: Said,
+                                 outcome: CashTransferOutcome| {
                     let mut choice = self
                         .offer(&held.action(to), label, to.is_some(), RULE, said)
                         .refused_as(Refusal::Rules);
                     choice.owner = held.at.faction;
+                    choice.cash_transfer = Some(CashTransferOffer {
+                        from: held.at.clone(),
+                        space_name: space.name.clone(),
+                        held: cash,
+                        like,
+                        holder_id: holder_id.clone(),
+                        outcome,
+                    });
                     choices.push(choice);
                 };
                 if held.moves.is_empty() && held.repeats.is_empty() {
@@ -379,19 +440,25 @@ impl Game {
                         cash_words(cash),
                         space.name
                     );
-                    let why = if held.alike() {
-                        format!(
-                            "Only pieces like the one that holds the Cash are in {}, so a transfer would change nothing.",
-                            space.name
+                    let (why, outcome) = if held.alike() {
+                        (
+                            format!(
+                                "Only pieces like the one that holds the Cash are in {}, so a transfer would change nothing.",
+                                space.name
+                            ),
+                            CashTransferOutcome::OnlyAlike,
                         )
                     } else {
-                        format!(
-                            "No other Guerrilla or cube is in {} to receive the Cash of {}.",
-                            space.name,
-                            piece(&held.at)
+                        (
+                            format!(
+                                "No other Guerrilla or cube is in {} to receive the Cash of {}.",
+                                space.name,
+                                piece(&held.at)
+                            ),
+                            CashTransferOutcome::NoOtherPiece,
                         )
                     };
-                    offer(None, label, Said::words(why).cites());
+                    offer(None, label, Said::words(why).cites(), outcome);
                     continue;
                 }
                 for m in &held.moves {
@@ -419,7 +486,16 @@ impl Game {
                             piece(&held.at)
                         ));
                     }
-                    offer(Some((&m.to.at, m.amount)), label, said.then(effect));
+                    offer(
+                        Some((&m.to.at, m.amount)),
+                        label,
+                        said.then(effect),
+                        CashTransferOutcome::Move {
+                            to: m.to.at.clone(),
+                            holds: m.to.holds,
+                            amount: m.amount,
+                        },
+                    );
                 }
             }
         }
@@ -481,5 +557,189 @@ impl Game {
             left: false,
             to: CashDestination::Holder(transfer.to),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestPiece = (Faction, Kind, State);
+    type TestSpace<'a> = (&'a str, &'a [TestPiece], &'a [(TestPiece, u8)]);
+
+    fn board_game(spaces: &[TestSpace<'_>]) -> Game {
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            resources: [40; 4],
+            ..Start::standard(1)
+        };
+        for space in &mut start.spaces {
+            let Some((_, pieces, held)) = spaces.iter().find(|(id, ..)| *id == space.id) else {
+                space.pieces.retain(|g| {
+                    g.piece() != (Faction::Syndicate, Kind::Guerrilla, State::Underground)
+                });
+                space.pieces.iter_mut().for_each(|g| g.count = 1);
+                continue;
+            };
+            space
+                .pieces
+                .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+            for &(faction, kind, state) in *pieces {
+                if let Some(group) = space
+                    .pieces
+                    .iter_mut()
+                    .find(|g| g.piece() == (faction, kind, state))
+                {
+                    group.count += 1;
+                } else {
+                    space.pieces.push(Group {
+                        faction,
+                        kind,
+                        state,
+                        count: 1,
+                    });
+                }
+            }
+            for &((faction, kind, state), cash) in *held {
+                space.cash.push(CashHolder {
+                    faction,
+                    kind,
+                    state,
+                    cash,
+                });
+            }
+        }
+        start.game().unwrap()
+    }
+
+    #[test]
+    fn cash_transfer_choices_carry_structured_facts_without_changing_serialized_json() {
+        let p = (Faction::Government, Kind::Police, State::Ordinary);
+        let t = (Faction::Government, Kind::Troops, State::Ordinary);
+        let s = (Faction::Syndicate, Kind::Guerrilla, State::Underground);
+        // 1. Two Police holding 3 and 1: only amounts 1 and 3 are offered to the same receiver.
+        let view = board_game(&[("havana", &[p, p], &[(p, 3), (p, 1)])]).observe();
+
+        // Non-transfer choices carry no Cash transfer payload.
+        let pass = view
+            .choices
+            .iter()
+            .find(|c| c.action() == "government:pass")
+            .unwrap();
+        assert_eq!(pass.cash_transfer, None);
+
+        let havana_moves: Vec<&CashTransferOffer> = view
+            .choices
+            .iter()
+            .filter_map(|c| c.cash_transfer.as_ref())
+            .filter(|o| o.from.space == "havana")
+            .collect();
+        assert_eq!(havana_moves.len(), 2);
+        let expected_from = CashPlacement {
+            space: "havana".into(),
+            faction: Faction::Government,
+            kind: Kind::Police,
+            state: State::Ordinary,
+            holder: Some(1),
+        };
+        let expected_to = CashPlacement {
+            space: "havana".into(),
+            faction: Faction::Government,
+            kind: Kind::Police,
+            state: State::Ordinary,
+            holder: Some(1),
+        };
+        assert_eq!(
+            havana_moves[0],
+            &CashTransferOffer {
+                from: expected_from.clone(),
+                space_name: "Havana".into(),
+                held: 3,
+                like: 1,
+                holder_id: "cash-transfer:havana:government:police:1".into(),
+                outcome: CashTransferOutcome::Move {
+                    to: expected_to.clone(),
+                    holds: 1,
+                    amount: 1,
+                },
+            }
+        );
+        assert_eq!(
+            havana_moves[1],
+            &CashTransferOffer {
+                from: expected_from,
+                space_name: "Havana".into(),
+                held: 3,
+                like: 1,
+                holder_id: "cash-transfer:havana:government:police:1".into(),
+                outcome: CashTransferOutcome::Move {
+                    to: expected_to,
+                    holds: 1,
+                    amount: 3,
+                },
+            }
+        );
+        assert_eq!(
+            havana_moves[0].receiver_label().as_deref(),
+            Some("Government Police · holding 1 Cash")
+        );
+        let first_transfer = havana_moves[0].transfer().unwrap();
+        assert_eq!(
+            first_transfer.commit_words(),
+            "Transfer 1 Cash to Government Police"
+        );
+        assert_eq!(
+            first_transfer.sentence(&havana_moves[0].space_name),
+            "Havana: 1 Cash goes from Government's Police to Government's Police, Government still owns it"
+        );
+
+        // Serialized Observation JSON must omit internal cash_transfer metadata.
+        let json = serde_json::to_value(&view).unwrap();
+        for choice in json["choices"].as_array().unwrap() {
+            assert!(
+                choice.get("cash_transfer").is_none(),
+                "unexpected serialized cash_transfer on {choice}"
+            );
+        }
+
+        // 2. Refused holders: NoOtherPiece vs OnlyAlike.
+        let refused_view = board_game(&[
+            ("santiago", &[t], &[(t, 1)]),
+            ("camaguey-city", &[s, s], &[(s, 1)]),
+        ])
+        .observe();
+        let santiago = refused_view
+            .choices
+            .iter()
+            .filter_map(|c| c.cash_transfer.as_ref())
+            .find(|o| o.from.space == "santiago")
+            .unwrap();
+        assert_eq!(santiago.outcome, CashTransferOutcome::NoOtherPiece);
+        assert_eq!(santiago.transfer(), None);
+        assert_eq!(santiago.receiver_label(), None);
+
+        let camaguey = refused_view
+            .choices
+            .iter()
+            .filter_map(|c| c.cash_transfer.as_ref())
+            .find(|o| o.from.space == "camaguey-city")
+            .unwrap();
+        assert_eq!(camaguey.outcome, CashTransferOutcome::OnlyAlike);
+        assert_eq!(camaguey.like, 1);
+
+        // 3. Duplicate alike holders report `like == 2` and emit no choices for the 2nd holder.
+        let alike_view = board_game(&[("havana", &[p, p, t], &[(p, 1), (p, 1)])]).observe();
+        let alike_offers: Vec<&CashTransferOffer> = alike_view
+            .choices
+            .iter()
+            .filter_map(|c| c.cash_transfer.as_ref())
+            .collect();
+        assert!(!alike_offers.is_empty());
+        assert!(
+            alike_offers
+                .iter()
+                .all(|o| o.from.holder == Some(1) && o.like == 2)
+        );
     }
 }

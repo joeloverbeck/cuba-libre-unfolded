@@ -1220,14 +1220,17 @@ pub(super) mod tests {
     fn an_agent_s_change_of_plan_lets_go_of_a_pinned_group() {
         let game = with_plan(government("government:garrison"), "garrison", 16);
         let mut ui = Interface::default();
-        ui.choice.decided(&game.observe());
+        let before = game.observe();
+        ui.choice.decided(&before);
         choice::activate(&mut ui, &Action::Pin("garrison:undo:2".into()));
 
         let selecting = stepped(&game, &["garrison:origin:"]).unwrap();
-        ui.choice.agent_decided(&selecting.observe(), false);
+        let selecting_view = selecting.observe();
+        ui.choice.agent_decided(&before, &selecting_view, false);
         assert!(ui.choice.pinned.is_some(), "the plan is the same");
         let removed = submitted(game, &["garrison:undo:0"]);
-        ui.choice.agent_decided(&removed.observe(), false);
+        ui.choice
+            .agent_decided(&selecting_view, &removed.observe(), false);
         assert_eq!(ui.choice.pinned, None);
     }
 

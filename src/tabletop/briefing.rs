@@ -450,9 +450,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if let Some(briefing) = super::choice::activity_menu_briefing(view, option) {
         return Some(briefing);
     }
-    if crate::game::cash_transfer::is_transfer(option)
-        && let Some(choice) = listed(view, option)
-    {
+    if let Some(choice) = listed(view, option).filter(|c| c.cash_transfer.is_some()) {
         let (entries, rules) = option_entries(choice, "OPTION");
         return Some(Briefing {
             option: option.into(),
@@ -1843,7 +1841,7 @@ mod tests {
         let cash_transfer = choosing
             .choices
             .iter()
-            .find(|c| c.supported && crate::game::cash_transfer::is_transfer(c.action()))
+            .find(|c| c.supported && c.cash_transfer.is_some())
             .expect("Directorio can transfer Cash in Las Villas")
             .action()
             .to_owned();
@@ -1863,7 +1861,7 @@ mod tests {
         let refused_cash_transfer = choosing
             .choices
             .iter()
-            .find(|c| !c.supported && crate::game::cash_transfer::is_transfer(c.action()))
+            .find(|c| !c.supported && c.cash_transfer.is_some())
             .expect("Directorio Cash in Camagüey Province has no receiver")
             .action()
             .to_owned();
