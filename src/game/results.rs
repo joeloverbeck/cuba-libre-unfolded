@@ -672,7 +672,7 @@ impl Game {
         items.extend(told.into_iter().map(ResultItem::new));
         items.extend(preview.standings.iter().map(StandingChange::item));
         items.extend(self.holder_return_items(action));
-        items.extend(self.exchange_cash_items(after, action));
+        items.extend(self.exchange_cash_items(action));
         items.extend(self.train_base_cash_items(after, action));
         items
     }
