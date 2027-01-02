@@ -1764,9 +1764,35 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
     match action {
         "decline" => format!("{} declined. No resources moved.", owner.name()),
         crate::game::actions::WITHDRAW => format!(
-            "{} withdrew its request. No Resources moved. Saved.",
-            owner.name()
+            "{} withdrew its request. {} Saved.",
+            owner.name(),
+            match previous.cash_request() {
+                Some((_, asked)) => format!("{} keeps its Cash.", asked.name()),
+                None => "No Resources moved.".into(),
+            }
         ),
+        crate::game::launder::DECLINE => {
+            format!("{} declined to spend its Cash. Saved.", owner.name())
+        }
+        _ if let Some((asker, asked)) = after.cash_request()
+            && previous.cash_request().is_none() =>
+        {
+            format!(
+                "{} asks {} to spend 1 Cash. {} decides. Saved.",
+                asker.name(),
+                asked.name(),
+                asked.name()
+            )
+        }
+        _ if let Some((asker, asked)) = previous.cash_request()
+            && action.starts_with(crate::game::launder::CASH) =>
+        {
+            format!(
+                "{} agreed to spend 1 Cash for {}'s Launder. Saved.",
+                asked.name(),
+                asker.name()
+            )
+        }
         "wait" => format!(
             "Waiting for {}. The request stays pending. Saved.",
             owner.name()

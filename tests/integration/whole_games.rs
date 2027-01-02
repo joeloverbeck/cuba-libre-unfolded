@@ -13,8 +13,8 @@
 //! of their own assert that.
 use super::{
     card_17_whole::{
-        Built, Cell, NEVER, Never, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces,
-        space, table,
+        Built, CASH_DECLINED, CASH_REQUESTS, CASH_SPENT, CASH_WITHDRAWN, Cell, NEVER, Never,
+        PAYS_AHEAD, Positions, Reader, Role, TEXTS, Turn, activity_of, menu, pieces, space, table,
     },
     explore::{self, Picks},
     persistence::{record, reseal},
@@ -231,12 +231,12 @@ impl Plan {
                         .or_default()
                         .0
                         .push(free.to_owned());
-                } else if rest == "pays, launders and resolves what it paid for" {
+                } else if rest == PAYS_AHEAD || CASH_REQUESTS.contains(&rest) {
                     launders
                         .entry((*by, op.to_owned()))
                         .or_default()
                         .0
-                        .push("ahead".to_owned());
+                        .push(rest.to_owned());
                 }
             }
         }
@@ -246,7 +246,8 @@ impl Plan {
                 Wanted::Part(f, part) if *f == *by => {
                     part.strip_prefix(&prefix).is_some_and(|rest| {
                         !rest.starts_with("launders a free ")
-                            && rest != "pays, launders and resolves what it paid for"
+                            && rest != PAYS_AHEAD
+                            && !CASH_REQUESTS.contains(&rest)
                     })
                 }
                 _ => false,
@@ -312,8 +313,8 @@ impl Plan {
 
     fn pick(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
         let steered = match &reader.turn {
-            // The marker and the free Operation of a Launder: prefer a still-missing free type,
-            // or back out once the turn has already spent more than LONG steps.
+            // The marker and the free Operation of a Launder: prefer a still-missing request,
+            // answer or free type, or back out once the turn has already spent more than LONG steps.
             None if reader.interrupted.is_some() => {
                 if self.spent > LONG {
                     explore::pick_any_of(now, picks, |action| action == "launder:back")
@@ -323,9 +324,19 @@ impl Plan {
                     self.launders
                         .get(&(interrupted.actor.name(), op.to_owned()))
                         .and_then(|(wants, _)| {
-                            explore::pick_any_of(now, picks, |action| {
-                                menu(Role::AfterOperation, action)
-                                    .is_ok_and(|name| wants.contains(&name))
+                            let wants = |what: &str| wants.iter().any(|want| want == what);
+                            let asked = now.launder.as_ref().and_then(|l| l.asked).is_some();
+                            explore::pick_any_of(now, picks, |action| match action {
+                                "launder:decline" => wants(CASH_DECLINED),
+                                "withdraw-request" => wants(CASH_WITHDRAWN),
+                                _ if action.starts_with("launder:ask:") => {
+                                    CASH_REQUESTS.into_iter().any(wants)
+                                }
+                                _ if action.starts_with("launder:cash:") => {
+                                    asked && wants(CASH_SPENT)
+                                }
+                                _ => menu(Role::AfterOperation, action)
+                                    .is_ok_and(|name| wants(&name)),
                             })
                         })
                 }
@@ -552,7 +563,7 @@ impl Plan {
             ))
             && (!*has_other || picks.below(4) == 0)
         {
-            let ahead_only = wants.iter().all(|w| w == "ahead");
+            let ahead_only = wants.iter().all(|w| w == PAYS_AHEAD);
             let open_launder = explore::pick_any_of(now, picks, |action| {
                 if ahead_only {
                     (action == "launder"
@@ -587,7 +598,7 @@ impl Plan {
         explore::pick_any_of(now, picks, |action| {
             let activity = activity_of(action);
             let aside = ["remove", "executor:remove"].contains(&action)
-                || ["cash-transfer:", "give:"]
+                || ["cash-transfer:", "give:", "launder"]
                     .iter()
                     .any(|word| action.starts_with(word));
             (activity.is_none() || (!wait_for_space && activity == wanted))
@@ -661,7 +672,6 @@ fn without_laundered_cash(before: &Observation, after: &Observation) -> Observat
     }
     let launder = before.launder.as_ref().expect("a Launder in progress");
     let cash = launder.cash.clone().expect("a chosen marker");
-    assert_eq!(cash.from.faction, launder.faction, "the marker's owner");
     let space = without.spaces.iter_mut().find(|s| s.id == cash.from.space);
     let held = &mut space.unwrap().cash;
     let holder = |h: &CashHolder| {

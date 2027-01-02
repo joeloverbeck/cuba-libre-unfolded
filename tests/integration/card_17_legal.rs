@@ -477,11 +477,19 @@ pub(super) fn asks_for_cash(view: &Observation) -> bool {
 }
 
 /// Any faction may Launder in an Operation that has paid Resources and used no Special Activity,
-/// for 1 Cash marker on a card, and the free one that it gets leads to no other (R 2.3.6).
-fn may_launder(turn: &Turn, view: &Observation) -> bool {
-    let mut held = view.spaces.iter().flat_map(|s| &s.cash);
-    let cash = held.any(|holder| holder.faction == turn.actor);
+/// for 1 Cash marker on a card, its own or another faction's, and the free one that it gets leads
+/// to no other (R 2.3.6). It asks each other owner once at one point (local policy, #808).
+pub(super) fn may_launder(turn: &Turn, view: &Observation) -> bool {
+    let mut owners = view.spaces.iter().flat_map(|s| &s.cash).map(|h| h.faction);
+    let cash = owners.any(|owner| !turn.asked_for_cash.contains(&owner));
     cash && turn.activity.is_none() && !turn.free && !turn.laundered
+}
+
+/// The same once `turn` has paid for something more, when it may ask every owner again.
+fn may_launder_once_paid(turn: &Turn, view: &Observation) -> bool {
+    let mut paid = turn.clone();
+    paid.asked_for_cash.clear();
+    may_launder(&paid, view)
 }
 
 /// `view` with the unspent Launder Cash marker removed when a free Operation has not committed
@@ -519,7 +527,7 @@ pub(super) fn train_waits(turn: &Turn, view: &Observation, id: &str) -> bool {
     let there = space(view, id);
     let takes_cubes = there.terrain == Terrain::City || all(there, Government, Base) > 0;
     let cubes = available(view, Government, Troops) + available(view, Government, Police);
-    takes_cubes && cubes > 0 || may_launder(turn, view)
+    takes_cubes && cubes > 0 || may_launder_once_paid(turn, view)
 }
 
 /// What the open step of an Operation has chosen, and neither paid for nor resolved:
@@ -568,10 +576,13 @@ pub(super) fn unresolved_price(turn: &Turn, view: &Observation) -> u32 {
     }
 }
 
-/// The choices of an open Launder: each Cash marker that `actor` owns (R 4.5.2), or the free
-/// Limited Operation of any legal type except Construct (R 2.3.5–6, 3.1.2, 3.3.5), and no Launder
-/// after all (#806, #807).
-pub(super) fn launder_menu(actor: Faction, view: &Observation) -> Compared {
+/// The choices of the Launder that `turn` opened, and who makes each: a Cash marker that its
+/// faction owns (R 4.5.2) or a request to another owner; while `asked` decides, one of that
+/// faction's markers or none, and the withdrawal (R 2.3.6, #808); or the free Limited Operation of
+/// any legal type except Construct (R 2.3.5–6, 3.1.2, 3.3.5). Before it, no Launder after all
+/// (#806, #807).
+pub(super) fn launder_menu(turn: &Turn, asked: Option<Faction>, view: &Observation) -> Compared {
+    let actor = turn.actor;
     let choosing_op = view
         .launder
         .as_ref()
@@ -629,20 +640,44 @@ pub(super) fn launder_menu(actor: Faction, view: &Observation) -> Compared {
             .collect();
         (offered, legal)
     } else {
-        let markers = offered(view, "launder:cash:", 3);
+        let choices = view.choices.iter().filter(|c| c.supported);
+        let choices = choices.filter(|c| !c.action().starts_with("cash-transfer:"));
+        // Markers under like pieces are told apart by their holder's number, which is left out.
+        let offered = choices.map(|c| {
+            let words: Vec<_> = c.action().split(':').take(5).collect();
+            format!("{}: {}", c.owner.name(), words.join(":"))
+        });
+        let payer = asked.unwrap_or(actor);
         let owned = view.spaces.iter().flat_map(|s| {
-            let held = s.cash.iter().filter(|holder| holder.faction == actor);
-            held.map(|holder| {
+            let held = s.cash.iter().filter(move |holder| holder.faction == payer);
+            held.map(move |holder| {
                 let piece = match (holder.kind, holder.state) {
                     (Troops, _) => "troops",
                     (Police, _) => "police",
                     (Guerrilla, Active) => "active",
                     _ => "underground",
                 };
-                format!("{}:{}:{piece}", s.id, actor.slug())
+                let (owner, slug) = (payer.name(), payer.slug());
+                format!("{owner}: launder:cash:{}:{slug}:{piece}", s.id)
             })
         });
-        (markers, owned.collect())
+        let others = Faction::ALL.into_iter().filter(|owner| {
+            let mut held = view.spaces.iter().flat_map(|s| &s.cash);
+            *owner != actor
+                && !turn.asked_for_cash.contains(owner)
+                && held.any(|holder| holder.faction == *owner)
+        });
+        let beside: Vec<String> = match asked {
+            Some(asked) => vec![
+                format!("{}: launder:decline", asked.name()),
+                format!("{}: withdraw-request", actor.name()),
+            ],
+            None => others
+                .map(|owner| format!("{}: launder:ask:{}", actor.name(), owner.slug()))
+                .chain([format!("{}: launder:back", actor.name())])
+                .collect(),
+        };
+        (offered.collect(), owned.chain(beside).collect())
     };
     Compared {
         what: format!("{}'s Launder", actor.name()),
@@ -1152,13 +1187,14 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
     if top && !lists("attack:remove") && !has("attack:place") {
         let yes = |open: bool| BTreeSet::from([open.to_string()]);
         let may = may_launder(turn, view);
+        let may_once_paid = may_launder_once_paid(turn, view);
         let price = unresolved_price(turn, view);
         let pays = price > 0 && balance >= price;
-        let open = may && (turn.spent_resources > 0 || pays);
+        let open = may && turn.spent_resources > 0 || may_once_paid && pays;
         add("Launder", yes(allowed("launder")), yes(open));
         match operation {
             "Assault" => {
-                let ahead = may && open_spaces && turn.ahead.is_none() && balance >= cost;
+                let ahead = may_once_paid && open_spaces && turn.ahead.is_none() && balance >= cost;
                 add(
                     "a space to pay for and then Launder",
                     offered(view, "launder:assault:", 1),
@@ -1166,7 +1202,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 );
             }
             "Rally" => {
-                let ahead = may && open_spaces && turn.ahead.is_none() && balance >= 1;
+                let ahead = may_once_paid && open_spaces && turn.ahead.is_none() && balance >= 1;
                 add(
                     "a space to pay for and then Launder",
                     offered(view, "launder:rally:", 1),
@@ -1181,7 +1217,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 );
             }
             "Terror" => {
-                let ahead = may && open_spaces && turn.ahead.is_none();
+                let ahead = may_once_paid && open_spaces && turn.ahead.is_none();
                 add(
                     "a space to pay for and then Launder",
                     offered(view, "launder:terror:", 1),
@@ -1197,7 +1233,7 @@ pub(super) fn compare(turn: &Turn, view: &Observation) -> Vec<Compared> {
                 );
             }
             "Construct" => {
-                let ahead = may && open_spaces && turn.ahead.is_none() && balance >= 5;
+                let ahead = may_once_paid && open_spaces && turn.ahead.is_none() && balance >= 5;
                 add(
                     "a space to pay for and then Launder",
                     offered(view, "launder:construct:", 1),

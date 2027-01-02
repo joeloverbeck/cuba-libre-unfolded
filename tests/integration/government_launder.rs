@@ -241,7 +241,7 @@ fn a_closed_launder_gives_the_one_reason_that_closes_it() {
     transported.play(&[&to]);
     assert!(closed(&transported, "launder").contains("has used Transport"));
 
-    // No cube holds Cash.
+    // No faction owns Cash.
     let bare = board(
         &[1, 5],
         &[(
@@ -255,7 +255,7 @@ fn a_closed_launder_gives_the_one_reason_that_closes_it() {
     );
     let mut bare = playing(bare);
     bare.play(&["government:assault", "assault:havana:directorio"]);
-    assert!(closed(&bare, "launder").contains("No Government cube holds Cash"));
+    assert!(closed(&bare, "launder").contains("No piece on the map holds Cash"));
 }
 
 /// "Or after paying a space and before resolving it" (Ariander, research page): the payment and
@@ -946,6 +946,8 @@ fn a_free_assault_asks_about_the_cash_it_removes_and_the_first_goes_on() {
     played.play(&[
         "government:assault",
         "launder:assault:havana",
+        // Syndicate's Cash could pay too (#808).
+        "launder:cash:havana:government:troops:1",
         "government:assault",
         "assault:la-habana:syndicate",
     ]);
@@ -1143,7 +1145,7 @@ fn a_save_reopens_at_every_decision_of_a_launder_and_one_of_format_67_is_refused
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 67; this build reads format 69"),
+        error.contains("in format 67; this build reads format 70"),
         "{error}"
     );
     assert_eq!(files(), before);

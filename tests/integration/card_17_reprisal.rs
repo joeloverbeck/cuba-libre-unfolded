@@ -563,7 +563,7 @@ fn format_44_save_is_refused_and_wrong_seat_stale_or_illegal_reprisal_fails() {
         Ok(_) => panic!("Format 44 save must be refused"),
     };
     assert!(
-        err.contains("in format 44; this build reads format 69"),
+        err.contains("in format 44; this build reads format 70"),
         "unexpected refusal wording: {err}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), sealed);

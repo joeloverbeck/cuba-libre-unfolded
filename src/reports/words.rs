@@ -1,7 +1,8 @@
 //! A report's words, fixed per kind of action. They state what changed and judge nothing.
 
 use super::{
-    Action, Article, Balance, CasinoEffects, FromTo, Item, Moment, Transfers, kind_name, standings,
+    Action, Article, Balance, CashAnswer, CasinoEffects, FromTo, Item, Moment, Transfers,
+    kind_name, standings,
 };
 use crate::{
     Faction, Group, Kidnap, Kind, MARKER_SUPPLY, RallyAction, State, game::reprisal::face_word,
@@ -188,6 +189,14 @@ pub(super) fn headline(
 pub(super) fn summary(faction: Faction, items: &[Item]) -> Option<String> {
     let asking = items.iter().find_map(|item| match item {
         Item::Transfers(told) => pending(told),
+        Item::CashRequest {
+            owner,
+            answer: CashAnswer::Pending,
+        } => Some(format!(
+            "{} asks {owner} to spend 1 Cash for its Launder. {owner} decides.",
+            faction.name(),
+            owner = owner.name()
+        )),
         _ => None,
     });
     asking.or_else(|| {
@@ -535,6 +544,23 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 lines = with_cash(lines, &outcome.cash);
                 Some(article(format!("Assassinate in {space}"), lines))
             }
+            // In the summary.
+            Item::CashRequest {
+                answer: CashAnswer::Pending,
+                ..
+            } => None,
+            Item::CashRequest { owner, answer } => {
+                let (asker, owner) = (faction.name(), owner.name());
+                let line = match answer {
+                    CashAnswer::Agreed => format!("{owner} agrees to spend 1 Cash."),
+                    CashAnswer::Withdrawn => format!("{asker} withdraws its request."),
+                    _ => format!("{owner} declines to spend Cash."),
+                };
+                Some(article(
+                    format!("{asker} asks {owner} for Cash to Launder"),
+                    vec![line],
+                ))
+            }
             Item::Launder {
                 space,
                 cash,
@@ -544,7 +570,7 @@ pub(super) fn articles(faction: Faction, action: Action, items: &[Item]) -> Vec<
                 vec![
                     format!(
                         "1 Cash leaves {}'s {} to pay for a free Limited Operation.",
-                        faction.name(),
+                        cash.from.faction.name(),
                         crate::game::cash::holder_kind(cash.from.kind)
                     ),
                     format!("Cash Available {from} → {to}."),

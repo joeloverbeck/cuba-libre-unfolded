@@ -1246,7 +1246,7 @@ fn format_65_reopens_cube_cash_moves_and_refuses_format_64_intact() {
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 64; this build reads format 69"),
+        error.contains("in format 64; this build reads format 70"),
         "{error}"
     );
     assert_eq!(files(), before);

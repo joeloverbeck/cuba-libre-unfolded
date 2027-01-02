@@ -1043,7 +1043,8 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
     }
     // The match stores no browse position: an open Assault records only its spaces, whether
     // a side decision committed an effect (which ends a Limited Assault's Back, #524), what a
-    // Launder paid for and uses (#806), and what every Operation does.
+    // Launder paid for and uses (#806), whom it asked for Cash (#808), and what every Operation
+    // does.
     let saved = serde_json::to_value(&game).unwrap();
     assert_eq!(
         saved["operations"].as_array().unwrap().last().unwrap(),
@@ -1057,6 +1058,7 @@ fn an_open_assault_offers_every_unpaid_space_s_plans_at_once_and_no_menu() {
             "activity": null,
             "activity_after": null,
             "launder": null,
+            "cash_requests": null,
         })
     );
 }

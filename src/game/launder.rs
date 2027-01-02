@@ -146,6 +146,12 @@ impl Observation {
         self.launder.as_ref().filter(|launder| launder.choosing())
     }
 
+    /// Who asks for Cash to Launder with, and whom, while that faction decides.
+    pub(crate) fn cash_request(&self) -> Option<(Faction, Faction)> {
+        let launder = self.launder.as_ref()?;
+        Some((launder.faction, launder.asked?))
+    }
+
     /// The Operation that an open free one of a Launder interrupts.
     pub(crate) fn laundering_within(&self) -> Option<Operation> {
         let launder = self.launder.as_ref()?;
@@ -228,6 +234,12 @@ impl Game {
             .waiting()
             .or(self.operations.current())
             .map(OperationInProgress::faction)
+    }
+
+    /// The faction that is asked to spend its Cash for an open Launder.
+    #[cfg(feature = "tabletop")]
+    pub(crate) fn asked_for_cash(&self) -> Option<Faction> {
+        self.operations.asked_for_cash()
     }
 
     /// The faction that chooses which of its Cash markers leaves for an open Launder.
@@ -695,6 +707,17 @@ impl Game {
         withdraw.owner = faction;
         choices.push(withdraw);
         choices
+    }
+
+    /// Where the play stands while another faction is asked for its Cash.
+    pub(super) fn cash_request_status(&self) -> Option<String> {
+        let asked = self.operations.asked_for_cash()?;
+        let asker = self.laundering_faction()?;
+        Some(format!(
+            "{} decides whether to spend Cash for {}'s Launder",
+            asked.name(),
+            asker.name()
+        ))
     }
 
     /// Ends the request to `asked` without a marker. Its asker chooses again, or goes on with

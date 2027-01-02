@@ -784,18 +784,22 @@ pub(super) fn panel_options<'a>(
         if crate::game::cash_transfer::is_transfer(choice.action()) {
             return !modal && played[choice.owner.index()];
         }
+        // The asker's row stands above the asked faction's ([`pending_withdrawal`]).
+        let withdraws = choice.action() == crate::game::actions::WITHDRAW;
         choice.site.is_none()
             && view.transfer.is_none()
+            && !withdraws
             && (view.removal.is_none() || choice.action() == crate::game::actions::DONE_REMOVAL)
             && !unselected_tag(choice)
     })
 }
 
 /// The withdrawal that the authority offers the human who asked for Resources, in whatever
-/// Operation or Event is open (#757), while the giver's modal is not shown. The decision
-/// panel draws it as its first row.
+/// Operation or Event is open (#757), while the giver's modal is not shown, or for Cash to
+/// Launder with (#808). The decision panel draws it as its first row.
 fn pending_withdrawal<'a>(view: &'a Observation, ui: &Interface) -> Option<&'a Choice> {
-    if !matches!(view.transfer, Some(Transfer::Authorizing { .. }))
+    let asks_resources = matches!(view.transfer, Some(Transfer::Authorizing { .. }));
+    if !(asks_resources || view.cash_request().is_some())
         || super::transfer::shown(view.transfer.as_ref(), view.owner, ui)
         || !super::execution::decision_panel(view)
     {
@@ -1149,14 +1153,11 @@ fn launder_card_subtitle(view: &Observation, choice: &Choice) -> String {
     if view.special_activity.is_some() {
         return "Special Activity used".into();
     }
-    let owns_cash = view.spaces.iter().any(|space| {
-        space
-            .cash
-            .iter()
-            .any(|holder| holder.faction == choice.owner && holder.cash > 0)
-    });
-    if !owns_cash {
-        return format!("No {} Cash", choice.owner.name());
+    if choice.refusal == Some(Refusal::EarlierStep) {
+        return "Owners already asked".into();
+    }
+    if view.spaces.iter().all(|space| space.cash.is_empty()) {
+        return "No Cash on the map".into();
     }
     "Unavailable".into()
 }
@@ -2495,8 +2496,25 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
     if let Some(launder) = view.launder_menu() {
         let line = match launder.phase {
             crate::LaunderPhase::ChoosingCash => {
-                "Choose on the map the piece whose Cash pays for the Launder.".to_owned()
+                let offers = |found: fn(&str) -> bool| {
+                    let mut choices = view.choices.iter().filter(|c| c.supported);
+                    choices.any(|c| found(c.action()))
+                };
+                let own = offers(|action| action.starts_with(crate::game::launder::CASH));
+                let others = offers(|action| action.starts_with(crate::game::launder::ASK));
+                let words = match (own, others) {
+                    (true, true) => {
+                        "Choose on the map the piece whose Cash pays for the Launder, or ask another faction to spend 1 Cash."
+                    }
+                    (false, _) => "Ask another faction to spend 1 Cash for the Launder.",
+                    (true, false) => "Choose on the map the piece whose Cash pays for the Launder.",
+                };
+                words.to_owned()
             }
+            crate::LaunderPhase::Asking => format!(
+                "{} asks for 1 Cash to Launder with. Choose on the map the piece whose Cash pays, or decline.",
+                launder.faction.name()
+            ),
             _ => format!(
                 "Choose a free Limited Operation. {} then goes on.",
                 launder.operation.name()
@@ -3632,7 +3650,7 @@ fn giver_decides(giver: Faction) -> String {
 /// next faction decides. It is not a result of this decision's action (#359's
 /// Exception 1), so it is drawn as a rule note in grey italic, its words kept.
 pub(super) fn subtitle_note(view: &Observation) -> Option<String> {
-    if view.cash_question.is_some() {
+    if view.cash_question.is_some() || view.cash_request().is_some() {
         return None;
     }
     // Removal in a paid Rally has two lines of its own.
@@ -3699,7 +3717,14 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
         };
     }
     if let Some(launder) = view.launder_menu() {
-        let position = executing_line(view, launder.faction);
+        let position = match launder.asked {
+            Some(_) => format!(
+                "Launder · {}'s {}",
+                launder.faction.name(),
+                launder.operation.name()
+            ),
+            None => executing_line(view, launder.faction),
+        };
         return if agent || subtitle_note(view).is_some() {
             position
         } else {
@@ -4094,7 +4119,10 @@ pub(super) fn panel_title(view: &Observation) -> String {
         };
     }
     if let Some(launder) = view.launder_menu() {
-        return format!("{} · Launder", launder.faction.name());
+        return match launder.asked {
+            Some(asked) => format!("{} · Cash", asked.name()),
+            None => format!("{} · Launder", launder.faction.name()),
+        };
     }
     if view.infiltrate_open {
         return "26July · Infiltrate".into();
@@ -4271,7 +4299,7 @@ fn refusal_words(view: &Observation, choice: &Choice) -> String {
 /// The pill of a row that waits for an earlier step, and what the commit reads where that is
 /// more exact than its first remedy.
 fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'static str>) {
-    use crate::game::{attack, bribe, fangio_shaded, muscle, special_activities, sweep};
+    use crate::game::{attack, bribe, fangio_shaded, launder, muscle, special_activities, sweep};
     match choice.action() {
         "rally:infiltrate" => ("DURING RALLY", Some("Choose Rally first")),
         "march:infiltrate" => ("DURING MARCH", Some("Choose March first")),
@@ -4312,6 +4340,8 @@ fn earlier_step(view: &Observation, choice: &Choice) -> (&'static str, Option<&'
             }),
         ),
         bribe::COMMIT => ("CHOOSE FIRST", Some("Choose a second piece first")),
+        launder::OPEN => ("ASKED", Some("Each owner was asked already")),
+        act if act.starts_with(launder::ASK) => ("ASKED", Some("Asked already")),
         fangio_shaded::COMMIT => match &view.fangio_shaded {
             Some(event) if !event.obsolete.is_empty() => {
                 ("UPDATE FIRST", Some("Replace or remove obsolete selection"))
@@ -4752,12 +4782,14 @@ pub(super) fn panel(
     o: Vec2,
 ) {
     let executor = view.executing.unwrap_or(view.owner);
-    let emblem_faction =
-        if view.cash_question.is_some() || (view.manifesto.is_some() && view.event_pending) {
-            view.owner
-        } else {
-            executor
-        };
+    let emblem_faction = if view.cash_question.is_some()
+        || view.cash_request().is_some()
+        || (view.manifesto.is_some() && view.event_pending)
+    {
+        view.owner
+    } else {
+        executor
+    };
     // While an agent's faction decides, the panel is inert (#206): no plates, and the
     // strip in the commit's place.
     let agent = super::seat_cards::deciding(view, ui).is_some();

@@ -7,10 +7,15 @@
 use super::{
     any_role::{count, offered},
     cash_removal::{assert_cash_clean, held_in, holding},
+    explore,
     m26_march::{Prepared, board, playing},
+    persistence::{record, reseal},
     random_play::Match,
+    session::act,
 };
-use cuba_libre_unfolded::{CardActionKind, Faction, Kind, LaunderPhase, Operation, Start, State};
+use cuba_libre_unfolded::{
+    CardActionKind, Faction, Game, Kind, LaunderPhase, Operation, Start, State, save::Session,
+};
 
 use Faction::*;
 use Kind::*;
@@ -51,7 +56,7 @@ fn closed(played: &Match, action: &str) -> String {
 
 /// 26July has 2 Guerrillas in Oriente and none of its pieces holds Cash. Directorio has 2 Cash
 /// with one Guerrilla in Las Villas and 1 with another in Camagüey Province.
-fn directorio_has_the_cash() -> Start {
+pub(super) fn directorio_has_the_cash() -> Start {
     let start = card_17(&[
         ("oriente", 0, &[(M26, Guerrilla, Underground, 2)]),
         ("las-villas", 0, &[(Directorio, Guerrilla, Underground, 2)]),
@@ -63,6 +68,42 @@ fn directorio_has_the_cash() -> Start {
     ]);
     let start = holding(start, "las-villas", &[(ug(Directorio), 2)]);
     holding(start, "camaguey-province", &[(ug(Directorio), 1)])
+}
+
+/// A request that is declined, one withdrawn after the next payment, and one agreed to after the
+/// next, whose free March spends the marker: every state of a request and of what follows it.
+const THREE_REQUESTS: [&str; 19] = [
+    "rally",
+    "paid-rally:oriente:place:1",
+    "launder",
+    "launder:ask:directorio",
+    "launder:decline",
+    "paid-rally:camaguey-province:place:1",
+    "launder",
+    "launder:ask:directorio",
+    "withdraw-request",
+    "paid-rally:sierra-maestra:place:1",
+    "launder",
+    "launder:ask:directorio",
+    "launder:cash:las-villas:directorio:underground:1",
+    "march",
+    "march:origin:sierra-maestra",
+    "march:destination:oriente",
+    "march:group:3:0",
+    "march:finish",
+    "paid-rally:finish",
+];
+
+/// The same states for the seats' views (`faction_seats`) and the Cash transfers offered in each
+/// (`cash_transfer_offers`).
+pub(super) fn positions() -> Vec<Vec<Game>> {
+    let mut game = directorio_has_the_cash().game().unwrap();
+    let mut out = vec![game.clone()];
+    for action in THREE_REQUESTS {
+        explore::choose(&mut game, action);
+        out.push(game.clone());
+    }
+    vec![out]
 }
 
 /// 26July Rallies in Oriente, asks Directorio, which chooses the marker, and Marches for free. The
@@ -693,4 +734,77 @@ fn a_planned_march_keeps_its_groups_when_anothers_cash_leaves() {
     assert_eq!(held_in(&played, "oriente"), []);
     assert_eq!(count(&played, "camaguey-province", ug(M26)), 2);
     assert_eq!(resources(&played, M26), before - 1);
+}
+
+/// A save reopens as it was after every decision, so also while the owner is asked, and one from
+/// before requests is refused with both its files left alone.
+#[test]
+fn a_save_reopens_while_the_owner_is_asked_and_format_69_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("asked.json");
+    let mut session = Session::create_from(&path, directorio_has_the_cash()).unwrap();
+    let mut asked = 0;
+    for action in THREE_REQUESTS {
+        act(&mut session, action);
+        let (game, seen) = (session.game().clone(), session.observe());
+        drop(session);
+        session = Session::open(&path, None).unwrap();
+        assert_eq!(session.game(), &game, "after {action}");
+        assert_eq!(session.observe(), seen, "after {action}");
+        let asks = seen.launder.as_ref().and_then(|launder| launder.asked);
+        if asks.is_some() {
+            assert_eq!((asks, seen.owner), (Some(Directorio), Directorio));
+            asked += 1;
+        }
+    }
+    assert_eq!(asked, 3);
+    drop(session);
+
+    let previous = unfolded_record_replacement::previous_path(&path);
+    let mut saved = record(&path);
+    saved["identity"]["format"] = serde_json::json!("69");
+    std::fs::write(&path, reseal(&saved)).unwrap();
+    let files = || [&path, &previous].map(|file| std::fs::read(file).unwrap());
+    let before = files();
+    let error = Session::open(&path, None).err().unwrap().to_string();
+    assert!(
+        error.contains("in format 69; this build reads format 70"),
+        "{error}"
+    );
+    assert_eq!(files(), before);
+}
+
+/// The reports say who asked whom and what came of it, and whose Cash paid.
+#[test]
+fn the_reports_name_the_asked_owner_and_its_answer() {
+    let mut played = playing(directorio_has_the_cash());
+    played.play(&THREE_REQUESTS[..4]);
+    let asked = played.last();
+    assert_eq!(
+        asked.summary.as_deref(),
+        Some("26July asks Directorio to spend 1 Cash for its Launder. Directorio decides.")
+    );
+    played.play(&THREE_REQUESTS[4..]);
+    let report = played.last();
+    assert!(report.complete);
+    let lines = |title: &str| -> Vec<&str> {
+        let articles = report.articles.iter().filter(|a| a.title == title);
+        let lines = articles.flat_map(|article| &article.lines);
+        lines.map(String::as_str).collect()
+    };
+    assert_eq!(
+        lines("26July asks Directorio for Cash to Launder"),
+        [
+            "Directorio declines to spend Cash.",
+            "26July withdraws its request.",
+            "Directorio agrees to spend 1 Cash.",
+        ]
+    );
+    assert_eq!(
+        lines("Launder in Las Villas"),
+        [
+            "1 Cash leaves Directorio's Guerrilla to pay for a free Limited Operation.",
+            "Cash Available 1 → 2.",
+        ]
+    );
 }
