@@ -2730,7 +2730,9 @@ mod tests {
     fn the_limits_strip_says_what_each_reserve_keeps() {
         let mut view = opened().observe();
         view.executing = Some(Faction::Government);
-        view.active_operation = Some(crate::ActiveOperation::GovernmentAssault);
+        view.operation_decision = Some(crate::OperationDecision::Operation(
+            crate::ActiveOperation::GovernmentAssault,
+        ));
         let cap = TransferTerms {
             giver: Faction::Government,
             recipient: Faction::Syndicate,
@@ -2843,7 +2845,9 @@ mod tests {
         }
 
         view.executing = Some(Faction::Syndicate);
-        view.active_operation = Some(crate::ActiveOperation::SyndicateConstruct);
+        view.operation_decision = Some(crate::OperationDecision::Operation(
+            crate::ActiveOperation::SyndicateConstruct,
+        ));
         let cap_with_reserve = TransferTerms {
             giver: Faction::Syndicate,
             recipient: Faction::Government,

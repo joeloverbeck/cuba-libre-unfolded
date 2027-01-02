@@ -9,7 +9,7 @@
 //! no space. Current Resources come from the observation; the wording only places them.
 use super::choice::committed_done;
 use super::results::{LineKind, OnCommit};
-use crate::game::{ActiveOperation, CARD_17_UNSHADED};
+use crate::game::{ActiveOperation, CARD_17_UNSHADED, OperationDecision};
 use crate::{CARD_17_SHADED, Choice, Faction, Observation, ResultItem};
 
 /// One labelled entry: PURPOSE, COST, STEPS, OPTION, STATUS and the like, each with its kind
@@ -450,33 +450,7 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
     if let Some(briefing) = super::choice::activity_menu_briefing(view, option) {
         return Some(briefing);
     }
-    if view.launder_menu().is_some()
-        && !crate::game::cash_transfer::is_transfer(option)
-        && let Some(choice) = listed(view, option)
-    {
-        let label = match option {
-            crate::game::actions::TRANSFER => "GIVER'S DECISION",
-            crate::game::actions::REMOVE | crate::game::actions::DONE_REMOVAL => {
-                "VOLUNTARY REMOVAL"
-            }
-            _ => "LAUNDER",
-        };
-        let (entries, rules) = option_entries(choice, label);
-        return Some(Briefing {
-            option: option.into(),
-            title: choice.label.clone(),
-            rule: choice.rule,
-            entries,
-            rules,
-        });
-    }
-    if !crate::game::cash_transfer::is_transfer(option) && view.syndicate_activity_mode() {
-        return construct_content(view, option);
-    }
-    if (crate::game::cash_transfer::is_transfer(option)
-        || view.attack.is_some()
-        || view.march.is_some()
-        || view.terror.is_some())
+    if crate::game::cash_transfer::is_transfer(option)
         && let Some(choice) = listed(view, option)
     {
         let (entries, rules) = option_entries(choice, "OPTION");
@@ -488,34 +462,92 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             rules,
         });
     }
-    if view.syndicate_constructs() {
-        return construct_content(view, option);
+    match view.operation_decision() {
+        Some(OperationDecision::Launder(_)) => {
+            let choice = listed(view, option)?;
+            let (entries, rules) = option_entries(choice, "LAUNDER");
+            return Some(Briefing {
+                option: option.into(),
+                title: choice.label.clone(),
+                rule: choice.rule,
+                entries,
+                rules,
+            });
+        }
+        Some(OperationDecision::Operation(active)) => {
+            if view.syndicate_activity_mode() {
+                return construct_content(view, option);
+            }
+            return match active {
+                ActiveOperation::Attack | ActiveOperation::March | ActiveOperation::Terror => {
+                    let choice = listed(view, option)?;
+                    let (entries, rules) = option_entries(choice, "OPTION");
+                    Some(Briefing {
+                        option: option.into(),
+                        title: choice.label.clone(),
+                        rule: choice.rule,
+                        entries,
+                        rules,
+                    })
+                }
+                ActiveOperation::SyndicateConstruct => construct_content(view, option),
+                ActiveOperation::GovernmentTrain => Some(operation_briefing(
+                    view,
+                    option,
+                    listed(view, option)?,
+                    crate::game::train::FINISH,
+                    "TRAIN",
+                )),
+                ActiveOperation::GovernmentGarrison => Some(operation_briefing(
+                    view,
+                    option,
+                    listed(view, option)?,
+                    crate::game::garrison::FINISH,
+                    "GARRISON",
+                )),
+                ActiveOperation::GovernmentSweep => Some(operation_briefing(
+                    view,
+                    option,
+                    listed(view, option)?,
+                    crate::game::sweep::FINISH,
+                    "SWEEP",
+                )),
+                ActiveOperation::GovernmentAssault => Some(operation_briefing(
+                    view,
+                    option,
+                    listed(view, option)?,
+                    crate::game::assault::FINISH,
+                    "ASSAULT",
+                )),
+                ActiveOperation::PaidRally => {
+                    let choice = listed(view, option)?;
+                    let label =
+                        if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
+                            "GIVER'S DECISION"
+                        } else if option == crate::game::actions::REMOVE
+                            || option == crate::game::actions::DONE_REMOVAL
+                            || option.starts_with("remove:")
+                        {
+                            "VOLUNTARY REMOVAL"
+                        } else {
+                            "OPTION"
+                        };
+                    let (entries, rules) = option_entries(choice, label);
+                    Some(Briefing {
+                        option: option.into(),
+                        title: choice.label.clone(),
+                        rule: choice.rule,
+                        entries,
+                        rules,
+                    })
+                }
+            };
+        }
+        None => {}
     }
     // The open Event of The Twelve or Fangio: its own steps, and its executor's side decisions.
     if super::choice::opens_on_the_map(view) {
         return Some(map_event_briefing(view, option, listed(view, option)?));
-    }
-    let government = match view.active_operation() {
-        Some(ActiveOperation::GovernmentTrain) => Some((crate::game::train::FINISH, "TRAIN")),
-        Some(ActiveOperation::GovernmentGarrison) => {
-            Some((crate::game::garrison::FINISH, "GARRISON"))
-        }
-        Some(ActiveOperation::GovernmentSweep) => Some((crate::game::sweep::FINISH, "SWEEP")),
-        Some(ActiveOperation::GovernmentAssault) => Some((crate::game::assault::FINISH, "ASSAULT")),
-        _ => None,
-    };
-    if let Some((finish, label)) = government {
-        let label = match view.launder_menu() {
-            Some(_) => "LAUNDER",
-            None => label,
-        };
-        return Some(operation_briefing(
-            view,
-            option,
-            listed(view, option)?,
-            finish,
-            label,
-        ));
     }
     if view
         .event
@@ -551,28 +583,6 @@ fn entries_of(view: &Observation, option: &str) -> Option<Briefing> {
             entries.extend(effects);
             rules = notes.join(" ");
         }
-        return Some(Briefing {
-            option: option.into(),
-            title: choice.label.clone(),
-            rule: choice.rule,
-            entries,
-            rules,
-        });
-    }
-    // An open paid Rally (#522): each step under its own label.
-    if view.paid_rally.as_ref().is_some_and(|r| r.payment_open()) {
-        let choice = listed(view, option)?;
-        let label = if option == crate::game::actions::TRANSFER || view.transfer.is_some() {
-            "GIVER'S DECISION"
-        } else if option == crate::game::actions::REMOVE
-            || option == crate::game::actions::DONE_REMOVAL
-            || option.starts_with("remove:")
-        {
-            "VOLUNTARY REMOVAL"
-        } else {
-            "OPTION"
-        };
-        let (entries, rules) = option_entries(choice, label);
         return Some(Briefing {
             option: option.into(),
             title: choice.label.clone(),
@@ -1766,5 +1776,170 @@ mod tests {
             get(&paid_view, "train:place:cancel", "TRAIN"),
             "Return to Train without paying for Havana."
         );
+    }
+
+    /// #917: `briefing::content` follows `Observation::operation_decision()` across Launder's
+    /// `ChoosingCash`, `Asking`, and `ChoosingOperation` phases, into the free Limited March, and
+    /// back into the resumed outer Paid Rally, while keeping supported independent Cash transfers
+    /// under `ON COMMIT` and refused Cash transfers under `OPTION` (never `LAUNDER`).
+    #[test]
+    fn launder_and_operation_briefings_follow_operation_decision() {
+        let mut start = crate::Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..crate::Start::standard(1)
+        };
+        start.resources = [20; 4];
+        let las_villas = start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "las-villas")
+            .unwrap();
+        las_villas.pieces.push(crate::Group {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            count: 2,
+        });
+        las_villas.cash.push(crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+        let camaguey = start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "camaguey-province")
+            .unwrap();
+        camaguey.cash.push(crate::CashHolder {
+            faction: Faction::Directorio,
+            kind: crate::Kind::Guerrilla,
+            state: crate::State::Underground,
+            cash: 1,
+        });
+
+        let mut game = start.game().unwrap();
+        for action in ["rally", "paid-rally:oriente:place:1", "launder"] {
+            game.apply(action).unwrap();
+        }
+        let choosing = game.observe();
+        assert_eq!(
+            choosing.operation_decision(),
+            Some(OperationDecision::Launder(
+                crate::LaunderMenu::ChoosingCash {
+                    faction: Faction::M26,
+                    operation: crate::Operation::Rally,
+                }
+            ))
+        );
+        assert!(
+            content(&choosing, "launder:ask:directorio")
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+        let cash_transfer = choosing
+            .choices
+            .iter()
+            .find(|c| c.supported && crate::game::cash_transfer::is_transfer(c.action()))
+            .expect("Directorio can transfer Cash in Las Villas")
+            .action()
+            .to_owned();
+        let cash_transfer_briefing = content(&choosing, &cash_transfer).unwrap();
+        assert!(
+            cash_transfer_briefing
+                .entries
+                .iter()
+                .any(|e| e.label == "ON COMMIT")
+        );
+        assert!(
+            !cash_transfer_briefing
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+        let refused_cash_transfer = choosing
+            .choices
+            .iter()
+            .find(|c| !c.supported && crate::game::cash_transfer::is_transfer(c.action()))
+            .expect("Directorio Cash in Camagüey Province has no receiver")
+            .action()
+            .to_owned();
+        let refused_briefing = content(&choosing, &refused_cash_transfer).unwrap();
+        assert!(refused_briefing.entries.iter().any(|e| e.label == "OPTION"));
+        assert!(
+            !refused_briefing
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+
+        game.apply("launder:ask:directorio").unwrap();
+        let asking = game.observe();
+        assert!(
+            content(&asking, "launder:decline")
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+        assert!(
+            content(&asking, "withdraw-request")
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+
+        game.apply("launder:cash:las-villas:directorio:underground:1")
+            .unwrap();
+        let choose_op = game.observe();
+        assert!(
+            content(&choose_op, "march")
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+        assert!(
+            content(&choose_op, "launder:back")
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == "LAUNDER")
+        );
+
+        game.apply("march").unwrap();
+        let free_march = game.observe();
+        assert_eq!(
+            free_march.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::March))
+        );
+        assert!(
+            content(&free_march, "back-to-choice")
+                .unwrap()
+                .entries
+                .iter()
+                .any(|e| e.label == "OPTION")
+        );
+
+        for action in [
+            "march:origin:oriente",
+            "march:destination:camaguey-province",
+            "march:group:1:0",
+            "march:finish",
+        ] {
+            game.apply(action).unwrap();
+        }
+        let resumed_rally = game.observe();
+        assert_eq!(
+            resumed_rally.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::PaidRally))
+        );
+        let resumed_launder = content(&resumed_rally, "launder").unwrap();
+        assert!(resumed_launder.entries.iter().any(|e| e.label == "OPTION"));
+        assert!(!resumed_launder.entries.iter().any(|e| e.label == "LAUNDER"));
     }
 }

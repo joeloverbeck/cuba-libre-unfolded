@@ -707,15 +707,16 @@ impl Game {
         }
     }
 
+    pub(super) fn assault_launder_opening(&self) -> Choice {
+        self.launder_opening(
+            Operation::Assault,
+            OPEN,
+            "R 2.3.5, 2.3.6, 3.2.4",
+            "Assault in 1 space on the map. Its popover shows the plans first.",
+        )
+    }
+
     pub(super) fn assault_opening(&self) -> Choice {
-        if self.operations.open_launder().is_some() {
-            return self.launder_opening(
-                Operation::Assault,
-                OPEN,
-                "R 2.3.5, 2.3.6, 3.2.4",
-                "Assault in 1 space on the map. Its popover shows the plans first.",
-            );
-        }
         let alliance = self.alliance;
         let balance = self.resources[Faction::Government.index()];
         let cost = self.coin_cost();

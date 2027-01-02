@@ -13,6 +13,16 @@ use reprisal::Reprisal;
 use subvert::Subvert;
 use transport::Transport;
 
+/// What currently governs the Operation in progress: an open Launder taking over its choices,
+/// or the Operation's own steps (including a Launder's free Limited Operation while it runs).
+pub(super) enum CurrentOperation<'a> {
+    Launder {
+        operation: &'a OperationInProgress,
+        launder: &'a Launder,
+    },
+    Steps(&'a OperationInProgress),
+}
+
 /// The card's Operations in the order opened, until the card turns. The last one that has not
 /// finished is in progress; one below it waits. A finished one stays for what the card still
 /// says of it, such as its ended panel.
@@ -373,6 +383,16 @@ impl Operations {
     /// The Operation in progress.
     pub(super) fn current(&self) -> Option<&OperationInProgress> {
         self.unfinished().next_back()
+    }
+
+    /// The single rules-side decision of whether an open Launder or the Operation's own steps
+    /// currently govern the Operation in progress (`CODING_STANDARDS.md`, "One authority"; #917).
+    pub(super) fn governing(&self) -> Option<CurrentOperation<'_>> {
+        let operation = self.current()?;
+        match operation.launder().filter(|launder| launder.choosing()) {
+            Some(launder) => Some(CurrentOperation::Launder { operation, launder }),
+            None => Some(CurrentOperation::Steps(operation)),
+        }
     }
 
     pub(super) fn current_mut(&mut self) -> Option<&mut OperationInProgress> {

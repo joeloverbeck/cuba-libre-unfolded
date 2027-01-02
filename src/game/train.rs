@@ -713,15 +713,16 @@ impl Game {
             .sum()
     }
 
+    pub(super) fn train_launder_opening(&self) -> Choice {
+        self.launder_opening(
+            Operation::Train,
+            OPEN,
+            "R 2.3.5, 2.3.6, 3.2.1",
+            "Train in 1 City or Province, and then replace 2 cubes there with a Base or conduct Civic Action there, which still costs 4 Resources per step (R 6.3.2).",
+        )
+    }
+
     pub(super) fn train_opening(&self, limited: bool) -> Choice {
-        if self.operations.open_launder().is_some() {
-            return self.launder_opening(
-                Operation::Train,
-                OPEN,
-                "R 2.3.5, 2.3.6, 3.2.1",
-                "Train in 1 City or Province, and then replace 2 cubes there with a Base or conduct Civic Action there, which still costs 4 Resources per step (R 6.3.2).",
-            );
-        }
         let alliance = self.alliance;
         let balance = self.resources[FACTION.index()];
         let cost = alliance.coin_cost();

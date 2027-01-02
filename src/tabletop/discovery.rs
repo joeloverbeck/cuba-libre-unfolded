@@ -2528,7 +2528,12 @@ fn the_table_presents_both_sides_of_a_cash_request() {
     // The last owner declines, so nobody is left to ask and the Rally goes on.
     explore::choose(&mut game, "launder:decline");
     let view = game.observe();
-    assert!(view.launder_menu().is_none());
+    assert_eq!(
+        view.operation_decision(),
+        Some(crate::OperationDecision::Operation(
+            ActiveOperation::PaidRally
+        ))
+    );
     let launder = view.choices.iter().find(|c| c.action() == "launder");
     assert_eq!(
         launder.unwrap().refusal,

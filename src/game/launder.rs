@@ -139,17 +139,48 @@ impl LaunderView {
     }
 }
 
+/// The open Launder decision governing the Operation in progress, published on
+/// [`Observation::operation_decision`] (`CODING_STANDARDS.md`, "One authority"; #917).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+pub(crate) enum LaunderMenu {
+    ChoosingCash {
+        faction: Faction,
+        operation: Operation,
+    },
+    Asking {
+        faction: Faction,
+        operation: Operation,
+        asked: Faction,
+    },
+    ChoosingOperation {
+        faction: Faction,
+        operation: Operation,
+    },
+}
+
+#[cfg(feature = "tabletop")]
+impl LaunderMenu {
+    /// The faction whose Launder is open.
+    pub(crate) fn faction(self) -> Faction {
+        match self {
+            Self::ChoosingCash { faction, .. }
+            | Self::Asking { faction, .. }
+            | Self::ChoosingOperation { faction, .. } => faction,
+        }
+    }
+}
+
 #[cfg(feature = "tabletop")]
 impl Observation {
-    /// The open menu of a Launder.
-    pub(crate) fn launder_menu(&self) -> Option<&LaunderView> {
-        self.launder.as_ref().filter(|launder| launder.choosing())
-    }
-
     /// Who asks for Cash to Launder with, and whom, while that faction decides.
     pub(crate) fn cash_request(&self) -> Option<(Faction, Faction)> {
-        let launder = self.launder.as_ref()?;
-        Some((launder.faction, launder.asked?))
+        match self.operation_decision {
+            Some(OperationDecision::Launder(LaunderMenu::Asking { faction, asked, .. })) => {
+                Some((faction, asked))
+            }
+            _ => None,
+        }
     }
 
     /// The Operation that an open free one of a Launder interrupts.
@@ -179,7 +210,7 @@ impl LaunderedCash {
 
 impl Launder {
     /// Whether the marker or the free Operation is still being chosen.
-    fn choosing(&self) -> bool {
+    pub(super) fn choosing(&self) -> bool {
         !matches!(self, Self::Spent(_))
     }
 
@@ -192,13 +223,6 @@ impl Launder {
 }
 
 impl Operations {
-    /// The Launder that the Operation in progress has open, before its free Operation opens.
-    pub(super) fn open_launder(&self) -> Option<&Launder> {
-        self.current()?
-            .launder()
-            .filter(|launder| launder.choosing())
-    }
-
     /// The marker of a Launder that its free Operation has not had a first effect for yet.
     fn unspent_cash(&self) -> Option<&LaunderedCash> {
         let interrupted = self.waiting().or(self.current())?;
@@ -219,8 +243,11 @@ impl Operations {
 
     /// The faction that is asked to spend its Cash for an open Launder.
     pub(super) fn asked_for_cash(&self) -> Option<Faction> {
-        match self.open_launder()? {
-            Launder::Asking(asked) => Some(*asked),
+        match self.governing()? {
+            CurrentOperation::Launder {
+                launder: Launder::Asking(asked),
+                ..
+            } => Some(*asked),
             _ => None,
         }
     }
@@ -249,15 +276,6 @@ impl Game {
     #[cfg(feature = "tabletop")]
     pub(crate) fn asked_for_cash(&self) -> Option<Faction> {
         self.operations.asked_for_cash()
-    }
-
-    /// The faction that chooses which of its Cash markers leaves for an open Launder.
-    pub(super) fn choosing_cash(&self) -> Option<Faction> {
-        match self.operations.open_launder()? {
-            Launder::ChoosingCash => self.laundering_faction(),
-            Launder::Asking(asked) => Some(*asked),
-            Launder::Chosen(_) | Launder::Spent(_) => None,
-        }
     }
 
     /// `space`, with the chosen Launder marker removed while the free Operation has not had its
@@ -602,10 +620,10 @@ impl Game {
             Launder::Asking(asked) => return self.cash_request_choices(faction, *asked),
             Launder::Chosen(_) => match faction {
                 Faction::Government => vec![
-                    self.train_opening(true),
-                    self.garrison_opening(true),
-                    self.sweep_opening(true),
-                    self.assault_opening(),
+                    self.train_launder_opening(),
+                    self.garrison_launder_opening(),
+                    self.sweep_launder_opening(),
+                    self.assault_launder_opening(),
                 ],
                 Faction::M26 => vec![
                     self.rally_launder_opening(Faction::M26),
@@ -698,9 +716,9 @@ impl Game {
         );
         let mut after = self.clone();
         after.leave_cash_request(asked);
-        let continues = match after.operations.open_launder() {
-            Some(_) => "Launder",
-            None => name,
+        let continues = match after.operations.governing() {
+            Some(CurrentOperation::Launder { .. }) => "Launder",
+            _ => name,
         };
         let mut withdraw = self.offer(
             actions::WITHDRAW,
@@ -791,6 +809,64 @@ impl Game {
             .at(&space.id, true)
         };
         self.launder_cash(owner).into_iter().map(choice).collect()
+    }
+
+    /// Applies `action` while an open Launder governs the Operation in progress: choosing Cash,
+    /// asking or answering a Cash request, going Back, or opening the free Limited Operation.
+    pub(super) fn apply_launder_decision(&mut self, action: &str) -> Result<(), String> {
+        match action {
+            BACK | DECLINE => return self.apply_launder(action),
+            _ if action.starts_with(CASH) || action.starts_with(ASK) => {
+                return self.apply_launder(action);
+            }
+            train::OPEN => self
+                .operations
+                .open_free(true, Steps::Train(train::Train::default())),
+            garrison::OPEN => self
+                .operations
+                .open_free(true, Steps::Garrison(garrison::Garrison::default())),
+            sweep::OPEN => self
+                .operations
+                .open_free(true, Steps::Sweep(sweep::Sweep::default())),
+            assault::OPEN => self
+                .operations
+                .open_free(true, Steps::Assault(assault::Assault::default())),
+            "rally" => self
+                .operations
+                .open_free(true, Steps::Rally(PaidRally::new(Faction::M26))),
+            paid_rally::LIMITED => self
+                .operations
+                .open_free(true, Steps::Rally(PaidRally::new(Faction::Directorio))),
+            paid_rally::SYNDICATE_LIMITED => self
+                .operations
+                .open_free(true, Steps::Rally(PaidRally::new(Faction::Syndicate))),
+            "march" => self
+                .operations
+                .open_free(true, Steps::March(March::open(Faction::M26))),
+            "directorio:march" => self
+                .operations
+                .open_free(true, Steps::March(March::open(Faction::Directorio))),
+            march::SYNDICATE_MARCH => self
+                .operations
+                .open_free(true, Steps::March(March::open(Faction::Syndicate))),
+            terror::M26_TERROR => self
+                .operations
+                .open_free(true, Steps::Terror(Terror::open(Faction::M26))),
+            terror::DIRECTORIO_TERROR => self
+                .operations
+                .open_free(true, Steps::Terror(Terror::open(Faction::Directorio))),
+            terror::SYNDICATE_TERROR => self
+                .operations
+                .open_free(true, Steps::Terror(Terror::open_syndicate(true))),
+            "attack" => self
+                .operations
+                .open_free(true, Steps::Attack(Attack::open(Faction::M26))),
+            attack::DIRECTORIO_ATTACK => self
+                .operations
+                .open_free(true, Steps::Attack(Attack::open(Faction::Directorio))),
+            _ => return Err("Unknown Launder choice.".into()),
+        }
+        Ok(())
     }
 
     /// Opens, changes or closes the acting faction's Launder, or answers its request.
@@ -1136,5 +1212,360 @@ impl Game {
             }
         }
         (count, spaces)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::targets::space_targets;
+
+    fn submit(game: &mut Game, action: &str) {
+        let view = game.observe();
+        let choice = view
+            .choices
+            .iter()
+            .find(|c| c.supported && c.action() == action)
+            .unwrap_or_else(|| {
+                let open: Vec<&str> = view
+                    .choices
+                    .iter()
+                    .filter(|c| c.supported)
+                    .map(Choice::action)
+                    .collect();
+                panic!("expected supported choice `{action}`; offered: {open:?}");
+            });
+        game.submit(choice.owner, view.revision, &choice.id)
+            .unwrap_or_else(|err| panic!("failed submitting `{action}`: {err}"));
+    }
+
+    fn card_17_directorio_cash() -> Game {
+        let mut start = Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        start.resources = [20; 4];
+        for space_id in ["las-villas", "camaguey-province"] {
+            let space = start.spaces.iter_mut().find(|s| s.id == space_id).unwrap();
+            let piece = (Faction::Directorio, Kind::Guerrilla, State::Underground);
+            if !space.pieces.iter().any(|p| p.piece() == piece) {
+                space.pieces.push(Group {
+                    faction: Faction::Directorio,
+                    kind: Kind::Guerrilla,
+                    state: State::Underground,
+                    count: 1,
+                });
+            }
+            space.cash.push(CashHolder {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+        }
+        start.game().unwrap()
+    }
+
+    #[test]
+    fn operation_decision_follows_cash_request_free_march_and_resumed_rally() {
+        let mut game = card_17_directorio_cash();
+        submit(&mut game, "rally");
+        submit(&mut game, "paid-rally:oriente:place:1");
+
+        let rally_view = game.observe();
+        assert_eq!(
+            rally_view.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::PaidRally))
+        );
+        assert_eq!(
+            rally_view.active_operation(),
+            Some(ActiveOperation::PaidRally)
+        );
+
+        // Open Launder with no own Cash: ChoosingCash governs, map stays unveiled.
+        submit(&mut game, "launder");
+        let choosing = game.observe();
+        assert_eq!(
+            choosing.operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::ChoosingCash {
+                faction: Faction::M26,
+                operation: Operation::Rally,
+            }))
+        );
+        assert_eq!(choosing.active_operation(), None);
+        assert!(choosing.space_reasons.is_empty());
+        assert!(space_targets(&choosing).is_none());
+        assert!(choosing.paid_rally.is_some());
+        assert_eq!(choosing.operation, "26July executes Rally");
+        let json = serde_json::to_value(&choosing).unwrap();
+        assert!(json.get("operation_decision").is_none());
+        assert!(json.get("paid_rally").is_some());
+        assert!(json.get("launder").is_some());
+
+        // Ask Directorio: Asking governs, Directorio owns Cash choices, map reasons exclude holders.
+        submit(&mut game, "launder:ask:directorio");
+        let asking = game.observe();
+        assert_eq!(
+            asking.operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::Asking {
+                faction: Faction::M26,
+                operation: Operation::Rally,
+                asked: Faction::Directorio,
+            }))
+        );
+        assert_eq!(asking.active_operation(), None);
+        assert_eq!(asking.owner, Faction::Directorio);
+        assert!(
+            !asking
+                .space_reasons
+                .iter()
+                .any(|r| r.space == "las-villas" || r.space == "camaguey-province")
+        );
+        assert!(
+            asking
+                .space_reasons
+                .iter()
+                .all(|r| r.reason == "No Directorio Cash here")
+        );
+        assert_eq!(asking.space_reasons.len(), 11);
+
+        // Directorio agrees: ChoosingOperation governs, map unveiled.
+        submit(
+            &mut game,
+            "launder:cash:las-villas:directorio:underground:1",
+        );
+        let choose_op = game.observe();
+        assert_eq!(
+            choose_op.operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::ChoosingOperation {
+                faction: Faction::M26,
+                operation: Operation::Rally,
+            }))
+        );
+        assert_eq!(choose_op.active_operation(), None);
+        assert!(choose_op.space_reasons.is_empty());
+        assert!(space_targets(&choose_op).is_none());
+
+        // Free Limited March takes over, then paid Rally resumes.
+        submit(&mut game, "march");
+        let free_march = game.observe();
+        assert_eq!(
+            free_march.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::March))
+        );
+        assert_eq!(free_march.active_operation(), Some(ActiveOperation::March));
+        submit(&mut game, "march:origin:oriente");
+        submit(&mut game, "march:destination:camaguey-province");
+        submit(&mut game, "march:group:1:0");
+        submit(&mut game, "march:finish");
+
+        let resumed = game.observe();
+        assert_eq!(
+            resumed.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::PaidRally))
+        );
+        assert_eq!(
+            resumed.launder.as_ref().map(|l| l.phase),
+            Some(LaunderPhase::Done)
+        );
+        assert!(!resumed.committed_steps.is_empty());
+    }
+
+    #[test]
+    fn operation_decision_handles_decline_withdraw_and_free_rally_inside_paid_rally() {
+        // Two other owners (Directorio and Syndicate): declining/withdrawing the first returns to
+        // ChoosingCash; declining/withdrawing the last resumes Paid Rally immediately.
+        let mut start = Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        start.resources = [20; 4];
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        for faction in [Faction::Directorio, Faction::Syndicate] {
+            let piece = (faction, Kind::Guerrilla, State::Underground);
+            if !havana.pieces.iter().any(|p| p.piece() == piece) {
+                havana.pieces.push(Group {
+                    faction,
+                    kind: Kind::Guerrilla,
+                    state: State::Underground,
+                    count: 1,
+                });
+            }
+            havana.cash.push(CashHolder {
+                faction,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                cash: 1,
+            });
+        }
+
+        for answer in ["launder:decline", "withdraw-request"] {
+            let mut game = start.game().unwrap();
+            submit(&mut game, "rally");
+            submit(&mut game, "paid-rally:oriente:place:1");
+            submit(&mut game, "launder");
+            submit(&mut game, "launder:ask:directorio");
+            submit(&mut game, answer);
+            assert_eq!(
+                game.observe().operation_decision(),
+                Some(OperationDecision::Launder(LaunderMenu::ChoosingCash {
+                    faction: Faction::M26,
+                    operation: Operation::Rally,
+                })),
+                "after first {answer}"
+            );
+            submit(&mut game, "launder:ask:syndicate");
+            submit(&mut game, answer);
+            assert_eq!(
+                game.observe().operation_decision(),
+                Some(OperationDecision::Operation(ActiveOperation::PaidRally)),
+                "after last {answer}"
+            );
+        }
+
+        // One own Cash holder: direct ChoosingOperation -> Free Limited Rally -> resumed Paid Rally.
+        let mut own = Start::prepared(5);
+        own.resources = [15; 4];
+        let santiago = own.spaces.iter_mut().find(|s| s.id == "santiago").unwrap();
+        santiago.cash.push(CashHolder {
+            faction: Faction::M26,
+            kind: Kind::Guerrilla,
+            state: State::Underground,
+            cash: 1,
+        });
+        let mut game = own.game().unwrap();
+        submit(&mut game, "rally");
+        submit(&mut game, "paid-rally:sierra-maestra:place:1");
+        submit(&mut game, "launder");
+        assert_eq!(
+            game.observe().operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::ChoosingOperation {
+                faction: Faction::M26,
+                operation: Operation::Rally,
+            }))
+        );
+        submit(&mut game, "rally");
+        let free_rally = game.observe();
+        assert_eq!(
+            free_rally.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::PaidRally))
+        );
+        assert_eq!(
+            free_rally.launder.as_ref().map(|l| l.phase),
+            Some(LaunderPhase::Playing)
+        );
+        submit(&mut game, "paid-rally:sierra-maestra:place:1");
+        submit(&mut game, "paid-rally:finish");
+        let resumed = game.observe();
+        assert_eq!(
+            resumed.operation_decision(),
+            Some(OperationDecision::Operation(ActiveOperation::PaidRally))
+        );
+        assert_eq!(
+            resumed.launder.as_ref().map(|l| l.phase),
+            Some(LaunderPhase::Done)
+        );
+    }
+
+    #[test]
+    fn cash_question_during_free_assault_stays_distinct_from_cash_request() {
+        let mut start = Start {
+            current_card: 6,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        start.resources = [20; 4];
+        for space in &mut start.spaces {
+            space.pieces.clear();
+            space.cash.clear();
+        }
+        let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+        havana.pieces.extend([
+            Group {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                count: 2,
+            },
+            Group {
+                faction: Faction::Directorio,
+                kind: Kind::Guerrilla,
+                state: State::Active,
+                count: 1,
+            },
+        ]);
+        havana.cash.push(CashHolder {
+            faction: Faction::Government,
+            kind: Kind::Troops,
+            state: State::Ordinary,
+            cash: 1,
+        });
+        let la_habana = start
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == "la-habana")
+            .unwrap();
+        la_habana.pieces.extend([
+            Group {
+                faction: Faction::Government,
+                kind: Kind::Troops,
+                state: State::Ordinary,
+                count: 1,
+            },
+            Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: State::Active,
+                count: 1,
+            },
+            Group {
+                faction: Faction::Syndicate,
+                kind: Kind::Guerrilla,
+                state: State::Underground,
+                count: 1,
+            },
+        ]);
+        la_habana.cash.push(CashHolder {
+            faction: Faction::Syndicate,
+            kind: Kind::Guerrilla,
+            state: State::Active,
+            cash: 1,
+        });
+
+        let mut game = start.game().unwrap();
+        submit(&mut game, "government:assault");
+        submit(&mut game, "launder:assault:havana");
+        // Syndicate owns Cash too, so ChoosingCash opens before ChoosingOperation.
+        assert_eq!(
+            game.observe().operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::ChoosingCash {
+                faction: Faction::Government,
+                operation: Operation::Assault,
+            }))
+        );
+        submit(&mut game, "launder:cash:havana:government:troops:1");
+        assert_eq!(
+            game.observe().operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::ChoosingOperation {
+                faction: Faction::Government,
+                operation: Operation::Assault,
+            }))
+        );
+        submit(&mut game, "government:assault");
+        submit(&mut game, "assault:la-habana:syndicate");
+
+        let question = game.observe();
+        assert_eq!(question.owner, Faction::Syndicate);
+        assert!(question.cash_question.is_some());
+        assert_eq!(
+            question.operation_decision(),
+            Some(OperationDecision::Operation(
+                ActiveOperation::GovernmentAssault
+            ))
+        );
+        assert!(question.space_reasons.is_empty());
+        assert!(space_targets(&question).is_none());
     }
 }
