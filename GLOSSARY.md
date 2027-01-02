@@ -136,6 +136,10 @@ _Avoid_: Donation, gift, payment
 One faction's nonbinding ask that another give it Resources. It moves nothing; only the giver's authorization makes a Resource transfer.
 _Avoid_: Petition, demand, pending transfer
 
+**Cash request**:
+The acting faction's nonbinding ask that another faction spend one of its Cash markers for the acting faction's Launder. The asked faction agrees by choosing the marker, or declines.
+_Avoid_: Offer, loan, Transfer request
+
 **Available Forces**:
 A faction's pieces not on the map, counted by kind: Troops, Police, Guerrillas, and Bases or Casinos. A piece is placed or replaced only from them, and a removed piece returns to them. A closed Casino is on the map, not Available.
 _Avoid_: Supply, reserve, pool

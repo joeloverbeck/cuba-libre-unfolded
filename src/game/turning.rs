@@ -138,6 +138,9 @@ impl Game {
         if let Some(removal) = &self.cash_removal {
             return self.cash_question_status(removal);
         }
+        if let Some(status) = self.cash_request_status() {
+            return status;
+        }
         if let Some(operation) = self.operations.current() {
             return self.operation_status(operation);
         }

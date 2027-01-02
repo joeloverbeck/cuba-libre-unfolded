@@ -107,6 +107,7 @@ mod kidnap;
 mod kidnap_die;
 mod launched_agent;
 mod launched_seats;
+mod launder_requests;
 mod m26_march;
 mod main_view;
 mod manifesto;

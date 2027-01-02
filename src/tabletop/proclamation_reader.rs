@@ -326,7 +326,8 @@ pub(super) fn draw(
     } else if let Some(Transfer::Authorizing { giver, .. }) = &session.game().transfer {
         Some(format!("{} is deciding the Resource request", giver.name()))
     } else {
-        None
+        let asked = session.game().asked_for_cash();
+        asked.map(|asked| format!("{} is deciding the Cash request", asked.name()))
     };
     if let Some(words) = pending {
         let pending = broadsheet::text(

@@ -852,7 +852,8 @@ fn a_format_62_save_is_refused_and_partial_cash_transfer_reopens_with_same_decis
         "cash-transfer:havana:government:police:1:to:directorio:underground:amount:1",
         "cash-transfer:havana:government:police:1:to:government:troops:amount:1",
     ] {
-        act(&mut session, action);
+        // Not card 17: Syndicate may ask for this Cash to Launder with (R 2.3.6, #808).
+        super::session::act(&mut session, action);
     }
     let before = session.game().observe();
     assert_eq!(before.owner, Syndicate);

@@ -2911,6 +2911,8 @@ mod reader {
         /// and what its free Operation did.
         launder: Option<(String, Vec<String>)>,
         free: Option<Box<Done>>,
+        /// Whom it asked for Cash to launder, and the sentence of each answer (R 2.3.6, #808).
+        cash_requests: Vec<(Faction, Option<String>)>,
         /// What a faction paid for before a Launder: what it is, the balance before, and who paid.
         ahead: Vec<(String, i32, Faction)>,
         /// The article of each that it resolved afterwards, and its cost.
@@ -3090,6 +3092,26 @@ mod reader {
                         ),
                     ];
                     done.launder = Some((space, sentences));
+                }
+                let asked = seen.launder.as_ref().and_then(|launder| launder.asked);
+                match (asked, parts.as_slice()) {
+                    (_, ["launder", "ask", slug]) => {
+                        let named = |faction: &Faction| faction.slug() == *slug;
+                        let of = Faction::ALL.into_iter().find(named).unwrap();
+                        done.cash_requests.push((of, None));
+                    }
+                    (Some(asked), ["launder", ..] | ["withdraw-request"]) => {
+                        let (owner, asker) = (owner.name(), seen.executing.unwrap().name());
+                        let answer = match &parts[..] {
+                            ["launder", "cash", ..] => format!("{owner} agrees to spend 1 Cash."),
+                            ["launder", "decline"] => format!("{owner} declines to spend Cash."),
+                            _ => format!("{asker} withdraws its request."),
+                        };
+                        done.cash_requests.retain(|(_, answer)| answer.is_some());
+                        done.cash_requests.push((asked, Some(answer)));
+                        continue;
+                    }
+                    _ => {}
                 }
                 let steps = [
                     "train",
@@ -4413,6 +4435,12 @@ mod reader {
                 return Some(request);
             }
         }
+        if let Some((owner, None)) = done.cash_requests.last() {
+            let (asker, owner) = (executor.name(), owner.name());
+            return Some(format!(
+                "{asker} asks {owner} to spend 1 Cash for its Launder. {owner} decides."
+            ));
+        }
         if let Some([from, to]) = done.passed {
             let gained = resources(to - from);
             return Some(format!(
@@ -4436,6 +4464,10 @@ mod reader {
         }
         done.granted
             .map(|f| format!("{} grants the free Rally to {}.", executor.name(), f.name()))
+    }
+
+    fn cash_request_title(asker: Faction, owner: Faction) -> String {
+        format!("{} asks {} for Cash to Launder", asker.name(), owner.name())
     }
 
     fn pending(giver: Faction, recipient: Faction, told: &Between) -> Option<String> {
@@ -4595,6 +4627,11 @@ mod reader {
         }
         if let Some((space, _)) = &done.launder {
             due.push(format!("Launder in {space}"));
+        }
+        for (owner, answer) in &done.cash_requests {
+            if answer.is_some() {
+                due.push(cash_request_title(executor, *owner));
+            }
         }
         if let Some(free) = &done.free {
             let titles = titles(executor, free, short_refusal).into_iter();
@@ -4785,6 +4822,16 @@ mod reader {
     ) -> Check {
         let lines: Vec<&str> = article.lines.iter().map(String::as_str).collect();
         let title = article.title.as_str();
+        // `titles` checks who asked whom.
+        if let Some(asks) = title.strip_suffix(" for Cash to Launder") {
+            let answers = done.cash_requests.iter();
+            let answers = answers.filter(|(owner, _)| asks.ends_with(owner.name()));
+            let told: Vec<_> = answers.filter_map(|(_, answer)| answer.clone()).collect();
+            return match told.contains(&lines.join(" ")) {
+                true => Ok(()),
+                false => Err(format!("{lines:?} is none of {told:?}")),
+            };
+        }
         if title.starts_with("Launder in ") {
             let (_, sentences) = done.launder.as_ref().ok_or("no Launder")?;
             return same("Launder", &article.lines, sentences);

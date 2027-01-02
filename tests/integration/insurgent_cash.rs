@@ -911,7 +911,7 @@ fn a_save_reopens_at_the_question_and_one_of_format_66_is_refused_intact() {
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 66; this build reads format 69"),
+        error.contains("in format 66; this build reads format 70"),
         "{error}"
     );
     assert_eq!(files(), before);

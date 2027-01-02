@@ -671,8 +671,14 @@ fn attack_captured_cash_pays_for_launder_in_the_same_operation() {
         );
         let mut played = playing(start);
         played.play(&[open_attack, "attack:santiago"]);
-        // Before resolving Santiago, attacker holds 0 Cash so Launder is refused.
-        assert!(closed(&played, "launder").contains("holds Cash"));
+        // Before resolving Santiago the attacker owns no Cash, and could only ask Government.
+        let mut before = played.clone();
+        before.play(&["launder"]);
+        let launders = before.now().choices.iter().map(|c| c.action());
+        let launders: Vec<_> = launders
+            .filter(|action| action.starts_with("launder:"))
+            .collect();
+        assert_eq!(launders, ["launder:ask:government", "launder:back"]);
 
         // Roll (guaranteed hit), remove the Government Troop. Since only the attacker's Active
         // Guerrillas remain in Santiago, every Cash outcome hands the Cash to the attacker's
@@ -1386,7 +1392,7 @@ fn back_reports_and_saves_reopen_at_every_decision_and_refuse_format_68() {
     let before = files();
     let error = Session::open(&path, None).err().unwrap().to_string();
     assert!(
-        error.contains("in format 68; this build reads format 69"),
+        error.contains("in format 68; this build reads format 70"),
         "{error}"
     );
     assert_eq!(files(), before);

@@ -381,6 +381,11 @@ impl Moment {
         (self.actor, self.card) == (other.actor, other.card)
     }
 
+    /// The faction that is asked to spend its Cash for a Launder.
+    fn asked_for_cash(&self) -> Option<Faction> {
+        self.launder.as_ref()?.asked
+    }
+
     /// The open free Operation of a Launder, whose steps this position tells.
     fn laundering(&self) -> bool {
         self.launder
@@ -630,6 +635,11 @@ enum Item {
         space: String,
         transfer: crate::CashTransfer,
     },
+    /// What came of asking `owner` to spend its Cash for a Launder (R 2.3.6).
+    CashRequest {
+        owner: Faction,
+        status: CashRequestStatus,
+    },
     /// The Cash marker that a Launder removed, and the Cash Available before and after
     /// (R 2.3.6).
     Launder {
@@ -778,6 +788,15 @@ impl CasinoEffects {
             control: (control.0 != control.1).then_some(control),
         }
     }
+}
+
+/// What has come of a Cash request: nothing yet, or its end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CashRequestStatus {
+    Pending,
+    Agreed,
+    Declined,
+    Withdrawn,
 }
 
 /// What was asked and given between one giver and one recipient.
@@ -955,6 +974,7 @@ fn happened(before: &Moment, after: &Moment, continues: bool, items: &mut Vec<It
 
 /// Adds what one decision changed, besides going back.
 fn happened_on_the_board(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
+    cash_requested(before, after, items);
     let name = |id: &str| after.space(id).name.clone();
     let spent = |moment: &Moment| moment.launder.as_ref().is_some_and(|launder| launder.spent);
     if before.laundering()
@@ -1576,6 +1596,37 @@ fn rallied(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     }
 }
 
+fn cash_requested(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
+    let (owner, status) = match (before.asked_for_cash(), after.asked_for_cash()) {
+        (None, Some(owner)) => (owner, CashRequestStatus::Pending),
+        (Some(owner), None) if after.withdrawn_request => (owner, CashRequestStatus::Withdrawn),
+        (Some(owner), None) => {
+            let launder = after.launder.as_ref();
+            let agreed = launder.is_some_and(|launder| launder.cash.is_some());
+            let status = if agreed {
+                CashRequestStatus::Agreed
+            } else {
+                CashRequestStatus::Declined
+            };
+            (owner, status)
+        }
+        _ => return,
+    };
+    // An answer takes the place of its request, where this report tells that too.
+    if status != CashRequestStatus::Pending {
+        items.retain(|item| {
+            !matches!(
+                item,
+                Item::CashRequest {
+                    status: CashRequestStatus::Pending,
+                    ..
+                }
+            )
+        });
+    }
+    items.push(Item::CashRequest { owner, status });
+}
+
 fn transferred(before: &Moment, after: &Moment, items: &mut Vec<Item>) {
     let gather = before.executing != Some(Faction::Syndicate);
     match (before.request(), after.request()) {
@@ -1761,6 +1812,7 @@ fn spaces(items: &[Item]) -> Vec<String> {
             | Item::Pass(_)
             | Item::PaidAhead { .. }
             | Item::DeclinedPlacement(_)
+            | Item::CashRequest { .. }
             | Item::Transfers(_)
             | Item::Granted(_)
             | Item::NoRally(_) => vec![],

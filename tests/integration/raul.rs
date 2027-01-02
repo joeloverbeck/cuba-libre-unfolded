@@ -131,24 +131,16 @@ fn raul_cash_rally_recruits_four_and_reopens_before_declining_launder() {
     assert_eq!(sierra_after.control(), sierra_before.control());
     assert_eq!(HeldCash::on(&paid.spaces), cash);
 
-    // Only Government and Directorio hold Cash here, so 26July's inline Launder is refused
-    // (#807; asking another faction for its Cash stays in #808), and Finish hands off directly.
+    // Only Government and Directorio hold Cash here. 26July may ask either of them (R 2.3.6,
+    // #808), and Finish without that hands off directly.
     let launder = paid
         .choices
         .iter()
         .find(|choice| choice.action() == "launder")
         .unwrap();
-    assert!(!launder.supported);
-    assert!(
-        launder
-            .explanation
-            .contains("No 26July Guerrilla holds Cash"),
-        "{}",
-        launder.explanation
-    );
+    assert!(launder.supported, "{}", launder.explanation);
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), paid);
-    refused_action(&mut session, &path, Faction::M26, paid.revision, "launder");
     act(&mut session, "paid-rally:finish");
     let handoff = session.observe();
     assert_eq!(handoff.current_card, 22);
@@ -696,7 +688,7 @@ fn all_four_fangio_finishes_carry_state_into_raul_and_guards_preserve_the_save()
 /// On the retained unshaded Fangio / Directorio Pass route, Havana sits at Passive Support
 /// with Government Cash and Directorio remains Eligible. 26July Rally must exclude Havana
 /// (contrast Directorio rallying Havana on card 21), allow Sierra Maestra `place:4`, and
-/// offer other-faction-only `Launder · Government Cash` before handing Syndicate 2nd Eligible.
+/// offer a Launder that asks Government for its Cash before handing Syndicate 2nd Eligible.
 #[test]
 fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_launder() {
     let dir = tempfile::tempdir().unwrap();
@@ -780,18 +772,11 @@ fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_laund
         .iter()
         .find(|c| c.action() == "launder")
         .unwrap();
-    assert!(!launder.supported);
-    assert!(
-        launder
-            .explanation
-            .contains("No 26July Guerrilla holds Cash"),
-        "{}",
-        launder.explanation
-    );
+    // 26July may ask another owner (R 2.3.6, #808), and need not.
+    assert!(launder.supported, "{}", launder.explanation);
 
     let mut session = Session::open(&path, None).unwrap();
     assert_eq!(session.observe(), paid);
-    refused_action(&mut session, &path, Faction::M26, paid.revision, "launder");
 
     act(&mut session, "paid-rally:finish");
     let handoff = session.observe();

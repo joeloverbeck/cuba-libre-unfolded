@@ -391,6 +391,7 @@ const TOLD: &[&str] = &[
     "amount",
     "arithmetic",
     "articles",
+    "asked",
     "assault",
     // Construct funding and held Cash, first explored on card 17 (#525).
     "ahead",
@@ -1377,11 +1378,12 @@ pub fn later_positions() -> Vec<History> {
             "terror:finish",
         ],
     ));
-    // Government's Launder (#806) and insurgents' Launder (#807), which no position of card 17
-    // offers.
+    // Government's Launder (#806), insurgents' Launder (#807) and another faction asked for its
+    // Cash (#808), which no position of card 17 offers.
     for positions in super::government_launder::positions()
         .into_iter()
         .chain(super::insurgent_launder::positions())
+        .chain(super::launder_requests::positions())
     {
         found.extend((1..=positions.len()).map(|made| positions[..made].to_vec()));
     }
@@ -2855,6 +2857,111 @@ fn an_agent_26july_asks_the_human_and_another_seat_and_may_withdraw() {
     let seen = s.ask(json!({"op":"observe","player":syndicate}));
     assert_eq!(seen["released"][0]["label"], "Syndicate authorizes 5");
     assert_eq!(s.room.session.observe().resources, [6, 0, 5, 15]);
+}
+
+/// R 2.3.6, #808: an agent asks the human for Cash to Launder with and is told what comes of it,
+/// and an agent is asked by the human, agrees and declines. Each side is offered its own part, and
+/// the faction that asks is not asked anything again while the owner decides.
+#[test]
+fn a_person_and_an_agent_each_ask_for_cash_and_answer() {
+    // Agent 26July asks human Directorio.
+    let mut s = Sitting::starting(super::launder_requests::directorio_has_the_cash());
+    let m26 = s.seat(M26);
+    s.applied(&m26, "rally");
+    s.applied(&m26, "paid-rally:oriente:place:1");
+    s.applied(&m26, "launder");
+    let sent = s.choose_and_wait(&m26, "launder:ask:directorio");
+    assert_eq!(s.room.session.observe().owner, Directorio);
+    s.pass(60);
+    assert!(s.answer(sent).is_none(), "a withdrawal wakes nobody");
+    let view = s.observe(&m26);
+    assert_eq!(view["decision"]["yours"], false);
+    assert_eq!(actions(&view), ["withdraw-request"]);
+    let note = view["decision"]["note"].as_str().unwrap();
+    assert!(note.contains("Directorio decides"), "{note}");
+    assert!(note.contains("You may withdraw"), "{note}");
+    // The human agrees with one of two markers, and 26July chooses its free Operation.
+    s.human("launder:cash:las-villas:directorio:underground:1");
+    let told = s.answer(sent).unwrap();
+    assert_eq!(told["status"], "decision");
+    assert_eq!(told["choice"]["status"], "applied");
+    assert!(actions(&told["view"]).contains(&"march".into()));
+
+    // The same, and the human declines. The agent asks again after its next payment, and this time
+    // it withdraws the request.
+    let mut s = Sitting::starting(super::launder_requests::directorio_has_the_cash());
+    let m26 = s.seat(M26);
+    for action in ["rally", "paid-rally:oriente:place:1", "launder"] {
+        s.applied(&m26, action);
+    }
+    let sent = s.choose_and_wait(&m26, "launder:ask:directorio");
+    s.human("launder:decline");
+    let told = s.answer(sent).unwrap();
+    assert_eq!(told["status"], "decision");
+    let choices = told["view"]["choices"].as_array().unwrap();
+    let named = |c: &&Value| c["id"].as_str().unwrap().ends_with(":launder");
+    let launder = choices.iter().find(named).unwrap();
+    assert_eq!(launder["supported"], false, "{launder}");
+    s.applied(&m26, "paid-rally:camaguey-province:place:1");
+    s.applied(&m26, "launder");
+    s.applied(&m26, "launder:ask:directorio");
+    assert_eq!(s.room.session.observe().owner, Directorio);
+    let held = s.room.session.observe().cash_available;
+    s.applied(&m26, "withdraw-request");
+    assert_eq!(s.room.session.observe().owner, M26);
+    assert_eq!(s.room.session.observe().cash_available, held);
+
+    // Human 26July asks agent Directorio.
+    let mut s = Sitting::starting(super::launder_requests::directorio_has_the_cash());
+    let directorio = s.seat(Directorio);
+    let waiting = s.wait(&directorio);
+    for action in ["rally", "paid-rally:oriente:place:1", "launder"] {
+        s.human(action);
+    }
+    assert!(s.answer(waiting).is_none(), "nothing is asked yet");
+    s.human("launder:ask:directorio");
+    let told = s.answer(waiting).unwrap();
+    assert_eq!(told["status"], "decision");
+    let view = &told["view"];
+    assert_eq!(view["decision"]["yours"], true);
+    let note = view["decision"]["note"].as_str().unwrap();
+    assert!(note.contains("26July asks you to spend 1"), "{note}");
+    let own = |view: &Value| -> Vec<String> {
+        let all = actions(view).into_iter();
+        all.filter(|action| !action.starts_with("cash-transfer:"))
+            .collect()
+    };
+    assert_eq!(
+        own(view),
+        [
+            "launder:cash:las-villas:directorio:underground:1",
+            "launder:cash:camaguey-province:directorio:underground:1",
+            "launder:decline",
+        ]
+    );
+    let withdrawal = s.choice(&directorio, "withdraw-request");
+    s.refused(withdrawal);
+    s.applied(&directorio, "launder:decline");
+    assert_eq!(own(&s.observe(&directorio)), [""; 0]);
+    let table = s.room.session.observe();
+    assert_eq!(table.owner, M26);
+    // The human cannot ask it the same thing again on this decision.
+    let asks = |s: &Sitting| {
+        let choices = s.room.session.observe().choices.into_iter();
+        let mut open = choices.filter(|c| c.supported);
+        open.any(|c| c.action() == "launder" || c.action().starts_with("launder:ask:"))
+    };
+    assert!(!asks(&s));
+    // After the next payment it can, and this time Directorio agrees.
+    s.human("paid-rally:camaguey-province:place:1");
+    s.human("launder");
+    s.human("launder:ask:directorio");
+    s.applied(
+        &directorio,
+        "launder:cash:camaguey-province:directorio:underground:1",
+    );
+    s.human("march");
+    assert_eq!(s.room.session.observe().cash_available, 1);
 }
 
 /// The seat is offered what the table offers, each choice playable or refused alike.

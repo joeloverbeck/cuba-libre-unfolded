@@ -352,6 +352,27 @@ impl Decision {
                 }
             }
             Stands::Open
+                if let Some(launder) = &seen.launder
+                    && let Some(asked) = launder.asked =>
+            {
+                let asker = launder.faction.name();
+                if yours {
+                    format!(
+                        "{asker} asks you to spend 1 of your Cash markers for its Launder: choose which, or decline. It leaves with the first effect of {asker}'s free Limited Operation. A request binds no one (R 1.5.1, 2.3.6)."
+                    )
+                } else {
+                    let withdraws = if faction == launder.faction {
+                        " You may withdraw the request."
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "{} decides whether to spend 1 of its Cash markers for {asker}'s Launder (R 2.3.6).{withdraws}",
+                        asked.name()
+                    )
+                }
+            }
+            Stands::Open
                 if yours
                     && seen.executing.is_none()
                     && let Some(next) = &seen.next =>

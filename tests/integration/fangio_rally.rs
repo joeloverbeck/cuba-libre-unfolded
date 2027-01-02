@@ -247,7 +247,15 @@ fn both_fangio_event_endings_offer_rally_and_apply_live_havana_and_camaguey_rule
         .filter(|c| c.space() == Some("havana"))
         .map(|c| (c.action(), c.supported))
         .collect();
-    assert_eq!(havana_choices, [("paid-rally:havana:place:1", true)]);
+    // Government holds Cash there, which Directorio may ask for (R 2.3.6, #808), so Directorio may
+    // pay for Havana before a Launder and Rally there after it.
+    assert_eq!(
+        havana_choices,
+        [
+            ("paid-rally:havana:place:1", true),
+            ("launder:rally:havana", true)
+        ]
+    );
     assert_eq!(
         space_reason(&open, "havana"),
         "Rally costs 1 Resource (R 3.3.1)."
@@ -340,27 +348,20 @@ fn both_fangio_event_endings_offer_rally_and_apply_live_havana_and_camaguey_rule
             .is_err()
     );
     assert_eq!(std::fs::read(&unshaded_path).unwrap(), saved_after_havana);
-    // R 2.3.6 Launder (#436): Government holds 1 Cash in Havana (other-faction Cash only), so
-    // Finish Rally closes the payment step and opens pending Launder before Eligibility adjusts.
     let finish = after_havana
         .choices
         .iter()
         .find(|c| c.action() == "paid-rally:finish")
         .expect("Finish Rally offered");
     assert!(finish.supported);
-    // Only Government holds Cash here, so Directorio's own-Cash Launder is refused (#807;
-    // asking another faction for its Cash stays in #808), and Finish settles card 21 directly.
+    // Only Government holds Cash here. Directorio may ask for it (R 2.3.6, #808), and Finish
+    // settles card 21 directly without that.
     let launder = after_havana
         .choices
         .iter()
         .find(|c| c.action() == "launder")
         .expect("inline Launder row listed");
-    assert!(!launder.supported);
-    assert!(
-        launder
-            .explanation
-            .contains("No Directorio Guerrilla holds Cash")
-    );
+    assert!(launder.supported, "{}", launder.explanation);
     act(&mut unshaded, "paid-rally:finish");
     let unshaded_done = unshaded.observe();
     assert_eq!(
@@ -1668,8 +1669,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
 ///    Directorio opens Rally, voluntarily removes its Havana Cash holder and transfers Cash
 ///    to Syndicate's Havana Guerrilla, pays Camagüey Province (`place:2` -> 6 local, 9 Available,
 ///    3 Resources, Directorio Control), and commits `paid-rally:finish`. Before finishing, inline
-///    `launder` reflects the live custody change (unsupported because Directorio owns no Cash;
-///    other-faction Cash stays in #808), and `paid-rally:finish` settles card 21 once while
+///    `launder` reflects the live custody change (Directorio owns no Cash and may ask Government
+///    or Syndicate for theirs, #808), and `paid-rally:finish` settles card 21 once while
 ///    preserving both transferred Cash markers with their new owners (`cash_available == 2`),
 ///    emitting one completed Rally report and reopening cleanly.
 /// 2. Played own-only shaded *Fangio* position (only Directorio holds 1 Cash in Havana,
@@ -1677,8 +1678,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
 ///    Province pays `place:2`, inline `launder` is refused, and `paid-rally:finish` settles
 ///    card 21 directly.
 /// 3. Played Havana Base exchange route (only Directorio holds 1 Cash in Havana): Base exchange
-///    moves Directorio's Cash to Government Police, inline `launder` is refused (Directorio owns
-///    no Cash), and `paid-rally:finish` preserves Government's Police Cash and settles card 21.
+///    moves Directorio's Cash to Government Police, inline `launder` is offered (Directorio may ask
+///    Government for it), and `paid-rally:finish` preserves Government's Police Cash and settles card 21.
 #[test]
 fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     use cuba_libre_unfolded::HeldCash;
@@ -1687,7 +1688,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     let dir = tempfile::tempdir().unwrap();
 
     // Route A: Accepted shaded Fangio -> transfer Directorio's Havana Cash to Syndicate ->
-    // Camagüey place:2 -> inline Launder refused (Directorio owns no Cash) -> Finish Rally.
+    // Camagüey place:2 -> inline Launder may ask Government or Syndicate -> Finish Rally.
     let route_a_path = dir.path().join("custody-to-syndicate-launder.json");
     let mut a = accepted_card_21_opening(&route_a_path);
     for action in [
@@ -1745,18 +1746,29 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     );
 
     // After transferring Directorio's Cash to Syndicate, Directorio no longer owns Cash on the
-    // map, so inline Launder is refused (#807; #808 adds asking other factions), and Finish
-    // settles card 21 directly while retaining Government + Syndicate Cash.
+    // map. It may ask either owner for a marker (R 2.3.6, #808), and Finish without that settles
+    // card 21 directly while retaining Government + Syndicate Cash.
     let launder_a = before_finish
         .choices
         .iter()
         .find(|c| c.action() == "launder")
         .expect("inline Launder listed");
-    assert!(!launder_a.supported);
-    assert!(
-        launder_a
-            .explanation
-            .contains("No Directorio Guerrilla holds Cash")
+    assert!(launder_a.supported, "{}", launder_a.explanation);
+    let mut asking = a.game().clone();
+    super::explore::choose(&mut asking, "launder");
+    let asking = asking.observe();
+    let supported = asking.choices.iter().filter(|c| c.supported);
+    let launders: Vec<_> = supported
+        .map(|c| c.action())
+        .filter(|action| action.starts_with("launder:"))
+        .collect();
+    assert_eq!(
+        launders,
+        [
+            "launder:ask:government",
+            "launder:ask:syndicate",
+            "launder:back"
+        ]
     );
 
     // Seat views match live ownership and Cash-transfer visibility before Finish.
@@ -1912,7 +1924,7 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
     );
 
     // Route C: Played Havana Base exchange transferring Directorio's sole Cash to Government
-    // Police -> inline Launder closes (no own Cash), and Finish settles card 21 directly.
+    // Police -> only Government can be asked for its Cash, and Finish settles card 21 directly.
     let route_c_path = dir.path().join("exchange-to-gov-launder.json");
     let mut c = havana_tie(&route_c_path);
     for action in [
@@ -1935,13 +1947,17 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
         act(&mut c, action);
     }
     let after_exchange_c = c.observe();
-    assert!(after_exchange_c.choices.iter().any(|ch| {
-        ch.action() == "launder"
-            && !ch.supported
-            && ch
-                .explanation
-                .contains("No Directorio Guerrilla holds Cash")
-    }));
+    let owners: Vec<_> = HeldCash::on(&after_exchange_c.spaces)
+        .into_iter()
+        .map(|held| held.owner)
+        .collect();
+    assert_eq!(owners, [Government]);
+    let launder_c = after_exchange_c.choices.iter();
+    assert!(
+        launder_c
+            .into_iter()
+            .any(|c| c.action() == "launder" && c.supported)
+    );
     act(&mut c, "paid-rally:finish");
     let settled_c = c.observe();
     assert_eq!(settled_c.cash_available, 3);

@@ -42,7 +42,7 @@ use unfolded_record_replacement::{
 /// About 4 MiB, far above a full game; a save at the limit is refused plainly.
 const LIMIT: u64 = 4 * 1024 * 1024;
 /// The save's shape. It changes whenever what a save holds changes shape.
-const FORMAT: &str = "69";
+const FORMAT: &str = "70";
 /// Marks a refusal of the recorded start, before replay.
 const START: &str = "cuba-start:";
 /// Marks a refusal from exact-replay admission.

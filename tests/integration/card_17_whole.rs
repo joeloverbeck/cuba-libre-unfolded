@@ -29,8 +29,8 @@
 use super::{
     card_17_advance::{advance_to_pact, eligible_after, pact_roles},
     card_17_legal::{
-        Compared, asks_for_cash, compare, follows, launder_menu, legal_menu, train_waits,
-        unresolved, unresolved_price,
+        Compared, asks_for_cash, cash_piece, compare, follows, launder_menu, legal_menu,
+        may_launder, train_waits, unresolved, unresolved_price,
     },
     card_17_worked::FREE_FLIP,
     cash_holders::cash_faults,
@@ -722,7 +722,8 @@ const NO_LAUNDER: &str = "R 2.3.6: only Profit puts Cash on the map, Syndicate a
 /// What a faction's Launder adds to the Operation that it interrupts (R 2.3.6): the free one of
 /// any of its legal types (R 2.3.5; Construct is never free, R 3.3.5), and a payment that comes
 /// before it while what it pays for comes after (Attack pays for its space before rolling or
-/// Ambush directly, so it has no separate pay-ahead step). No position of card 17 has one.
+/// Ambush directly, so it has no separate pay-ahead step). The marker may be another faction's,
+/// which answers for it. No position of card 17 has one.
 fn launders_for(faction: Faction, operation: &str) -> Vec<&'static str> {
     let mut parts: Vec<&'static str> = match faction {
         Government => vec![
@@ -746,9 +747,14 @@ fn launders_for(faction: Faction, operation: &str) -> Vec<&'static str> {
     if operation != "Attack" {
         parts.push(PAYS_AHEAD);
     }
+    parts.extend(CASH_REQUESTS);
     parts
 }
-const PAYS_AHEAD: &str = "pays, launders and resolves what it paid for";
+pub(super) const PAYS_AHEAD: &str = "pays, launders and resolves what it paid for";
+pub(super) const CASH_REQUESTS: [&str; 3] = [CASH_SPENT, CASH_DECLINED, CASH_WITHDRAWN];
+pub(super) const CASH_SPENT: &str = "launders with the Cash of a faction that it asked";
+pub(super) const CASH_DECLINED: &str = "asks for Cash to launder and is declined";
+pub(super) const CASH_WITHDRAWN: &str = "asks for Cash to launder and withdraws that";
 
 /// The positions that a table is about: over the whole deck, none of card 17's closes a cell.
 #[derive(Clone, Copy, PartialEq)]
@@ -955,6 +961,9 @@ pub(super) struct Turn {
     pub(super) free: bool,
     /// Whether it has used Launder.
     pub(super) laundered: bool,
+    /// The factions that it has asked for Cash to launder since it last paid for or resolved
+    /// something and Resources last moved (local policy, #808).
+    pub(super) asked_for_cash: Vec<Faction>,
     /// What it has paid for and not resolved: a space's id, or its name for a whole Operation.
     pub(super) ahead: Option<String>,
 }
@@ -967,6 +976,25 @@ pub(super) enum Side {
 }
 
 impl Turn {
+    /// The moves that it plans out of a space are planned again where a decision that interrupts
+    /// it changes the pieces or the faction's own Cash there (local policy, #806, #808).
+    fn plans_again(&mut self, before: &Observation, after: &Observation) {
+        let own_cash = |space: &Space| -> Vec<_> {
+            let held = space.cash.iter().cloned();
+            held.filter(|holder| holder.faction == self.actor).collect()
+        };
+        let changed: BTreeSet<&str> = (before.spaces.iter().zip(&after.spaces))
+            .filter(|(was, is)| was.pieces != is.pieces || own_cash(was) != own_cash(is))
+            .map(|(was, _)| was.id.as_str())
+            .collect();
+        self.groups
+            .retain(|(from, _)| !changed.contains(from.as_str()));
+        if changed.contains(self.origin.as_str()) && !self.destination.is_empty() {
+            self.origin.clear();
+            self.destination.clear();
+        }
+    }
+
     fn new(actor: Faction, role: Role, name: String) -> Self {
         Self {
             actor,
@@ -991,6 +1019,7 @@ impl Turn {
             cells: vec![],
             free: false,
             laundered: false,
+            asked_for_cash: vec![],
             ahead: None,
         }
     }
@@ -1597,6 +1626,8 @@ pub(super) struct Reader {
     pub(super) role: Role,
     /// The faction asked for Resources, while its answer is owed (R 1.5.1).
     asked: Option<Faction>,
+    /// The faction asked for Cash to launder, while its answer is owed (R 2.3.6).
+    cash_asked: Option<Faction>,
     offered: BTreeSet<Cell>,
     pub(super) played: BTreeSet<Cell>,
     waits: BTreeSet<Wait>,
@@ -1668,6 +1699,7 @@ impl Reader {
             interrupted: None,
             role: First,
             asked: None,
+            cash_asked: None,
             offered: BTreeSet::new(),
             played: BTreeSet::new(),
             waits: BTreeSet::new(),
@@ -1767,7 +1799,8 @@ impl Reader {
         match &self.turn {
             Some(turn) => compare(turn, view),
             None if self.interrupted.is_some() => {
-                vec![launder_menu(self.interrupted.as_ref().unwrap().actor, view)]
+                let turn = self.interrupted.as_ref().unwrap();
+                vec![launder_menu(turn, self.cash_asked, view)]
             }
             None => {
                 let next = self.order[self.record.len()];
@@ -1896,6 +1929,31 @@ impl Reader {
 
     /// Reads the decision `action`, made at `before` with the result `after`.
     pub(super) fn decides(&mut self, before: &Observation, action: &str, after: &Observation) {
+        // Where its Operation stands: what it has paid for, resolved and changed.
+        let stands = |reader: &Self, view: &Observation| {
+            let turn = reader.interrupted.as_ref().or(reader.turn.as_ref())?;
+            let board = view.spaces.iter().map(|s| (s.pieces.clone(), s.support));
+            let board: Vec<_> = board.collect();
+            Some((turn.paid, turn.ahead.clone(), view.resources, board))
+        };
+        let was = stands(self, before);
+        self.follows(before, action, after);
+        // Giving up its own pieces is no step of an Operation (R 1.4.1).
+        let gives_up = ["remove:", "close-casino:"];
+        let gives_up = gives_up.iter().any(|by| action.starts_with(by));
+        // An Attack that misses is resolved, as is an Activation of nothing. Neither changes the map.
+        let resolves = ["attack:roll", "sweep:activate:", "garrison:activate:"];
+        let resolves = resolves.iter().any(|by| action.starts_with(by));
+        let goes_on = resolves || was != stands(self, after);
+        if !gives_up
+            && goes_on
+            && let Some(turn) = self.interrupted.as_mut().or(self.turn.as_mut())
+        {
+            turn.asked_for_cash.clear();
+        }
+    }
+
+    fn follows(&mut self, before: &Observation, action: &str, after: &Observation) {
         let actor = before
             .choices
             .iter()
@@ -2174,24 +2232,7 @@ impl Reader {
             turn.entered.extend(groups.into_iter().map(|(_, to)| to));
         }
         if let Some(interrupted) = &mut self.interrupted {
-            let changed: BTreeSet<&str> = before
-                .spaces
-                .iter()
-                .zip(&after.spaces)
-                .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
-                .map(|(was, _)| was.id.as_str())
-                .collect();
-            if !changed.is_empty() {
-                interrupted
-                    .groups
-                    .retain(|(o, _)| !changed.contains(o.as_str()));
-                if changed.contains(interrupted.origin.as_str())
-                    && !interrupted.destination.is_empty()
-                {
-                    interrupted.origin.clear();
-                    interrupted.destination.clear();
-                }
-            }
+            interrupted.plans_again(before, after);
         }
         if selects {
             // Selected pieces are committed together: keep what they will play.
@@ -2259,9 +2300,42 @@ impl Reader {
         } else if self.turn.is_none() && self.interrupted.is_some() {
             match action {
                 "launder:back" => self.turn = self.interrupted.take(),
-                // Cash moves at any time (R 4.5.2).
-                _ if action.starts_with("launder:cash:")
-                    || action.starts_with("cash-transfer:") => {}
+                "launder:decline" | "withdraw-request" => {
+                    let answer = match action {
+                        "launder:decline" => CASH_DECLINED,
+                        _ => CASH_WITHDRAWN,
+                    };
+                    self.cash_asked = None;
+                    let turn = self.interrupted.as_mut().unwrap();
+                    turn.cells.push(turn.part(turn.actor, answer));
+                    // It goes on with its Operation where no Cash is left to choose or ask for.
+                    if !may_launder(turn, after) {
+                        self.turn = self.interrupted.take();
+                    }
+                }
+                _ if let Some(asked) = action.strip_prefix("launder:ask:") => {
+                    let named = |faction: &Faction| faction.slug() == asked;
+                    self.cash_asked = Faction::ALL.into_iter().find(named);
+                    let turn = self.interrupted.as_mut().unwrap();
+                    turn.asked_for_cash.extend(self.cash_asked);
+                }
+                _ if let Some(marker) = action.strip_prefix("launder:cash:") => {
+                    self.cash_asked = None;
+                    let chosen = after.launder.as_ref().and_then(|l| l.cash.as_ref());
+                    let name = chosen.map(|cash| {
+                        let (from, held) = (&cash.from, cash.from.holder.unwrap_or(0));
+                        let piece = cash_piece(from.kind, from.state);
+                        format!("{}:{}:{piece}:{held}", from.space, from.faction.slug())
+                    });
+                    if name.as_deref() != Some(marker) {
+                        self.fault(Rule::Conserved, format!("{action} spends {chosen:?}"));
+                    }
+                }
+                // Cash moves at any time (R 4.5.2), and a group is planned by the Cash it carries.
+                _ if action.starts_with("cash-transfer:") => {
+                    let interrupted = self.interrupted.as_mut().unwrap();
+                    interrupted.plans_again(before, after);
+                }
                 _ => match menu(AfterOperation, action) {
                     Ok(name) => {
                         let actor = self.interrupted.as_ref().unwrap().actor;
@@ -2289,24 +2363,15 @@ impl Reader {
             if let Some(name) = played {
                 let mut turn = self.interrupted.take().expect("a Launder interrupts one");
                 if commits_march {
-                    let changed: BTreeSet<&str> = before
-                        .spaces
-                        .iter()
-                        .zip(&after.spaces)
-                        .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
-                        .map(|(was, _)| was.id.as_str())
-                        .collect();
-                    if !changed.is_empty() {
-                        turn.groups.retain(|(o, _)| !changed.contains(o.as_str()));
-                        if changed.contains(turn.origin.as_str()) && !turn.destination.is_empty() {
-                            turn.origin.clear();
-                            turn.destination.clear();
-                        }
-                    }
+                    turn.plans_again(before, after);
                 }
                 let actor = turn.actor;
                 let part = format!("launders a free {name}");
                 turn.cells.push(turn.part(actor, &part));
+                let paying = before.launder.as_ref().and_then(|l| l.cash.as_ref());
+                if paying.is_some_and(|cash| cash.from.faction != actor) {
+                    turn.cells.push(turn.part(actor, CASH_SPENT));
+                }
                 turn.laundered = true;
                 self.turn = Some(turn);
             }

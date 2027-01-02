@@ -643,6 +643,7 @@ impl Game {
     pub(super) fn assault_preview(&self, after: &Game, action: &str) -> Option<AssaultPreview> {
         let space =
             payment_action(action).and_then(|id| self.spaces.iter().find(|s| s.id == id))?;
+        let space = &self.effective_space(space);
         let plan = plans(space)
             .into_iter()
             .find(|plan| plan.action == action)?;
@@ -781,10 +782,11 @@ impl Game {
             .filter(|space| assault.ahead.as_ref().is_none_or(|ahead| *ahead == space.id))
             .flat_map(|space| {
                 let launder = self.launder_before_assault(space, cost);
-                let arithmetic = capacity(space).1;
-                plans(space).into_iter().map(move |plan| {
+                let space = self.effective_space(space);
+                let arithmetic = capacity(&space).1;
+                plans(&space).into_iter().map(move |plan| {
                     let effect = plan.detail.effect(false);
-                    let has_cash = plan.cash_held(space) > 0;
+                    let has_cash = plan.cash_held(&space) > 0;
                     let cash_note = if has_cash { cash::SEIZE_CASH_NOTE } else { "" };
                     let explanation = if funded {
                         format!(

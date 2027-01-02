@@ -815,7 +815,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
     let launder = |choice: &Choice| choice.action().starts_with("launder:");
     let head = |choice: &Choice| -> (String, String) {
         if launder(choice) {
-            let (head, kind) = head_and_pick(choice, "Launder");
+            // The row that pays first says Launder itself.
+            let pays = !choice.action().starts_with(crate::game::launder::CASH);
+            let (head, kind) = head_and_pick(choice, if pays { "" } else { "Launder" });
             // The popover's title is the space.
             let here = format!(" in {}", place.name);
             (head.strip_suffix(&here).unwrap_or(&head).into(), kind)

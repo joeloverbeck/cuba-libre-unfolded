@@ -490,6 +490,7 @@ fn every_result_is_offered_once_in_played_games() {
     let mut extra: Vec<Game> = super::government_launder::positions()
         .into_iter()
         .chain(super::insurgent_launder::positions())
+        .chain(super::launder_requests::positions())
         .flatten()
         .collect();
     for seed in 0..8u64 {

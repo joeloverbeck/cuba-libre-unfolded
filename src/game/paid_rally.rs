@@ -1243,16 +1243,10 @@ pub(crate) mod tests {
         );
         assert_eq!(branch.cash_available(), 3);
         assert_eq!(branch.cash_violation(), None);
-        // Only Government holds Cash now, so 26July's own-Cash Launder is refused (#807;
-        // asking another faction for its Cash stays in #808).
+        // Only Government holds Cash now, and 26July may ask it for that (R 2.3.6, #808).
         let other_only = branch.observe();
-        assert!(other_only.choices.iter().any(|choice| {
-            choice.action() == launder::OPEN
-                && !choice.supported
-                && choice
-                    .explanation
-                    .contains("No 26July Guerrilla holds Cash")
-        }));
+        let mut open = other_only.choices.iter().filter(|c| c.supported);
+        assert!(open.any(|choice| choice.action() == launder::OPEN));
         branch.apply(FINISH).unwrap();
 
         let mut removed_to_available = game;
@@ -2577,8 +2571,8 @@ pub(crate) mod tests {
 
     /// Rule-fixture verification of all 6 R 2.3.6 inline Launder evaluation cases in paid Rally:
     /// 1. Own-faction Cash only -> inline `launder` supported after paying; Finish settles directly
-    /// 2. Other-faction Cash only -> inline `launder` refused (own Cash only in #807; #808 adds other)
-    /// 3. Both own + other faction Cash -> inline `launder` supported (uses own Cash)
+    /// 2. Other-faction Cash only -> inline `launder` supported (asks for it, #808)
+    /// 3. Both own + other faction Cash -> inline `launder` supported (uses own Cash or asks)
     /// 4. No held Cash -> inline `launder` refused; direct finish
     /// 5. Zero payments with own Cash -> `launder` refused as PayFirst; Finish refused (#563)
     /// 6. Paid no-effect (`place:0` and `flip:0`) with own Cash -> inline `launder` supported
@@ -2614,7 +2608,7 @@ pub(crate) mod tests {
             assert_eq!(done.cash_available, CASH_MARKERS - 1);
         }
 
-        // Case 2: Other-faction Cash only (Government holds Cash in Havana) -> refused in #807.
+        // Case 2: Other-faction Cash only (Government holds Cash in Havana).
         {
             let mut game = camaguey_rally();
             let idx = havana_idx(&game);
@@ -2631,13 +2625,13 @@ pub(crate) mod tests {
                 .iter()
                 .find(|c| c.action() == launder::OPEN)
                 .expect("Launder row listed");
-            assert!(!launder.supported);
-            assert_eq!(launder.refusal, Some(Refusal::Rules));
-            assert!(
-                launder
-                    .explanation
-                    .contains("No Directorio Guerrilla holds Cash")
-            );
+            assert!(launder.supported, "{}", launder.explanation);
+            let mut asking = game.clone();
+            asking.apply(launder::OPEN).unwrap();
+            let asked = asking.observe();
+            let asks = asked.choices.iter().map(Choice::action);
+            let asks: Vec<_> = asks.filter(|a| a.starts_with(launder::ASK)).collect();
+            assert_eq!(asks, ["launder:ask:government"]);
             game.apply(FINISH).unwrap();
             assert_eq!(game.observe().cash_available, CASH_MARKERS - 1);
             assert!(game.observe().eligibility.next_card.is_some());

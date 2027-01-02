@@ -8,7 +8,7 @@
 use super::*;
 use air_strike::AirStrike;
 use infiltrate::Infiltrate;
-use launder::{Launder, LaunderedCash};
+use launder::{CashRequests, Launder, LaunderedCash};
 use reprisal::Reprisal;
 use subvert::Subvert;
 use transport::Transport;
@@ -49,6 +49,9 @@ pub(super) struct OperationInProgress {
     /// Its Launder, from its opening (R 2.3.6).
     #[serde(deserialize_with = "Option::deserialize")]
     launder: Option<Launder>,
+    /// The factions last asked for Cash to Launder with (#808).
+    #[serde(deserialize_with = "Option::deserialize")]
+    cash_requests: Option<CashRequests>,
 }
 
 /// How far an Operation has gone, in its own terms.
@@ -157,6 +160,10 @@ impl OperationInProgress {
         self.activity_after = Some(progress);
     }
 
+    pub(super) fn cash_requests(&self) -> Option<&CashRequests> {
+        self.cash_requests.as_ref()
+    }
+
     pub(super) fn paid(&self) -> u8 {
         self.paid
     }
@@ -181,7 +188,7 @@ impl OperationInProgress {
     ) -> impl Iterator<Item = &mut Vec<u8>> {
         let (faction, kind, state) = piece;
         let (garrison, sweep, march) = match &mut self.steps {
-            Steps::Garrison(garrison) => (
+            Steps::Garrison(garrison) if faction == Faction::Government => (
                 garrison.moves.as_mut_slice(),
                 Default::default(),
                 Default::default(),
@@ -332,6 +339,7 @@ impl Operations {
             activity: None,
             activity_after: None,
             launder: None,
+            cash_requests: None,
         };
         debug_assert!(
             self.waiting().is_none()
@@ -500,6 +508,19 @@ impl Operations {
         let operation = self.current_mut().expect("an Operation pays");
         operation.paid += cost;
         resources[operation.faction().index()] -= cost;
+    }
+
+    pub(super) fn set_cash_requests(&mut self, requests: CashRequests) {
+        self.current_mut()
+            .expect("an Operation is in progress")
+            .cash_requests = Some(requests);
+    }
+
+    /// Resources moved, so every owner of Cash can be asked again (local policy, #808).
+    pub(super) fn reopen_cash_requests(&mut self) {
+        for operation in &mut self.0 {
+            operation.cash_requests = None;
+        }
     }
 
     /// Opens, changes or closes the Launder of the Operation in progress.
