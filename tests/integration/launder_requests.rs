@@ -751,6 +751,17 @@ fn a_save_reopens_while_the_owner_is_asked_and_format_69_is_refused() {
         session = Session::open(&path, None).unwrap();
         assert_eq!(session.game(), &game, "after {action}");
         assert_eq!(session.observe(), seen, "after {action}");
+        // Each sentence has its stop, which follows the rule that it cites.
+        for choice in seen
+            .choices
+            .iter()
+            .filter(|c| c.action().contains("launder"))
+        {
+            let words = choice.explanation.to_string();
+            let mut joins = words.split(") ").skip(1);
+            let runs_on = joins.any(|next| next.starts_with(char::is_uppercase));
+            assert!(!runs_on, "{}: {words}", choice.action());
+        }
         let asks = seen.launder.as_ref().and_then(|launder| launder.asked);
         if asks.is_some() {
             assert_eq!((asks, seen.owner), (Some(Directorio), Directorio));

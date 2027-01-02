@@ -347,7 +347,7 @@ impl Game {
         };
         [
             format!(
-                "{remove} to play an additional, free Limited Operation now. {} then goes on where it stopped",
+                "{remove} to play an additional, free Limited Operation now. {} then goes on where it stopped.",
                 operation.operation().name()
             ),
             "No Special Activity can be used on this card afterwards.".into(),
@@ -357,7 +357,7 @@ impl Game {
     /// The same, as the rule note of a commit that pays first ([`Self::launder_pays`]): its list
     /// names only the payment.
     pub(super) fn launder_note(&self) -> String {
-        self.launder_does(true).join(". ")
+        self.launder_does(true).join(" ")
     }
 
     /// What a Launder does, and what it first pays and for what.
@@ -644,12 +644,12 @@ impl Game {
         let asked = self.asked_already(owner);
         let (cash, spaces) = self.cash_holdings_of(owner);
         let said = if asked {
-            Said::words(format!("{name} was asked at this point already"))
+            Said::words(format!("{name} was asked at this point already."))
                 .cites()
                 .then(format!("{}.", self.may_ask_again("It")))
         } else {
             Said::words(format!(
-                "{name} owns {} in {}. It chooses a marker to remove for this Launder, or declines, which costs nothing",
+                "{name} owns {} in {}. It chooses a marker to remove for this Launder, or declines, which costs nothing.",
                 cash::cash_words(cash),
                 said::and_list(&spaces)
             ))
@@ -681,7 +681,7 @@ impl Game {
                 true,
                 ASK_RULE,
                 Said::words(format!(
-                    "{} keeps its Cash, and {asker} goes on with {name}: a request binds no one",
+                    "{} keeps its Cash, and {asker} goes on with {name}: a request binds no one.",
                     asked.name()
                 ))
                 .cites(),
@@ -776,7 +776,7 @@ impl Game {
                 true,
                 LAUNDER_RULE,
                 Said::words(format!(
-                    "1 Cash of this piece pays for {}free Limited Operation. It leaves {} with that Operation's first effect",
+                    "1 Cash of this piece pays for {}free Limited Operation. It leaves {} with that Operation's first effect.",
                     if pays.is_empty() { "the " } else { &pays },
                     space.name
                 ))
