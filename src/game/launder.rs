@@ -6,6 +6,9 @@
 //! Government, #807 for the insurgents). Its first Operation waits below the free one in
 //! [`Operations`](super::operation::Operations) and goes on where it stopped. The marker stays
 //! where it is until the free Operation's first effect, so the faction may go back until then.
+//!
+//! Instead of its own marker, the faction may ask another for one of its (#808). The asked
+//! faction then decides: it chooses the marker, or declines.
 use super::*;
 
 /// The rules a Launder falls under: Launder after an Operation without a Special Activity
@@ -13,6 +16,8 @@ use super::*;
 const LAUNDER_RULE: &str = "R 2.3.6, 4.5.2";
 const BACK_RULE: &str = "R 2.3.6 · local policy";
 const POLICY: &str = "local policy, #806, #807";
+const ASK_RULE: &str = "R 1.5.1, 2.3.6, 4.5.2";
+const ASK_POLICY: &str = "local policy, #808";
 
 /// Opens a faction's Launder in its Operation.
 pub(crate) const OPEN: &str = "launder";
@@ -30,8 +35,12 @@ pub(crate) const TERROR: &str = "launder:terror:";
 pub(crate) const CONSTRUCT: &str = "launder:construct:";
 /// Closes Launder again, before the free Operation is chosen.
 pub(crate) const BACK: &str = "launder:back";
-/// `launder:cash:<space>:<holder>`: the piece whose Cash pays for it.
+/// `launder:cash:<space>:<holder>`: the piece whose Cash pays for it, chosen by its owner.
 pub(crate) const CASH: &str = "launder:cash:";
+/// `launder:ask:<faction>`: asks that faction to spend a marker of its own.
+pub(crate) const ASK: &str = "launder:ask:";
+/// The asked faction's answer that it spends none.
+pub(crate) const DECLINE: &str = "launder:decline";
 
 /// The prefixes of map-space choices that pay for one space ahead of a Launder.
 pub(super) const PAY_AHEAD_PREFIXES: [&str; 4] = [ASSAULT, RALLY, TERROR, CONSTRUCT];
@@ -47,8 +56,10 @@ pub(crate) fn pays_ahead(action: &str) -> bool {
 /// The Launder of an Operation, as far as it has gone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Launder {
-    /// Its faction chooses which of its Cash markers leaves.
+    /// Its faction chooses which of its Cash markers leaves, or which faction to ask for one.
     ChoosingCash,
+    /// This other faction chooses which of its own Cash markers leaves, or declines.
+    Asking(Faction),
     /// The marker is chosen and still on the map. The free Operation is being chosen, or is
     /// open and has had no effect yet.
     Chosen(LaunderedCash),
@@ -65,10 +76,22 @@ pub struct LaunderedCash {
     pub held: u8,
 }
 
+/// The factions asked for Cash at one point of an Operation. None is asked there a second time,
+/// whatever it answered: only once the Operation goes on or Resources move (local policy, #808).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CashRequests {
+    progress: OperationProgress,
+    resources: [u8; 4],
+    asked: Vec<Faction>,
+}
+
 /// What a Launder is at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum LaunderPhase {
     ChoosingCash,
+    /// Another faction decides whether to spend its Cash.
+    Asking,
     ChoosingOperation,
     /// The free Operation is open.
     Playing,
@@ -84,7 +107,10 @@ pub struct LaunderView {
     /// The Operation that it interrupts.
     pub operation: Operation,
     pub phase: LaunderPhase,
-    /// The marker that pays for it, once chosen.
+    /// The faction that decides whether to spend its Cash, while it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Faction>,
+    /// The marker that pays for it, once chosen, of whichever faction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cash: Option<LaunderedCash>,
     /// Whether that marker has left the map, which it does with the free Operation's first
@@ -104,11 +130,11 @@ impl LaunderView {
         self.phase == LaunderPhase::Playing
     }
 
-    /// Whether its faction chooses the marker or the free Operation.
+    /// Whether the marker or the free Operation is being chosen.
     pub fn choosing(&self) -> bool {
         matches!(
             self.phase,
-            LaunderPhase::ChoosingCash | LaunderPhase::ChoosingOperation
+            LaunderPhase::ChoosingCash | LaunderPhase::Asking | LaunderPhase::ChoosingOperation
         )
     }
 }
@@ -146,14 +172,14 @@ impl LaunderedCash {
 }
 
 impl Launder {
-    /// Whether its faction still chooses the marker or the free Operation.
+    /// Whether the marker or the free Operation is still being chosen.
     fn choosing(&self) -> bool {
         !matches!(self, Self::Spent(_))
     }
 
     fn cash(&self) -> Option<&LaunderedCash> {
         match self {
-            Self::ChoosingCash => None,
+            Self::ChoosingCash | Self::Asking(_) => None,
             Self::Chosen(cash) | Self::Spent(cash) => Some(cash),
         }
     }
@@ -172,7 +198,15 @@ impl Operations {
         let interrupted = self.waiting().or(self.current())?;
         match interrupted.launder()? {
             Launder::Chosen(cash) => Some(cash),
-            Launder::ChoosingCash | Launder::Spent(_) => None,
+            Launder::ChoosingCash | Launder::Asking(_) | Launder::Spent(_) => None,
+        }
+    }
+
+    /// The faction that is asked to spend its Cash for an open Launder.
+    pub(super) fn asked_for_cash(&self) -> Option<Faction> {
+        match self.open_launder()? {
+            Launder::Asking(asked) => Some(*asked),
+            _ => None,
         }
     }
 
@@ -196,9 +230,18 @@ impl Game {
             .map(OperationInProgress::faction)
     }
 
+    /// The faction that chooses which of its Cash markers leaves for an open Launder.
+    pub(super) fn choosing_cash(&self) -> Option<Faction> {
+        match self.operations.open_launder()? {
+            Launder::ChoosingCash => self.laundering_faction(),
+            Launder::Asking(asked) => Some(*asked),
+            Launder::Chosen(_) | Launder::Spent(_) => None,
+        }
+    }
+
     /// `space`, with the chosen Launder marker removed while the free Operation has not had its
-    /// first effect yet: Base exchange and Terror holder picks read this so the spent marker is
-    /// never offered for custody or activation (R 2.3.6, 4.5.2).
+    /// first effect yet: Base exchange, Terror holder picks and Assault's removals read this so
+    /// the spent marker is never offered for custody, activation or removal (R 2.3.6, 4.5.2).
     pub(super) fn effective_space(&self, space: &Space) -> Space {
         let mut effective = space.clone();
         if self.operations.laundered()
@@ -271,13 +314,28 @@ impl Game {
         self.launder_before_space(ASSAULT, space, cost)
     }
 
-    /// What a Launder does, and then what the card no longer allows.
-    fn launder_does(&self) -> [String; 2] {
+    /// What a Launder does, and then what the card no longer allows. One that `pays` first may
+    /// ask each owner of Cash again.
+    fn launder_does(&self, pays: bool) -> [String; 2] {
         let operation = self.operations.current().expect("an open Operation");
-        let name = operation.faction().name();
+        let faction = operation.faction();
+        let own = self.cash_holdings_of(faction).0 > 0;
+        let others = if pays {
+            self.other_cash_owners(faction).next().is_some()
+        } else {
+            self.may_ask_for_cash(faction)
+        };
+        let name = faction.name();
+        let remove = match (own, others) {
+            (true, false) => format!("Remove 1 of {name}'s Cash markers"),
+            (true, true) => format!(
+                "Remove 1 of {name}'s Cash markers, or ask another faction to remove 1 of its own,"
+            ),
+            (false, _) => "Ask another faction to remove 1 of its own Cash markers".into(),
+        };
         [
             format!(
-                "Remove 1 of {name}'s Cash markers to play an additional, free Limited Operation now. {} then goes on where it stopped",
+                "{remove} to play an additional, free Limited Operation now. {} then goes on where it stopped",
                 operation.operation().name()
             ),
             "No Special Activity can be used on this card afterwards.".into(),
@@ -287,7 +345,7 @@ impl Game {
     /// The same, as the rule note of a commit that pays first ([`Self::launder_pays`]): its list
     /// names only the payment.
     pub(super) fn launder_note(&self) -> String {
-        self.launder_does().join(". ")
+        self.launder_does(true).join(". ")
     }
 
     /// What a Launder does, and what it first pays and for what.
@@ -298,6 +356,7 @@ impl Game {
             .expect("an open Operation")
             .faction();
         let balance = self.resources[faction.index()];
+        let [does, closes] = self.launder_does(pays.is_some());
         let pays = pays.map_or(String::new(), |(cost, what)| {
             format!(
                 "Pay {} ({balance} → {}) for {what}, which is resolved after the Launder. ",
@@ -305,7 +364,6 @@ impl Game {
                 balance - cost
             )
         });
-        let [does, closes] = self.launder_does();
         Said::words(pays + &does).cites().then(closes)
     }
 
@@ -321,11 +379,12 @@ impl Game {
     /// then its payment can be made apart from what it pays for.
     pub(super) fn launder_possible(&self) -> bool {
         self.launder_refusal()
-            .is_none_or(|(refusal, _)| refusal == Refusal::PayFirst)
+            .is_none_or(|(refusal, _)| matches!(refusal, Refusal::PayFirst | Refusal::EarlierStep))
     }
 
     /// Why the acting faction cannot Launder in its Operation in progress: `PayFirst` where it
-    /// has only paid nothing yet.
+    /// has only paid nothing yet, and `EarlierStep` where it owns no Cash and has asked each
+    /// owner at this point.
     fn launder_refusal(&self) -> Option<(Refusal, String)> {
         let operation = self.operations.current()?;
         let faction = operation.faction();
@@ -354,20 +413,78 @@ impl Game {
                 ),
             ));
         }
-        if self.cash_holdings_of(faction).0 == 0 {
-            let piece = if faction == Faction::Government {
-                "cube"
-            } else {
-                "Guerrilla"
-            };
-            return Some((Refusal::Rules, format!("No {actor} {piece} holds Cash.")));
+        let owns_none = self.cash_holdings_of(faction).0 == 0;
+        let owners: Vec<&str> = (self.other_cash_owners(faction))
+            .map(Faction::name)
+            .collect();
+        if owns_none && owners.is_empty() {
+            return Some((Refusal::Rules, "No piece on the map holds Cash.".into()));
         }
-        (operation.paid() == 0).then(|| {
-            (
+        if operation.paid() == 0 {
+            return Some((
                 Refusal::PayFirst,
                 format!("{actor} has paid nothing for {name} yet."),
+            ));
+        }
+        (owns_none && !self.may_ask_for_cash(faction)).then(|| {
+            (
+                Refusal::EarlierStep,
+                format!(
+                    "{actor} owns no Cash, and has asked {} already. {}.",
+                    said::and_list(&owners),
+                    self.may_ask_again("Each owner")
+                ),
             )
         })
+    }
+
+    /// The factions beside `faction` that own Cash on the map.
+    fn other_cash_owners(&self, faction: Faction) -> impl Iterator<Item = Faction> {
+        Faction::ALL
+            .into_iter()
+            .filter(move |&other| other != faction && self.cash_holdings_of(other).0 > 0)
+    }
+
+    /// Whether `faction`, whose Operation is in progress, has an owner of Cash left to ask at
+    /// this point of it.
+    fn may_ask_for_cash(&self, faction: Faction) -> bool {
+        self.other_cash_owners(faction)
+            .any(|owner| !self.asked_already(owner))
+    }
+
+    /// The factions asked for Cash at this point of the Operation in progress.
+    fn cash_requests_here(&self) -> Option<&CashRequests> {
+        let operation = self.operations.current()?;
+        operation.cash_requests().filter(|requests| {
+            requests.progress == operation.progress() && requests.resources == self.resources
+        })
+    }
+
+    fn asked_already(&self, owner: Faction) -> bool {
+        self.cash_requests_here()
+            .is_some_and(|requests| requests.asked.contains(&owner))
+    }
+
+    /// When `who` can be asked a second time.
+    fn may_ask_again(&self, who: &str) -> String {
+        format!(
+            "{who} can be asked again once {} goes on or Resources move ({ASK_POLICY})",
+            self.interrupted_name()
+        )
+    }
+
+    /// Closes the request that the asked faction has answered or its asker withdrawn.
+    fn close_cash_request(&mut self, asked: Faction) {
+        let mut requests = self.cash_requests_here().cloned().unwrap_or_else(|| {
+            let operation = self.operations.current().expect("an open Operation");
+            CashRequests {
+                progress: operation.progress(),
+                resources: self.resources,
+                asked: vec![],
+            }
+        });
+        requests.asked.push(asked);
+        self.operations.set_cash_requests(requests);
     }
 
     /// Whether the open Operation's steps menu is showing, and no half-made choice holds it.
@@ -453,8 +570,15 @@ impl Game {
         let faction = self
             .laundering_faction()
             .expect("a Launder belongs to an Operation");
+        let name = self.interrupted_name();
         let mut choices = match launder {
-            Launder::ChoosingCash => self.launder_cash_choices(),
+            Launder::ChoosingCash => {
+                let mut choices = self.launder_cash_choices(faction);
+                let owners = self.other_cash_owners(faction);
+                choices.extend(owners.map(|owner| self.ask_for_cash_choice(owner)));
+                choices
+            }
+            Launder::Asking(asked) => return self.cash_request_choices(faction, *asked),
             Launder::Chosen(_) => match faction {
                 Faction::Government => vec![
                     self.train_opening(true),
@@ -483,17 +607,104 @@ impl Game {
             },
             Launder::Spent(_) => unreachable!("a spent Launder is not open"),
         };
-        let name = self.interrupted_name();
+        let asked = (launder.cash())
+            .map(|cash| cash.from.faction)
+            .filter(|&owner| owner != faction)
+            .map_or(String::new(), |owner| {
+                let name = owner.name();
+                format!(" {name} keeps it. {}.", self.may_ask_again(name))
+            });
         choices.push(self.offer(
             BACK,
             format!("Back to {name}"),
             true,
             BACK_RULE,
             format!(
-                "Return to {name} without using Launder. The Cash stays where it is ({POLICY})."
+                "Return to {name} without using Launder. The Cash stays where it is ({POLICY}).{asked}"
             ),
         ));
         choices
+    }
+
+    /// The row that asks `owner` to spend a marker of its own.
+    fn ask_for_cash_choice(&self, owner: Faction) -> Choice {
+        let name = owner.name();
+        let asked = self.asked_already(owner);
+        let (cash, spaces) = self.cash_holdings_of(owner);
+        let said = if asked {
+            Said::words(format!("{name} was asked at this point already"))
+                .cites()
+                .then(format!("{}.", self.may_ask_again("It")))
+        } else {
+            Said::words(format!(
+                "{name} owns {} in {}. It chooses a marker to remove for this Launder, or declines, which costs nothing",
+                cash::cash_words(cash),
+                said::and_list(&spaces)
+            ))
+            .cites()
+        };
+        let row = self.offer(
+            &format!("{ASK}{}", owner.slug()),
+            format!("Ask {name}"),
+            !asked,
+            ASK_RULE,
+            said,
+        );
+        if asked {
+            row.refused_as(Refusal::EarlierStep)
+        } else {
+            row
+        }
+    }
+
+    /// The choices while `asked` decides whether to spend its Cash for `faction`: each of its
+    /// markers, or none. The asker may withdraw.
+    fn cash_request_choices(&self, faction: Faction, asked: Faction) -> Vec<Choice> {
+        let (asker, name) = (faction.name(), self.interrupted_name());
+        let mut choices = self.launder_cash_choices(asked);
+        choices.push(
+            self.offer(
+                DECLINE,
+                format!("{} declines", asked.name()),
+                true,
+                ASK_RULE,
+                Said::words(format!(
+                    "{} keeps its Cash, and {asker} goes on with {name}: a request binds no one",
+                    asked.name()
+                ))
+                .cites(),
+            ),
+        );
+        let mut after = self.clone();
+        after.leave_cash_request(asked);
+        let continues = match after.operations.open_launder() {
+            Some(_) => "Launder",
+            None => name,
+        };
+        let mut withdraw = self.offer(
+            actions::WITHDRAW,
+            format!("Withdraw request · continue {continues}"),
+            true,
+            BACK_RULE,
+            format!(
+                "{} keeps its Cash. {}.",
+                asked.name(),
+                self.may_ask_again("It")
+            ),
+        );
+        withdraw.owner = faction;
+        choices.push(withdraw);
+        choices
+    }
+
+    /// Ends the request to `asked` without a marker. Its asker chooses again, or goes on with
+    /// its Operation where no Cash is left to choose or ask for.
+    pub(super) fn leave_cash_request(&mut self, asked: Faction) {
+        self.close_cash_request(asked);
+        let faction = self.laundering_faction().expect("a Launder's Operation");
+        let left = self.cash_holdings_of(faction).0 > 0 || self.may_ask_for_cash(faction);
+        self.operations
+            .set_launder(left.then_some(Launder::ChoosingCash));
     }
 
     /// The name of the Operation that an open Launder interrupts.
@@ -505,12 +716,9 @@ impl Game {
             .name()
     }
 
-    /// Each of the acting faction's pieces that holds Cash, by the Cash it holds: those alike
-    /// leave the same position.
-    fn launder_cash(&self) -> Vec<LaunderedCash> {
-        let Some(faction) = self.laundering_faction() else {
-            return vec![];
-        };
+    /// Each of `faction`'s pieces that holds Cash, by the Cash it holds: those alike leave the
+    /// same position.
+    fn launder_cash(&self, faction: Faction) -> Vec<LaunderedCash> {
         let mut found: Vec<LaunderedCash> = vec![];
         for (from, held) in self.spaces.iter().flat_map(Space::holders) {
             let alike = |one: &LaunderedCash| {
@@ -523,7 +731,19 @@ impl Game {
         found
     }
 
-    fn launder_cash_choices(&self) -> Vec<Choice> {
+    /// Which of `owner`'s markers leaves: for its own Launder, or for that of the faction that
+    /// asks it.
+    fn launder_cash_choices(&self, owner: Faction) -> Vec<Choice> {
+        let faction = self.laundering_faction().expect("a Launder's Operation");
+        let (pays, stays) = if faction == owner {
+            (String::new(), String::new())
+        } else {
+            let asker = faction.name();
+            (
+                format!("{asker}'s "),
+                format!(" It stays if {asker} goes back before that ({ASK_POLICY})."),
+            )
+        };
         let choice = |cash: LaunderedCash| {
             let space = self.space_named(&cash.from.space);
             let piece = cash::held_piece(cash.from.piece());
@@ -533,19 +753,26 @@ impl Game {
                 true,
                 LAUNDER_RULE,
                 Said::words(format!(
-                    "1 Cash of this piece pays for the free Limited Operation. It leaves {} with that Operation's first effect",
+                    "1 Cash of this piece pays for {}free Limited Operation. It leaves {} with that Operation's first effect",
+                    if pays.is_empty() { "the " } else { &pays },
                     space.name
                 ))
-                .cites(),
+                .cites()
+                .then(stays.trim_start()),
             )
             .picking(Some(&format!("holding {}", cash::cash_words(cash.held))))
             .at(&space.id, true)
         };
-        self.launder_cash().into_iter().map(choice).collect()
+        self.launder_cash(owner).into_iter().map(choice).collect()
     }
 
-    /// Opens, changes or closes the acting faction's Launder.
+    /// Opens, changes or closes the acting faction's Launder, or answers its request.
     pub(super) fn apply_launder(&mut self, action: &str) -> Result<(), String> {
+        let asked = self.operations.asked_for_cash();
+        if action == DECLINE {
+            self.leave_cash_request(asked.ok_or("No faction is asked for Cash.")?);
+            return Ok(());
+        }
         if let Some(space) = action.strip_prefix(ASSAULT) {
             self.operations.pay(self.coin_cost(), &mut self.resources);
             let assault = self
@@ -586,14 +813,21 @@ impl Game {
                 .any(|prefix| action.starts_with(prefix));
         let launder = match action {
             _ if opens => {
-                let mut cash = self.launder_cash();
-                // With one piece to choose there is nothing to ask.
+                let faction = self.laundering_faction().ok_or("No Operation is open.")?;
+                let mut cash = self.launder_cash(faction);
+                // With one piece to choose, and nobody to ask, there is nothing to choose.
                 match (cash.pop(), cash.is_empty()) {
-                    (Some(only), true) => Some(Launder::Chosen(only)),
+                    (Some(only), true) if !self.may_ask_for_cash(faction) => {
+                        Some(Launder::Chosen(only))
+                    }
                     _ => Some(Launder::ChoosingCash),
                 }
             }
             BACK => None,
+            _ if let Some(owner) = action.strip_prefix(ASK) => {
+                let owner = Faction::ALL.into_iter().find(|one| one.slug() == owner);
+                Some(Launder::Asking(owner.ok_or("Unknown faction.")?))
+            }
             _ => {
                 let named = action.strip_prefix(CASH);
                 let (space, slug) = named
@@ -607,6 +841,9 @@ impl Game {
                 Some(Launder::Chosen(LaunderedCash { from, held }))
             }
         };
+        if let Some(asked) = asked {
+            self.close_cash_request(asked);
+        }
         self.operations.set_launder(launder);
         Ok(())
     }
@@ -624,14 +861,20 @@ impl Game {
             .laundering_faction()
             .expect("a Launder interrupts an Operation");
         let name = self.interrupted_name();
+        let actor = faction.name();
+        let keeps = match self.operations.unspent_cash().map(|cash| cash.from.faction) {
+            Some(owner) if owner != faction => {
+                format!("{actor} may go back, and {} keeps its Cash", owner.name())
+            }
+            _ => format!("{actor} may go back and keep its Cash"),
+        };
         self.offer(
             open,
             format!("{} · Limited Operation", operation.name()),
             true,
             rule,
             format!(
-                "Free (R 3.1.2). {does} No Special Activity. Until its first effect, {} may go back and keep its Cash ({POLICY}). {name} then goes on where it stopped.",
-                faction.name()
+                "Free (R 3.1.2). {does} No Special Activity. Until its first effect, {keeps} ({POLICY}). {name} then goes on where it stopped."
             ),
         )
         .opens(operation)
@@ -664,9 +907,11 @@ impl Game {
     }
 
     /// Why the acting faction may not remove or manage its own pieces yet in a Launder's free
-    /// Operation: the piece that holds the Cash stays until its marker leaves.
+    /// Operation: a removal is no effect of that Operation, and the piece that holds the Cash
+    /// stays until its marker leaves.
     pub(super) fn laundered_removal_refusal(&self) -> Option<Choice> {
         let operation = self.operations.current()?;
+        let cash = self.operations.unspent_cash()?;
         (operation.laundered() && !operation.committed()).then(|| {
             let faction = operation.faction();
             let (label, rule, verb) = if faction == Faction::Syndicate {
@@ -681,7 +926,7 @@ impl Game {
                 rule,
                 Said::words(format!(
                     "{}'s Cash leaves with the free Operation's first effect. {verb} pieces after it, or go back first",
-                    faction.name()
+                    cash.from.faction.name()
                 ))
                 .cites()
                 .then(format!("({POLICY}).")),
@@ -796,8 +1041,14 @@ impl Game {
     /// Checks what is left of the Operation that a Launder interrupts against the board that the
     /// free one leaves (R 2.3.6). `before` is the board before its last step.
     fn update_interrupted_operation(&mut self, free_op: Operation, before: &[Space]) {
+        // Another faction's Cash moves with none of its pieces.
+        let faction = self.laundering_faction();
+        let own_cash = |space: &Space| -> Vec<CashHolder> {
+            let held = space.cash.iter().cloned();
+            held.filter(|held| Some(held.faction) == faction).collect()
+        };
         let changed: Vec<String> = (before.iter().zip(&self.spaces))
-            .filter(|(was, is)| (&was.pieces, &was.cash) != (&is.pieces, &is.cash))
+            .filter(|(was, is)| was.pieces != is.pieces || own_cash(was) != own_cash(is))
             .map(|(was, _)| was.id.clone())
             .collect();
         // Its planned moves out of a space that changed are planned again, and an interrupted
@@ -829,6 +1080,7 @@ impl Game {
         let free = self.operations.laundered_by(operation);
         let phase = match (launder, free) {
             (Launder::ChoosingCash, _) => LaunderPhase::ChoosingCash,
+            (Launder::Asking(_), _) => LaunderPhase::Asking,
             (_, None) => LaunderPhase::ChoosingOperation,
             (_, Some(free)) if free.is_finished() => LaunderPhase::Done,
             _ => LaunderPhase::Playing,
@@ -838,6 +1090,10 @@ impl Game {
             faction: operation.faction(),
             operation: operation.operation(),
             phase,
+            asked: match launder {
+                Launder::Asking(asked) => Some(*asked),
+                _ => None,
+            },
             cash: launder.cash().cloned(),
             spent: matches!(launder, Launder::Spent(_)),
             played: played.and_then(OperationInProgress::finished_view),

@@ -2457,12 +2457,9 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if matches!(
-                    self.operations.open_launder(),
-                    Some(launder::Launder::ChoosingCash)
-                ) {
-                    let actor = self.laundering_faction().map_or("faction", Faction::name);
-                    here.is_empty().then(|| format!("No {actor} Cash here"))
+                let reason = if let Some(owner) = self.choosing_cash() {
+                    here.is_empty()
+                        .then(|| format!("No {} Cash here", owner.name()))
                 } else if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
@@ -3686,13 +3683,15 @@ impl Game {
         self.cash_removal.as_ref().map(CashRemoval::view)
     }
 
-    /// Who decides now: a pending giver, the executor of a Manifesto side decision, the faction
+    /// Who decides now: a pending giver, a faction asked to spend its Cash, the executor of a Manifesto side decision, the faction
     /// placing under the Manifesto, or the owner of another open action.
     pub(crate) fn owner(&self) -> Faction {
         if let Some(Transfer::Authorizing { giver, .. }) = self.transfer {
             giver
         } else if let Some(removal) = &self.cash_removal {
             removal.owner()
+        } else if let Some(asked) = self.operations.asked_for_cash() {
+            asked
         } else if let Some(operation) = self.operations.current() {
             self.acting_in(operation)
         } else if self.event_pending() {
@@ -4684,6 +4683,9 @@ impl Game {
         // Withdrawing a request leaves the open Operation or Event as it is, so it comes
         // before the Operations' own handlers (local policy, #757); nothing has moved.
         if action == actions::WITHDRAW {
+            if let Some(asked) = self.operations.asked_for_cash() {
+                self.leave_cash_request(asked);
+            }
             self.transfer = None;
             return Ok(());
         }
@@ -4778,8 +4780,11 @@ impl Game {
                 self.apply_paid_rally(space, rally_action)?
             }
             _ if let Some(step) = ExchangeStep::parse(action) => self.apply_exchange_step(step)?,
-            launder::OPEN | launder::BACK => return self.apply_launder(action),
+            launder::OPEN | launder::BACK | launder::DECLINE => {
+                return self.apply_launder(action);
+            }
             _ if action.starts_with(launder::CASH)
+                || action.starts_with(launder::ASK)
                 || launder::PAY_AHEAD_PREFIXES
                     .iter()
                     .any(|id| action.starts_with(id)) =>
