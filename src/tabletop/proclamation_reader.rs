@@ -325,10 +325,9 @@ pub(super) fn draw(
         Some("Could not save this acknowledgement. Try again.".to_owned())
     } else if let Some(Transfer::Authorizing { giver, .. }) = &session.game().transfer {
         Some(format!("{} is deciding the Resource request", giver.name()))
-    } else if let Some(asked) = session.game().asked_for_cash() {
-        Some(format!("{} is deciding the Cash request", asked.name()))
     } else {
-        None
+        let asked = session.game().asked_for_cash();
+        asked.map(|asked| format!("{} is deciding the Cash request", asked.name()))
     };
     if let Some(words) = pending {
         let pending = broadsheet::text(

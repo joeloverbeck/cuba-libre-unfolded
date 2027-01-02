@@ -2444,6 +2444,103 @@ fn the_table_draws_each_withdrawal_once() {
     }
 }
 
+/// #808: while a faction chooses whose Cash pays for its Launder, and while another is asked for
+/// it, the table presents every choice of each faction that the human plays, whoever plays the
+/// other side. The asker's withdrawal is drawn once, on the first row, and every row fits.
+#[test]
+fn the_table_presents_both_sides_of_a_cash_request() {
+    let owners = [Faction::Government, Faction::Directorio, Faction::Syndicate];
+    let mut start = Start {
+        current_card: 17,
+        draw_deck: vec![1],
+        ..Start::standard(1)
+    };
+    start.resources = [10; 4];
+    let havana = start.spaces.iter_mut().find(|s| s.id == "havana").unwrap();
+    for faction in owners {
+        let (kind, state) = match faction {
+            Faction::Government => (crate::Kind::Troops, crate::State::Ordinary),
+            _ => (crate::Kind::Guerrilla, crate::State::Underground),
+        };
+        let piece = (faction, kind, state);
+        if !havana.pieces.iter().any(|p| p.piece() == piece) {
+            havana.pieces.push(crate::Group {
+                faction,
+                kind,
+                state,
+                count: 1,
+            });
+        }
+        havana.cash.push(crate::CashHolder {
+            faction,
+            kind,
+            state,
+            cash: 1,
+        });
+    }
+    let mut game = start.game().unwrap();
+    for action in ["rally", "paid-rally:sierra-maestra:place:1", "launder"] {
+        explore::choose(&mut game, action);
+    }
+    let mut surfaces = std::collections::BTreeSet::new();
+    let mut read = |game: &Game, asked: Option<Faction>| {
+        let view = game.observe();
+        assert_eq!(view.launder.as_ref().unwrap().asked, asked);
+        assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
+        let mut seatings = vec![Interface::default(), agent_plays(Faction::M26)];
+        seatings.extend(owners.map(agent_plays));
+        for ui in seatings {
+            for offered in view.choices.iter().filter(|c| ui.can_confirm(c)) {
+                let place = presented(&view, &ui, offered);
+                surfaces.insert(place.unwrap_or_else(|| panic!("{asked:?}: {}", offered.id)));
+            }
+            let controls = choice::panel_focusable(&view, &ui);
+            let withdraws = |name: &String| name.ends_with("withdraw-request");
+            let drawn = controls.iter().filter(|(name, _)| withdraws(name)).count();
+            let withdrawn = asked.is_some() && ui.plays(Faction::M26);
+            assert_eq!(drawn, usize::from(withdrawn), "{asked:?}");
+            if withdrawn {
+                let [label, row] = choice::withdrawal_label_width(&view, &ui).unwrap();
+                assert!(label <= row, "{label} > {row}");
+            }
+            let extents = choice::panel_extents(&view, &ui);
+            assert!(extents.last_row.unwrap() < extents.beneath, "{asked:?}");
+            assert!(
+                extents.bottom <= super::results::WINDOW_HEIGHT,
+                "{extents:?}"
+            );
+        }
+        let title = choice::panel_title(&view);
+        match asked {
+            Some(asked) => assert_eq!(title, format!("{} · Cash", asked.name())),
+            None => assert_eq!(title, "26July · Launder"),
+        }
+    };
+    read(&game, None);
+    for asked in owners {
+        explore::choose(&mut game, &format!("launder:ask:{}", asked.slug()));
+        read(&game, Some(asked));
+        if asked != Faction::Syndicate {
+            explore::choose(&mut game, "launder:decline");
+            read(&game, None);
+        }
+    }
+    // The last owner declines, so nobody is left to ask and the Rally goes on.
+    explore::choose(&mut game, "launder:decline");
+    let view = game.observe();
+    assert!(view.launder_menu().is_none());
+    let launder = view.choices.iter().find(|c| c.action() == "launder");
+    assert_eq!(
+        launder.unwrap().refusal,
+        Some(crate::Refusal::EarlierStep),
+        "{launder:?}"
+    );
+    assert_eq!(choice::check_panel_row_and_commit_fit(&view), [""; 0]);
+    for place in ["panel control", "pinned panel row", "space popover"] {
+        assert!(surfaces.contains(place), "{surfaces:?}");
+    }
+}
+
 /// The game after `route` from `seed`'s opening, and then after its executing faction asks
 /// `giver` for 1 Resource.
 fn before_and_asking(seed: u64, route: &[&str], giver: Faction) -> [Game; 2] {
@@ -3172,9 +3269,9 @@ fn draws(items: &[crate::ResultItem], change: &Change) -> (Change, bool) {
 fn drawn_results_are_what_changed_on_the_board() {
     use std::collections::BTreeSet;
     const CARDS: [Option<u8>; 7] = [None, None, Some(17), Some(19), Some(20), Some(21), None];
-    // Extra seeds beyond `0..320` kept from earlier Cash-coverage runs (#804–#807) so rare
-    // Cash paths stay covered in random play alongside the worked positions below.
-    let seeds: Vec<u64> = (0..320).chain([325, 337, 905, 925, 1341]).collect();
+    // Extra seeds beyond `0..320`, found by a run to 1400, whose games reach a Kidnap and *The
+    // Twelve* with Cash, which none of the others does (#808).
+    let seeds: Vec<u64> = (0..320).chain([421, 1341]).collect();
     let played = explore::parallel(&seeds, |_, &seed| {
         let n = seed as usize;
         let mut start = Start::standard(5280 + seed);
