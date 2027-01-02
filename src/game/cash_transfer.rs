@@ -85,18 +85,6 @@ impl CashTransferOffer {
         };
         Some(receiver_label(to, *holds))
     }
-
-    /// The commit button's words for a supported transfer ("Transfer 2 Cash to Directorio
-    /// Guerrilla"), or `None` for a refused holder.
-    pub fn commit_words(&self) -> Option<String> {
-        Some(self.transfer()?.commit_words())
-    }
-
-    /// The table's notice for a supported transfer once committed, or `None` for a refused holder.
-    pub fn notice(&self) -> Option<String> {
-        let transfer = self.transfer()?;
-        Some(format!("{}. Saved.", transfer.sentence(&self.space_name)))
-    }
 }
 
 /// One Cash transfer: the piece that held the Cash and the piece that receives it.
@@ -400,7 +388,7 @@ impl Game {
 
     /// The space whose Cash an open question is about, or whose Cash pays for a Launder that has
     /// had no effect yet. No transfer is made there until then (local policy, #804, #806).
-    pub(super) fn paused_by_cash(&self) -> Option<&str> {
+    fn paused_by_cash(&self) -> Option<&str> {
         let asked = self.cash_removal.as_ref();
         asked
             .map(|removal| removal.space.as_str())
@@ -696,15 +684,14 @@ mod tests {
             havana_moves[0].receiver_label().as_deref(),
             Some("Government Police · holding 1 Cash")
         );
+        let first_transfer = havana_moves[0].transfer().unwrap();
         assert_eq!(
-            havana_moves[0].commit_words().as_deref(),
-            Some("Transfer 1 Cash to Government Police")
+            first_transfer.commit_words(),
+            "Transfer 1 Cash to Government Police"
         );
         assert_eq!(
-            havana_moves[0].notice().as_deref(),
-            Some(
-                "Havana: 1 Cash goes from Government's Police to Government's Police, Government still owns it. Saved."
-            )
+            first_transfer.sentence(&havana_moves[0].space_name),
+            "Havana: 1 Cash goes from Government's Police to Government's Police, Government still owns it"
         );
 
         // Serialized Observation JSON must omit internal cash_transfer metadata.
@@ -729,8 +716,8 @@ mod tests {
             .find(|o| o.from.space == "santiago")
             .unwrap();
         assert_eq!(santiago.outcome, CashTransferOutcome::NoOtherPiece);
-        assert_eq!(santiago.commit_words(), None);
-        assert_eq!(santiago.notice(), None);
+        assert_eq!(santiago.transfer(), None);
+        assert_eq!(santiago.receiver_label(), None);
 
         let camaguey = refused_view
             .choices

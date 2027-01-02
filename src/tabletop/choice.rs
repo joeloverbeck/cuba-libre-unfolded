@@ -655,9 +655,9 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::EVENT => "Choose Event".into(),
                 act if planned::removes(act) => "Remove plan".into(),
-                _ if let Some(offer) = c.cash_transfer.as_ref() => {
-                    offer.commit_words().unwrap_or_else(|| c.label.clone())
-                }
+                _ if let Some(offer) = c.cash_transfer.as_ref() => offer
+                    .transfer()
+                    .map_or_else(|| c.label.clone(), |transfer| transfer.commit_words()),
                 act if act.starts_with("profit:unselect:")
                     || act.starts_with("fangio:shaded:unselect:") =>
                 {
@@ -7094,82 +7094,20 @@ mod tests {
 
     /// #918: while an agent decides, an action that pauses a space clears the human's vanished
     /// Cash-transfer pin and drops its stale `cash_send` entry, while preserving a surviving
-    /// holder's `cash_send`, a surviving Cash-transfer pin, and a non-transfer pin.
+    /// holder's `cash_send`, a surviving Cash-transfer pin, and a vanished non-transfer pin.
     #[test]
     fn an_agents_decision_clears_a_vanished_cash_transfer_pin_and_stale_amount_while_keeping_live_ones()
      {
-        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
-        let mut start = Start {
-            current_card: 7,
-            draw_deck: vec![45],
-            resources: [20; 4],
-            ..Start::standard(1)
-        };
-        for (id, pieces, held) in [
-            (
-                "havana",
-                &[
-                    (Faction::Government, Kind::Police, PieceState::Ordinary),
-                    (
-                        Faction::Directorio,
-                        Kind::Guerrilla,
-                        PieceState::Underground,
-                    ),
-                ][..],
-                &[
-                    ((Faction::Government, Kind::Police, PieceState::Ordinary), 1),
-                    (
-                        (
-                            Faction::Directorio,
-                            Kind::Guerrilla,
-                            PieceState::Underground,
-                        ),
-                        2,
-                    ),
-                ][..],
-            ),
-            (
-                "santiago",
-                &[
-                    (
-                        Faction::Directorio,
-                        Kind::Guerrilla,
-                        PieceState::Underground,
-                    ),
-                    (Faction::Government, Kind::Troops, PieceState::Ordinary),
-                ][..],
-                &[(
-                    (
-                        Faction::Directorio,
-                        Kind::Guerrilla,
-                        PieceState::Underground,
-                    ),
-                    1,
-                )][..],
-            ),
-        ] {
-            let space = start.spaces.iter_mut().find(|s| s.id == id).unwrap();
-            space
-                .pieces
-                .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
-            for &(faction, kind, state) in pieces {
-                space.pieces.push(Group {
-                    faction,
-                    kind,
-                    state,
-                    count: 1,
-                });
-            }
-            for &((faction, kind, state), cash) in held {
-                space.cash.push(CashHolder {
-                    faction,
-                    kind,
-                    state,
-                    cash,
-                });
-            }
-        }
-        let mut game = start.game().unwrap();
+        use super::cash_transfers::tests::{D, P, T, start};
+        let mut game = start(
+            7,
+            &[
+                ("havana", &[P, D], &[(P, 1), (D, 2)]),
+                ("santiago", &[D, T], &[(D, 1)]),
+            ],
+        )
+        .game()
+        .unwrap();
         for action in [
             "government:assault",
             "assault:camaguey-city:none",
@@ -7184,14 +7122,27 @@ mod tests {
         let santiago_holder = "cash-transfer:santiago:directorio:underground:1";
         let havana_pin = format!("{havana_holder}:to:government:police:1:amount:1");
         let santiago_pin = format!("{santiago_holder}:to:government:troops");
+        let vanished_non_transfer = "launder:cash:havana:government:police:1";
         assert!(before.choices.iter().any(|c| c.action() == havana_pin));
         assert!(before.choices.iter().any(|c| c.action() == santiago_pin));
+        assert!(
+            before
+                .choices
+                .iter()
+                .any(|c| c.action() == vanished_non_transfer && c.cash_transfer.is_none())
+        );
 
         // Government (agent) chooses its Havana Cash marker for Launder -> Havana pauses while
         // Government still decides which free Limited Operation to take (`human_decides == false`).
-        decide(&mut game, "launder:cash:havana:government:police:1");
+        decide(&mut game, vanished_non_transfer);
         let after = game.observe();
         assert_eq!(after.owner, Faction::Government);
+        assert!(
+            after
+                .choices
+                .iter()
+                .all(|c| c.action() != vanished_non_transfer)
+        );
 
         // 1. Pinned vanished Havana Cash transfer clears, Havana cash_send drops, Santiago stays.
         let mut ui = Interface::default();
@@ -7212,10 +7163,10 @@ mod tests {
         assert_eq!(ui.choice.pinned.as_deref(), Some(santiago_pin.as_str()));
 
         // 3. A non-transfer pin that vanished during the agent's turn stays pinned (#197 corr. 2).
-        ui.choice.pinned = Some("launder:back".into());
+        ui.choice.pinned = Some(vanished_non_transfer.into());
         ui.choice
             .agent_decided(&before, &after, ui.plays(after.owner));
-        assert_eq!(ui.choice.pinned.as_deref(), Some("launder:back"));
+        assert_eq!(ui.choice.pinned.as_deref(), Some(vanished_non_transfer));
     }
 
     /// #803: when a Cash transfer lands on a cube in Muscle's selected origin, Muscle drops that

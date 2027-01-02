@@ -664,20 +664,18 @@ pub(super) fn choose_amount(view: &Observation, ui: &mut Interface, holder: &str
         })
     });
     ui.choice.cash_send.insert(holder.to_owned(), amount);
-    let receiver_of = |action: &str| -> Option<&CashPlacement> {
-        let offer = view
-            .choices
-            .iter()
-            .find(|c| c.action() == action)?
-            .cash_transfer
-            .as_ref()?;
-        if offer.holder_id != holder {
-            return None;
-        }
+    fn receiver_of<'a>(choice: &'a Choice, holder: &str) -> Option<&'a CashPlacement> {
+        let offer = choice.cash_transfer.as_ref()?;
         match &offer.outcome {
-            CashTransferOutcome::Move { to, .. } => Some(to),
-            CashTransferOutcome::NoOtherPiece | CashTransferOutcome::OnlyAlike => None,
+            CashTransferOutcome::Move { to, .. } if offer.holder_id == holder => Some(to),
+            _ => None,
         }
+    }
+    let current_receiver = |action: &str| {
+        view.choices
+            .iter()
+            .find(|c| c.action() == action)
+            .and_then(|c| receiver_of(c, holder))
     };
     let next_block = block(view, ui, None, 0.);
     let remap_receiver = |to: &CashPlacement| -> Option<String> {
@@ -685,23 +683,14 @@ pub(super) fn choose_amount(view: &Observation, ui: &mut Interface, holder: &str
             .as_ref()?
             .choices()
             .into_iter()
-            .find_map(|choice| {
-                let offer = choice.cash_transfer.as_ref()?;
-                match &offer.outcome {
-                    CashTransferOutcome::Move { to: next_to, .. }
-                        if offer.holder_id == holder && next_to == to =>
-                    {
-                        Some(choice.action().to_owned())
-                    }
-                    _ => None,
-                }
-            })
+            .find(|choice| receiver_of(choice, holder) == Some(to))
+            .map(|choice| choice.action().to_owned())
     };
-    if let Some(to) = ui.choice.pinned.as_deref().and_then(receiver_of) {
+    if let Some(to) = ui.choice.pinned.as_deref().and_then(current_receiver) {
         ui.choice.pinned = remap_receiver(to);
     }
     if let Some(focused) = ui.choice.focus.as_deref() {
-        if let Some(to) = focused.strip_prefix("option:").and_then(receiver_of) {
+        if let Some(to) = focused.strip_prefix("option:").and_then(current_receiver) {
             ui.choice.focus = remap_receiver(to).map(|act| format!("option:{act}"));
         } else if focused_cash_control && let Some(next) = next_block.as_ref() {
             let stops = next.focusable();
