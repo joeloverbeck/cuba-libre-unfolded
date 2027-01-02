@@ -26,9 +26,9 @@
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
 use crate::seated;
-use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Host, Player, SeatState, Stands, Table, View};
 use cuba_libre_unfolded::reports::{Action, Report};
+use cuba_libre_unfolded::untold::Untold;
 use cuba_libre_unfolded::{
     CardEndEligibility, EligibilityReason, Faction, Game, Kind, RallyAction, RallyResolution,
     SequenceBox, State,
@@ -512,8 +512,8 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
     // Open paid Rally, recruit 2 in Camagüey Province, and recruit 1 in Matanzas.
     act(&mut session, "directorio:rally");
     let rally_open = session.observe();
-    let mut human_editions = Editions::from(&rally_open);
-    let mut agent_editions = Editions::from(&rally_open);
+    let mut human_untold = Untold::from(&rally_open);
+    let mut agent_untold = Untold::from(&rally_open);
 
     act(&mut session, "paid-rally:camaguey-province:place:2");
     let after_cam = session.observe();
@@ -643,7 +643,7 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
             .is_err()
     );
 
-    // Report and Edition policy.
+    // The report, and whom it is told to.
     let reports = session.reports();
     let report = reports.last().expect("Rally report");
     assert_eq!(report.card, 21);
@@ -663,25 +663,25 @@ fn two_casino_no_cash_route_completes_paid_rally_reopens_and_recovers_previous_s
         elig_note.lines
     );
 
-    human_editions.decided(
-        &settled,
-        Directorio,
-        |rev| session.reports_since(rev),
-        [true, true, true, true],
+    assert_eq!(
+        human_untold.decided(
+            &settled,
+            Directorio,
+            |rev| session.reports_since(rev),
+            [true, true, true, true],
+        ),
+        []
     );
-    assert!(!human_editions.due());
-    agent_editions.decided(
+    let told = agent_untold.decided(
         &settled,
         Directorio,
         |rev| session.reports_since(rev),
         [true, true, false, true],
     );
-    assert!(agent_editions.due());
-    agent_editions.open_next();
-    let (_, ed) = agent_editions
-        .open()
-        .expect("agent-held Directorio Rally emits Edition");
-    assert_eq!(ed.report.action, Action::PaidRally);
+    let [report] = &told[..] else {
+        panic!("one report of agent-held Directorio's Rally: {told:?}");
+    };
+    assert_eq!(report.action, Action::PaidRally);
 
     // Stale, duplicate and wrong-seat refusals after Finish leave state and save intact.
     let settled_bytes = std::fs::read(&path).unwrap();
@@ -1346,7 +1346,7 @@ fn played_havana_base_exchange_with_cash_holder_commits_atomically_and_reopens()
 /// - Accepted shaded Fangio Camagüey Province route (both Directorio + Government Cash in Havana):
 ///   inline `launder` offer after payment, seat views, proclamations open -> closed, refusals
 ///   without mutation, same-build exact-replay reopen before and after `paid-rally:finish`,
-///   `.previous` recovery, single completed Rally report & Edition, and Cash preserved with
+///   `.previous` recovery, single completed Rally report, told once, and Cash preserved with
 ///   current holders.
 /// - Own-faction Cash only route (no card 20 Profit Cash; shaded Fangio gives Cash only to Directorio):
 ///   inline `launder` supported alongside `paid-rally:finish` + `cash-transfer`.
@@ -1367,8 +1367,8 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     act(&mut session, "directorio:rally");
 
     let rally_open = session.observe();
-    let mut human_editions = Editions::from(&rally_open);
-    let mut agent_editions = Editions::from(&rally_open);
+    let mut human_untold = Untold::from(&rally_open);
+    let mut agent_untold = Untold::from(&rally_open);
     let agent_directorio = [Player::Human, Player::Human, Player::Agent, Player::Human];
 
     act(&mut session, "paid-rally:camaguey-province:place:2");
@@ -1390,7 +1390,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
     assert_eq!(pending.owner, Directorio);
     assert!(pending.eligibility.next_card.is_none());
 
-    // No premature Edition or completed report while Rally is still open.
+    // Nothing told and no completed report while Rally is still open.
     let pending_report = session
         .reports()
         .into_iter()
@@ -1398,20 +1398,25 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
         .find(|r| r.card == 21 && r.faction == Directorio)
         .expect("in-progress Directorio Rally report");
     assert!(!pending_report.complete);
-    agent_editions.decided(
-        &pending,
-        Directorio,
-        |rev| session.reports_since(rev),
-        [true, true, false, true],
+    assert_eq!(
+        agent_untold.decided(
+            &pending,
+            Directorio,
+            |rev| session.reports_since(rev),
+            [true, true, false, true],
+        ),
+        [],
+        "nothing is told before Finish"
     );
-    assert!(!agent_editions.due(), "must not emit Edition before Finish");
-    human_editions.decided(
-        &pending,
-        Directorio,
-        |rev| session.reports_since(rev),
-        [true, true, true, true],
+    assert_eq!(
+        human_untold.decided(
+            &pending,
+            Directorio,
+            |rev| session.reports_since(rev),
+            [true, true, true, true],
+        ),
+        []
     );
-    assert!(!human_editions.due());
 
     let launder = pending
         .choices
@@ -1539,7 +1544,7 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
         havana_cash_before
     );
 
-    // Single completed Rally report & agent-held Edition (human-played stays silent).
+    // Single completed Rally report, told when agent-held (not when human-played).
     let settled_reports = reopened_pending.reports();
     let card_21_dr_reports: Vec<_> = settled_reports
         .iter()
@@ -1551,26 +1556,26 @@ fn launder_inspection_decline_reopen_seats_and_own_only_route() {
         card_21_dr_reports[0].recorded,
         Some("Operation after the Event")
     );
-    human_editions.decided(
-        &settled,
-        Directorio,
-        |rev| reopened_pending.reports_since(rev),
-        [true, true, true, true],
+    assert_eq!(
+        human_untold.decided(
+            &settled,
+            Directorio,
+            |rev| reopened_pending.reports_since(rev),
+            [true, true, true, true],
+        ),
+        []
     );
-    assert!(!human_editions.due());
-    agent_editions.decided(
+    let told = agent_untold.decided(
         &settled,
         Directorio,
         |rev| reopened_pending.reports_since(rev),
         [true, true, false, true],
     );
-    assert!(agent_editions.due());
-    agent_editions.open_next();
-    let (_, edition) = agent_editions
-        .open()
-        .expect("agent-held Directorio Rally emits one Edition on Finish");
-    assert!(edition.report.complete);
-    assert_eq!(edition.report.action, Action::PaidRally);
+    let [report] = &told[..] else {
+        panic!("one report of agent-held Directorio's Rally on Finish: {told:?}");
+    };
+    assert!(report.complete);
+    assert_eq!(report.action, Action::PaidRally);
 
     // Proclamations close on settled card 21.
     for seat in Faction::ALL {
@@ -1701,8 +1706,8 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
         act(&mut a, action);
     }
     let rally_open = a.observe();
-    let mut human_editions = Editions::from(&rally_open);
-    let mut agent_editions = Editions::from(&rally_open);
+    let mut human_untold = Untold::from(&rally_open);
+    let mut agent_untold = Untold::from(&rally_open);
     assert_eq!(rally_open.cash_available, 2);
     assert_eq!(
         available_count(&rally_open, Directorio, Kind::Guerrilla),
@@ -1844,20 +1849,26 @@ fn cash_custody_change_during_rally_feeds_later_launder_decision() {
         "{:?}",
         dr_reports[0].articles
     );
-    human_editions.decided(
-        &settled,
-        Directorio,
-        |rev| a.reports_since(rev),
-        [true, true, true, true],
+    assert_eq!(
+        human_untold.decided(
+            &settled,
+            Directorio,
+            |rev| a.reports_since(rev),
+            [true, true, true, true],
+        ),
+        []
     );
-    assert!(!human_editions.due());
-    agent_editions.decided(
-        &settled,
-        Directorio,
-        |rev| a.reports_since(rev),
-        [true, true, false, true],
+    assert_eq!(
+        agent_untold
+            .decided(
+                &settled,
+                Directorio,
+                |rev| a.reports_since(rev),
+                [true, true, false, true],
+            )
+            .len(),
+        1
     );
-    assert!(agent_editions.due());
     for faction in Faction::ALL {
         let brief = serde_json::to_value(Brief::of(&settled, faction)).unwrap();
         assert_eq!(brief["cash"]["available"], 2);

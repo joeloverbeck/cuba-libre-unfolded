@@ -620,8 +620,10 @@ fn show(seats: &mut FactionSeats, play: &Play, ui: &mut Interface, now: Instant)
         ui.dirty = true;
         if ui.played() != played {
             let played = ui.played();
-            ui.editions
+            let untold = ui
+                .untold
                 .seated(&seen, |told| session.reports_since(told), played);
+            ui.editions.print(seen.current_card, untold);
         }
     }
     super::seat_cards::follow_recovery(ui);

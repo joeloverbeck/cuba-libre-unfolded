@@ -818,14 +818,15 @@ fn closing_a_casino_in_place_commits_rally_before_its_first_space() {
     );
 }
 
-/// The Edition of Syndicate's action reports each Rally space and Profit in order.
+/// The human is told of Syndicate's action, each Rally space and Profit in order.
 #[test]
-fn an_edition_reports_rally_and_profit_in_the_order_they_happened() {
-    use cuba_libre_unfolded::editions::Editions;
+fn the_human_is_told_rally_and_profit_in_the_order_they_happened() {
+    use cuba_libre_unfolded::untold::Untold;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("match.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
-    let mut editions = Editions::from(&session.game().observe());
+    let mut untold = Untold::from(&session.game().observe());
+    let mut told = vec![];
     for action in THREE_PASSES.into_iter().chain([
         "syndicate:rally",
         "paid-rally:la-habana:place:1",
@@ -837,27 +838,18 @@ fn an_edition_reports_rally_and_profit_in_the_order_they_happened() {
     ]) {
         let owner = offered(&session.game().observe(), action).owner;
         act(&mut session, action);
-        editions.decided(
+        told.extend(untold.decided(
             &session.game().observe(),
             owner,
             |revision| session.reports_since(revision),
             [true, false, false, false],
-        );
+        ));
     }
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    let edition = editions
-        .latest_first()
-        .find(|e| e.report.faction == Syndicate)
-        .expect("an Edition of Syndicate's action");
-    let titles: Vec<&str> = edition
-        .report
-        .articles
+    let report = told
         .iter()
-        .map(|a| a.title.as_str())
-        .collect();
+        .rfind(|report| report.faction == Syndicate)
+        .expect("a report of Syndicate's action");
+    let titles: Vec<&str> = report.articles.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(
         titles,
         [

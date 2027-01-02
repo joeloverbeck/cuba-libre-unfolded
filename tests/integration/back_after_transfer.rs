@@ -16,7 +16,9 @@
 //!   the next.
 use super::persistence::open_manifesto;
 use super::session::act;
-use cuba_libre_unfolded::{CardActionKind, Faction, Observation, save::Session};
+use cuba_libre_unfolded::{
+    CardActionKind, Faction, Observation, reports::Report, save::Session, untold::Untold,
+};
 use std::path::Path;
 
 use Faction::{Directorio, Government, M26, Syndicate};
@@ -39,7 +41,7 @@ fn explanation(view: &Observation, action: &str) -> String {
         .clone()
 }
 
-/// Whether some edition reports the transfer under `title`.
+/// Whether some report tells the transfer under `title`.
 fn reported(session: &Session, title: &str) -> bool {
     session
         .reports()
@@ -321,22 +323,20 @@ fn directorio_s_rally_on_card_21_keeps_back_after_giving_everything() {
     assert!(reported(&back, "Directorio gives Government 4 Resources"));
 }
 
-/// Plays `actions`, telling `editions` of each decision; the human plays Government.
-fn decide_all(
-    session: &mut Session,
-    editions: &mut cuba_libre_unfolded::editions::Editions,
-    actions: &[&str],
-) {
+/// Plays `actions`; gives what the human, who plays Government, is told of them.
+fn decide_all(session: &mut Session, untold: &mut Untold, actions: &[&str]) -> Vec<Report> {
     const GOVERNMENT_HUMAN: [bool; 4] = [true, false, false, false];
+    let mut told = vec![];
     for action in actions {
         let submitted = act(session, action);
-        editions.decided(
+        told.extend(untold.decided(
             &session.observe(),
             submitted.owner,
             |revision| session.reports_since(revision),
             GOVERNMENT_HUMAN,
-        );
+        ));
     }
+    told
 }
 
 /// Government's seat view, serialized, as the seat reads it.
@@ -352,21 +352,11 @@ fn government_seat(session: &Session) -> String {
     .unwrap()
 }
 
-/// The titles of the latest Edition of `faction`'s action, after the human reads every
-/// due Edition.
-fn edition_titles(
-    editions: &mut cuba_libre_unfolded::editions::Editions,
-    faction: Faction,
-) -> Vec<String> {
-    while editions.due() {
-        editions.open_next();
-        editions.put_away();
-    }
-    editions
-        .latest_first()
-        .find(|e| e.report.faction == faction)
-        .unwrap_or_else(|| panic!("an Edition of {faction:?}'s action"))
-        .report
+/// The titles of the latest report of `faction`'s action among those `told`.
+fn told_titles(told: &[Report], faction: Faction) -> Vec<String> {
+    told.iter()
+        .rfind(|report| report.faction == faction)
+        .unwrap_or_else(|| panic!("a report of {faction:?}'s action"))
         .articles
         .iter()
         .map(|a| a.title.clone())
@@ -374,21 +364,20 @@ fn edition_titles(
 }
 
 /// #531 review M2 and M3: after 26July's Terror Back with 1 Resource received from
-/// Directorio (5 → 4, 26July 0 → 1), Government's seat view and the Edition of
+/// Directorio (5 → 4, 26July 0 → 1), Government's seat view and the report of
 /// 26July's Pass report the transfer. From copies of the save at the Back, 26July
 /// reopens Terror and resolves it in Santiago for its 1 Resource (R 3.3.4), or Rallies
 /// in Sierra Maestra for it (R 3.3.1) and finishes.
 #[test]
 fn after_a_terror_back_26july_plays_terror_or_rally_with_the_received_resource() {
-    use cuba_libre_unfolded::editions::Editions;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("terror-back-reopen.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
-    let mut editions = Editions::from(&session.observe());
+    let mut untold = Untold::from(&session.observe());
     let ask = format!("ask:{}:2", Directorio.index());
-    decide_all(
+    let mut told = decide_all(
         &mut session,
-        &mut editions,
+        &mut untold,
         &["terror", "transfer", &ask, "authorize:1", "back-to-choice"],
     );
     let back = session.observe();
@@ -401,8 +390,8 @@ fn after_a_terror_back_26july_plays_terror_or_rally_with_the_received_resource()
     let mut terror = reopened_copy(&path, "terror-again.json");
     let mut rally = reopened_copy(&path, "rally-after-back.json");
 
-    decide_all(&mut session, &mut editions, &["pass"]);
-    let titles = edition_titles(&mut editions, M26);
+    told.extend(decide_all(&mut session, &mut untold, &["pass"]));
+    let titles = told_titles(&told, M26);
     assert!(
         titles
             .iter()
@@ -430,19 +419,18 @@ fn after_a_terror_back_26july_plays_terror_or_rally_with_the_received_resource()
 
 /// #531 review M3: after Directorio's Rally (not Limited) on card 17 gives Government
 /// 2 and goes back (Directorio 5 → 3, Government 6 → 8), Government's seat view reports
-/// the transfer, and after Directorio's Pass (3 → 4) the Edition of Directorio's action
+/// the transfer, and after Directorio's Pass (3 → 4) the report of Directorio's action
 /// does too.
 #[test]
-fn a_rally_back_after_a_transfer_reaches_the_seat_view_and_the_edition() {
-    use cuba_libre_unfolded::editions::Editions;
+fn a_rally_back_after_a_transfer_reaches_the_seat_view_and_is_told() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rally-back-edition.json");
+    let path = dir.path().join("rally-back-told.json");
     let mut session = Session::create_seeded(&path, 5).unwrap();
-    let mut editions = Editions::from(&session.observe());
+    let mut untold = Untold::from(&session.observe());
     let give = format!("give:{}:2", Government.index());
-    decide_all(
+    let mut told = decide_all(
         &mut session,
-        &mut editions,
+        &mut untold,
         &[
             "pass",
             "directorio:rally",
@@ -456,9 +444,9 @@ fn a_rally_back_after_a_transfer_reaches_the_seat_view_and_the_edition() {
         government_seat(&session).contains("Directorio gives Government 2 Resources"),
         "Government's seat view after Back"
     );
-    decide_all(&mut session, &mut editions, &["directorio:pass"]);
+    told.extend(decide_all(&mut session, &mut untold, &["directorio:pass"]));
     assert_eq!(session.observe().resources, [8, 1, 4, 15]);
-    let titles = edition_titles(&mut editions, Directorio);
+    let titles = told_titles(&told, Directorio);
     assert!(
         titles
             .iter()

@@ -18,14 +18,14 @@
 //! - Committing records Government's Event (`eligibility.government_box == Some(Event)`),
 //!   makes Government Ineligible for card 22, and hands play to Directorio (2nd Eligible,
 //!   R 2.3.3–2.3.4).
-//! - Preserves Editions, action reports, public Proclamations, exact-replay reopen during
-//!   the Event and at the handoff, and refusal of wrong-seat, repeated, and stale
-//!   submissions without mutation.
+//! - Preserves what the human is told, action reports, public Proclamations, exact-replay
+//!   reopen during the Event and at the handoff, and refusal of wrong-seat, repeated, and
+//!   stale submissions without mutation.
 use super::persistence::{SPLIT, havana_tie};
 use super::session::act;
-use cuba_libre_unfolded::editions::Editions;
 use cuba_libre_unfolded::faction_seats::{Brief, Player, Stands, View};
 use cuba_libre_unfolded::reports::Action;
+use cuba_libre_unfolded::untold::Untold;
 use cuba_libre_unfolded::{
     EventStatement, EventStatus, EventText, Faction, SequenceBox, Terrain, save::Session,
 };
@@ -55,11 +55,11 @@ fn card_21_from_construct(path: &Path, with_profit: bool) -> Session {
 }
 
 #[test]
-fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editions_and_reopen() {
+fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_told_and_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fangio-havana.json");
     let mut session = card_21_from_construct(&path, true);
-    let mut editions = Editions::from(&session.observe());
+    let mut untold = Untold::from(&session.observe());
 
     // Publish a proclamation on card 21 before opening the Event; verify it persists
     // through opening, shift commit, handoff, and reopen.
@@ -237,7 +237,7 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
     );
     assert_eq!(Stands::of(session.game()), Stands::Open);
 
-    // Action report & Edition record Government's Event, City, shift, and standing change.
+    // The action report records Government's Event, City, shift, and standing change.
     let report = session.reports().pop().unwrap();
     assert_eq!(report.faction, Government);
     assert_eq!(report.action, Action::EventUnshaded);
@@ -273,25 +273,25 @@ fn unshaded_fangio_shifts_havana_and_hands_play_to_directorio_with_reports_editi
         report.notes
     );
 
-    // Editions capture the completed Event report when Government is agent-held.
+    // The human is told the completed Event report when Government is agent-held.
     let human_plays = [false, true, true, true];
-    editions.decided(
+    let mut told = untold.decided(
         &open,
         Government,
         |rev| session.reports_since(rev),
         human_plays,
     );
-    editions.decided(
+    told.extend(untold.decided(
         &after,
         Government,
         |rev| session.reports_since(rev),
         human_plays,
-    );
-    assert!(editions.due());
-    editions.open_next();
-    let (_, shown) = editions.open().expect("Fangio edition is open");
-    assert_eq!(shown.report.card, 21);
-    assert_eq!(shown.report.articles[0].title, "Fangio in Havana");
+    ));
+    let [shown] = &told[..] else {
+        panic!("one report of Fangio: {told:?}");
+    };
+    assert_eq!(shown.card, 21);
+    assert_eq!(shown.articles[0].title, "Fangio in Havana");
 
     // Directorio's faction-seat view & proclamations at handoff.
     let dr_view = View::of(

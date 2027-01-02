@@ -8,10 +8,10 @@ use crate::seated;
 use cuba_libre_unfolded::{
     CardAction, CardActionKind, Choice, Faction, Game, HeldCash, Kind, LastingEffect, Observation,
     Operation, ResourceChange, SequenceBox, State, Transfer,
-    editions::Editions,
     faction_seats::{Host, Player, SeatState, View},
     reports::Reports,
     save::Session,
+    untold::Untold,
 };
 use std::{fs, path::Path, time::Instant};
 use unfolded_record_replacement::previous_path;
@@ -794,15 +794,15 @@ fn raul_unshaded_route_blocks_havana_passive_support_and_offers_other_only_laund
     assert_eq!(Session::open(&path, None).unwrap().observe(), handoff);
 }
 
-/// Public proclamations and newspaper Editions on card 22 (Raúl):
+/// Public proclamations, and what the human is told, on card 22 (Raúl):
 /// - Publishing and reading a card 22 proclamation, refusing a second post without mutating
 ///   the save, preserving it across reopen and handoff, and separating speech from committed
 ///   results and the current decision.
 /// - Agent-held 26July committing Pass or Cash-bearing paid Rally (after declining Launder)
-///   produces a factual Edition for the human distinguishing committed results from Syndicate's
-///   open decision, while human-committed actions leave no Edition due or open.
+///   produces a factual report for the human distinguishing committed results from Syndicate's
+///   open decision, while human-committed actions are not told.
 #[test]
-fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() {
+fn raul_proclamations_and_reports_separate_speech_results_and_open_decisions() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("raul-proclamation.json");
     let mut session = Session::create_seeded(&path, 6_976_242_631_109_477_033).unwrap();
@@ -903,8 +903,8 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
             .all(|r| !format!("{r:?}").contains(syn_speech))
     );
 
-    // Newspaper Editions on card 22: helper running checked Game + Reports + Editions.
-    let run_editions = |setup: &[&str], actions: &[&str], m26_is_human: bool| {
+    // What the human is told on card 22: helper running checked Game + Reports + Untold.
+    let run_told = |setup: &[&str], actions: &[&str], m26_is_human: bool| {
         let mut game = Game::opening_with_seed(6_976_242_631_109_477_033);
         let submit = |game: &mut Game, action: &str| {
             let before = game.observe();
@@ -938,45 +938,38 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         }
         let open_seen = game.observe();
         let mut reports = Reports::new(&open_seen);
-        let mut editions = Editions::from(&open_seen);
+        let mut untold = Untold::from(&open_seen);
+        let mut told = vec![];
         let plays = [true, m26_is_human, true, true];
-        let mut due_editions = Vec::new();
         for action in actions {
             let (owner, ()) = submit(&mut game, action);
             let seen = game.observe();
             reports.record(&seen);
-            editions.decided(&seen, owner, |told| reports.since(told), plays);
-            while editions.due() {
-                editions.open_next();
-                let (_, edition) = editions.open().unwrap();
-                due_editions.push(edition.report.clone());
-                editions.put_away();
-            }
+            told.extend(untold.decided(&seen, owner, |told| reports.since(told), plays));
         }
-        assert!(editions.open().is_none());
-        (game.observe(), due_editions)
+        (game.observe(), told)
     };
 
-    // Route 1: Pass on card 22 (agent-held produces 1 factual Edition; human produces none).
+    // Route 1: Pass on card 22 (agent-held produces 1 factual report; human produces none).
     let pass_setup = [
         "event:unshaded",
         "fangio:shift:havana",
         "directorio:pass",
         "advance-card",
     ];
-    let (obs_agent_pass, agent_pass_editions) = run_editions(&pass_setup, &["pass"], false);
-    assert_eq!(agent_pass_editions.len(), 1);
-    assert_eq!(agent_pass_editions[0].faction, Faction::M26);
-    assert!(agent_pass_editions[0].complete);
-    assert_eq!(agent_pass_editions[0].recorded, Some("Pass"));
+    let (obs_agent_pass, agent_pass_told) = run_told(&pass_setup, &["pass"], false);
+    assert_eq!(agent_pass_told.len(), 1);
+    assert_eq!(agent_pass_told[0].faction, Faction::M26);
+    assert!(agent_pass_told[0].complete);
+    assert_eq!(agent_pass_told[0].recorded, Some("Pass"));
     assert_eq!(
-        agent_pass_editions[0].summary.as_deref(),
+        agent_pass_told[0].summary.as_deref(),
         Some("26July receives 1 Resource, 3 → 4.")
     );
     assert_eq!(obs_agent_pass.owner, Faction::Syndicate);
     assert_eq!(obs_agent_pass.next.as_ref().unwrap().role, "1st Eligible");
-    let (_, human_pass_editions) = run_editions(&pass_setup, &["pass"], true);
-    assert!(human_pass_editions.is_empty());
+    let (_, human_pass_told) = run_told(&pass_setup, &["pass"], true);
+    assert!(human_pass_told.is_empty());
 
     // Route 2: Cash-bearing paid Rally on card 22.
     let rally_setup = [
@@ -994,10 +987,10 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
         "paid-rally:sierra-maestra:place:4",
         "paid-rally:finish",
     ];
-    let (obs_agent_rally, agent_rally_editions) = run_editions(&rally_setup, &rally_actions, false);
-    // One Edition for the completed Rally (#801: no separate Cash question at Finish).
-    let [ended] = agent_rally_editions.as_slice() else {
-        panic!("{agent_rally_editions:?}");
+    let (obs_agent_rally, agent_rally_told) = run_told(&rally_setup, &rally_actions, false);
+    // One report for the completed Rally (#801: no separate Cash question at Finish).
+    let [ended] = agent_rally_told.as_slice() else {
+        panic!("{agent_rally_told:?}");
     };
     assert_eq!(ended.faction, Faction::M26);
     assert!(ended.complete);
@@ -1005,8 +998,8 @@ fn raul_proclamations_and_editions_separate_speech_results_and_open_decisions() 
     assert_eq!(ended.spaces, ["Sierra Maestra"]);
     assert_eq!(obs_agent_rally.owner, Faction::Syndicate);
     assert_eq!(obs_agent_rally.next.as_ref().unwrap().role, "2nd Eligible");
-    let (_, human_rally_editions) = run_editions(&rally_setup, &rally_actions, true);
-    assert!(human_rally_editions.is_empty());
+    let (_, human_rally_told) = run_told(&rally_setup, &rally_actions, true);
+    assert!(human_rally_told.is_empty());
 }
 
 #[test]
@@ -1481,45 +1474,44 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
             refused_action(&mut session, &path, faction, rev, action);
         }
 
-        // Commit Pass as Syndicate; verify factual Edition for agent-held Syndicate and
-        // zero Editions when human plays Syndicate.
+        // Commit Pass as Syndicate; verify the report told of agent-held Syndicate and
+        // none when human plays Syndicate.
         let mut agent_reports = Reports::new(&before);
-        let mut agent_editions = Editions::from(&before);
-        let mut human_editions = Editions::from(&before);
+        let mut agent_untold = Untold::from(&before);
+        let mut human_untold = Untold::from(&before);
         act(&mut session, "syndicate:pass");
         let after = session.observe();
         agent_reports.record(&after);
-        agent_editions.decided(
+        let told = agent_untold.decided(
             &after,
             Faction::Syndicate,
             |told| agent_reports.since(told),
             [true, true, true, false],
         );
-        assert!(agent_editions.due());
-        agent_editions.open_next();
-        let (_, edition) = agent_editions
-            .open()
-            .expect("Edition published for agent-held Syndicate Pass -> Directorio");
-        assert_eq!(edition.report.faction, Faction::Syndicate);
-        assert_eq!(edition.report.recorded, Some("Pass"));
-        assert!(edition.report.complete);
+        let [report] = &told[..] else {
+            panic!("one report of agent-held Syndicate's Pass -> Directorio: {told:?}");
+        };
+        assert_eq!(report.faction, Faction::Syndicate);
+        assert_eq!(report.recorded, Some("Pass"));
+        assert!(report.complete);
         assert!(
-            edition
-                .report
+            report
                 .notes
                 .iter()
                 .flat_map(|n| &n.lines)
                 .any(|l| l == "Next: Directorio, 2nd Eligible."),
             "{:?}",
-            edition.report.notes
+            report.notes
         );
-        human_editions.decided(
-            &after,
-            Faction::Syndicate,
-            |told| agent_reports.since(told),
-            [true, true, true, true],
+        assert_eq!(
+            human_untold.decided(
+                &after,
+                Faction::Syndicate,
+                |told| agent_reports.since(told),
+                [true, true, true, true],
+            ),
+            []
         );
-        assert!(!human_editions.due());
         assert_eq!(after.current_card, 22);
         assert_eq!(after.preview_card, Some(23));
         assert_eq!(after.resources[Faction::Syndicate.index()], syn_before + 1);
@@ -1673,36 +1665,36 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
             preview.on_commit
         );
 
-        // Agent-held Syndicate Pass generates a factual Edition for the human;
+        // Agent-held Syndicate Pass generates a factual report for the human;
         // human-played Syndicate Pass generates none.
         let mut agent_reports = Reports::new(&before);
-        let mut agent_editions = Editions::from(&before);
-        let mut human_editions = Editions::from(&before);
+        let mut agent_untold = Untold::from(&before);
+        let mut human_untold = Untold::from(&before);
         act(&mut session, "syndicate:pass");
         let after = session.observe();
         let reports = session.reports();
         agent_reports.record(&after);
-        agent_editions.decided(
+        let told = agent_untold.decided(
             &after,
             Faction::Syndicate,
             |told| agent_reports.since(told),
             [true, true, true, false],
         );
-        assert!(agent_editions.due());
-        agent_editions.open_next();
-        let (_, edition) = agent_editions
-            .open()
-            .expect("Edition published for agent-held Syndicate Pass");
-        assert_eq!(edition.report.faction, Faction::Syndicate);
-        assert_eq!(edition.report.recorded, Some("Pass"));
-        assert!(edition.report.complete);
-        human_editions.decided(
-            &after,
-            Faction::Syndicate,
-            |told| agent_reports.since(told),
-            [true, true, true, true],
+        let [report] = &told[..] else {
+            panic!("one report of agent-held Syndicate's Pass: {told:?}");
+        };
+        assert_eq!(report.faction, Faction::Syndicate);
+        assert_eq!(report.recorded, Some("Pass"));
+        assert!(report.complete);
+        assert_eq!(
+            human_untold.decided(
+                &after,
+                Faction::Syndicate,
+                |told| agent_reports.since(told),
+                [true, true, true, true],
+            ),
+            []
         );
-        assert!(!human_editions.due());
 
         assert_eq!(after.current_card, 22);
         assert_eq!(after.preview_card, Some(23));
@@ -2024,7 +2016,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         let preview_next = finish_preview.next_card.expect("card 22 settles on Finish");
         assert_eq!(preview_next.map(|r| r.eligible), [true, false, true, false]);
 
-        // Commit Finish through a held Syndicate faction seat and check Edition & Host::state.
+        // Commit Finish through a held Syndicate faction seat and check what is told & Host::state.
         let mut host: Host<usize> = Host::new();
         let table = &mut SessionTable(&mut session);
         let player = seated::seat(&mut host, Faction::Syndicate, 100, table, now);
@@ -2032,7 +2024,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
             host.state(Faction::Syndicate, session.game(), now),
             SeatState::Thinking
         );
-        let mut editions = Editions::from(&paid);
+        let mut untold = Untold::from(&paid);
         let mut agent_reports = Reports::new(&paid);
         let submit_msg = format!(
             r#"{{"op":"choose","player":"{player}","revision":{},"id":"{}:end-construct"}}"#,
@@ -2044,7 +2036,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         let settled = session.observe();
         agent_reports.record(&settled);
         let after_reports = session.reports();
-        editions.decided(
+        let told = untold.decided(
             &settled,
             Faction::Syndicate,
             |told| agent_reports.since(told),
@@ -2122,22 +2114,20 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
             "{label}: {:?}",
             last_report.notes
         );
-        assert!(editions.due(), "{label}: expected Syndicate Edition");
-        editions.open_next();
-        let (_, edition) = editions
-            .open()
-            .expect("Edition published for agent-held Syndicate Limited Construct");
-        assert_eq!(edition.report.faction, Faction::Syndicate);
-        assert_eq!(edition.report.recorded, Some("Limited Operation"));
-        assert!(edition.report.complete);
+        let [report] = &told[..] else {
+            panic!("{label}: one report of agent-held Syndicate's Limited Construct: {told:?}");
+        };
+        assert_eq!(report.faction, Faction::Syndicate);
+        assert_eq!(report.recorded, Some("Limited Operation"));
+        assert!(report.complete);
         assert!(
-            edition.report.notes.iter().any(|n| n.title == "Eligibility"
+            report.notes.iter().any(|n| n.title == "Eligibility"
                 && n.lines
                     .iter()
                     .any(|l| l == "Syndicate recorded Limited Operation.")
                 && n.lines.iter().all(|l| !l.contains("Limited Operation box"))),
             "{label}: {:?}",
-            edition.report.notes
+            report.notes
         );
 
         // Exact same-build reopen after settlement.
