@@ -1,10 +1,10 @@
 //! Cash that actually moved during a whole game. A selected piece, a pending answer or
 //! a preview is not a result. Read the change of holders after the decision (R 4.5.2).
 use super::*;
-use Cash::*;
+use CashCase::*;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Cash {
+pub(super) enum CashCase {
     Profit,
     Close,
     Fangio,
@@ -41,7 +41,7 @@ pub(super) enum Cash {
 }
 
 /// R 2.3.6, 3.2, 3.3, 4.2–4.5 and the built Events.
-pub(super) fn required() -> BTreeSet<Cash> {
+pub(super) fn required() -> BTreeSet<CashCase> {
     let mut cases = BTreeSet::from([
         Profit,
         Close,
@@ -113,19 +113,25 @@ impl Played {
         action: &str,
         after: &Observation,
     ) {
-        if paid.cash_available != before.cash_available {
-            let launder = before.launder.as_ref().unwrap();
-            let payer = launder.cash.as_ref().unwrap().from.faction;
-            // A Rally exchange can return other markers in the same decision.
-            assert!(after.cash_available >= paid.cash_available);
-            self.cash.insert(if payer == launder.faction {
-                Own(launder.faction.name())
-            } else {
-                Another(launder.faction.name())
-            });
-        }
         let mut spaces = paid.spaces.iter().zip(&after.spaces);
-        if !spaces.any(|(a, b)| a.cash != b.cash) {
+        let holders_changed = spaces.any(|(a, b)| a.cash != b.cash);
+        if paid.cash_available != before.cash_available {
+            // A Rally exchange can return other markers in the same decision. Count
+            // only unambiguous payments: every holder must match the predicted board
+            // after taking one marker from the chosen piece, with no other Cash move.
+            assert!(after.cash_available >= paid.cash_available);
+            if !holders_changed {
+                assert_eq!(after.cash_available, paid.cash_available);
+                let launder = before.launder.as_ref().unwrap();
+                let payer = launder.cash.as_ref().unwrap().from.faction;
+                self.cash.insert(if payer == launder.faction {
+                    Own(launder.faction.name())
+                } else {
+                    Another(launder.faction.name())
+                });
+            }
+        }
+        if !holders_changed {
             return;
         }
         let gains = |f| owned(after, f) > owned(paid, f);
