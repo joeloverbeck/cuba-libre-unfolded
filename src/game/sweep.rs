@@ -455,15 +455,16 @@ impl Game {
         }
     }
 
+    pub(super) fn sweep_launder_opening(&self) -> Choice {
+        self.launder_opening(
+            Operation::Sweep,
+            OPEN,
+            "R 2.3.5, 2.3.6, 3.2.3",
+            "Select 1 City or Province, move any desired adjacent Troops into it, then Activate Guerrillas there.",
+        )
+    }
+
     pub(super) fn sweep_opening(&self, limited: bool) -> Choice {
-        if self.operations.open_launder().is_some() {
-            return self.launder_opening(
-                Operation::Sweep,
-                OPEN,
-                "R 2.3.5, 2.3.6, 3.2.3",
-                "Select 1 City or Province, move any desired adjacent Troops into it, then Activate Guerrillas there.",
-            );
-        }
         let alliance = self.alliance;
         let balance = self.resources[FACTION.index()];
         let cost = alliance.coin_cost();

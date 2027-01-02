@@ -26,6 +26,7 @@ use super::palette::{INK, PAPER, PRIMARY, QUIET, RULE};
 use super::pieces::{self, Body, Drawn, Setting};
 use super::results::{self, LineKind, OnCommit, said};
 use super::*;
+use crate::game::{ActiveOperation, LaunderMenu, OperationDecision};
 use crate::{
     Choice, EventProgress, Gist, Lead, NoteKind, Observation, PendingExchange, ResultItem,
     targets::{PieceState, PieceTarget, SpaceState},
@@ -723,6 +724,61 @@ fn pending_exchange(view: &Observation) -> Option<(Faction, &PendingExchange)> {
     })
 }
 
+/// A space popover while an open Launder asks which piece's Cash pays (`ChoosingCash` or
+/// `Asking`). Separated via [`Observation::operation_decision`] so the paused outer Operation's
+/// popover cards, row formatting, and subtitles never compete with Launder (#917).
+fn launder_popover(
+    view: &Observation,
+    place: &crate::Space,
+    menu: LaunderMenu,
+    here: &[&Choice],
+    selected: Option<&str>,
+) -> Card {
+    let chosen = selected
+        .and_then(|a| here.iter().find(|c| c.supported && c.action() == a))
+        .or_else(|| here.iter().find(|c| c.supported))
+        .map(|c| c.id.clone());
+    let here_suffix = format!(" in {}", place.name);
+    let rows = here
+        .iter()
+        .filter(|c| c.supported)
+        .map(|choice| {
+            let (head, kind) = head_and_pick(choice, "Launder");
+            let head = head.strip_suffix(&here_suffix).unwrap_or(&head).to_owned();
+            let is_chosen = chosen.as_ref() == Some(&choice.id);
+            Row {
+                chosen: is_chosen,
+                head,
+                kind,
+                lines: if is_chosen {
+                    preview_lines(view, choice)
+                } else {
+                    vec![]
+                },
+                button: is_chosen.then(|| "Choose this Cash holder".into()),
+                ..Row::of(choice)
+            }
+        })
+        .collect();
+    let terrain = super::status::kind(place.terrain);
+    Card {
+        kind: CardKind::Space,
+        space: place.id.clone(),
+        here: place.name.clone(),
+        piece: None,
+        revision: view.revision,
+        title: place.name.clone(),
+        subtitle: format!("{terrain} · {} Launder · 1 Cash", menu.faction().name()),
+        rows,
+        stepper: None,
+        cancel: false,
+        cancel_submit: None,
+        footer: FOOTER.into(),
+        rally: None,
+        twelve: None,
+    }
+}
+
 /// What a space's popover shows, or `None` when no action is offered there.
 pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -> Option<Card> {
     let here: Vec<&Choice> = view
@@ -734,6 +790,9 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         return None;
     }
     let place = view.spaces.iter().find(|s| s.id == space)?;
+    if let Some(OperationDecision::Launder(menu)) = view.operation_decision() {
+        return Some(launder_popover(view, place, menu, &here, selected));
+    }
     let infiltrate = view.infiltrate_open;
     let subvert = view.subvert_open;
     let assassinate = view.assassinate_phase == Some(crate::game::AssassinatePhase::Space);
@@ -751,11 +810,8 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         .is_some_and(crate::ReprisalView::is_open);
     if !infiltrate
         && !subvert
-        && !transport
-        && !air_strike
-        && !reprisal
         && !view.syndicate_activity_mode()
-        && view.launder_menu().is_none()
+        && view.active_operation() == Some(ActiveOperation::PaidRally)
         && view
             .paid_rally
             .as_ref()
@@ -811,13 +867,12 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             .iter()
             .find(|row| row.action == choice.action())
     };
-    // Whose Cash pays for a Launder, or the step that pays for a space and opens one.
-    let launder = |choice: &Choice| choice.action().starts_with("launder:");
+    // A step offered inside an Operation popover that pays for this space ahead of a Launder.
+    let pays_ahead = |choice: &Choice| crate::game::launder::pays_ahead(choice.action());
     let head = |choice: &Choice| -> (String, String) {
-        if launder(choice) {
+        if pays_ahead(choice) {
             // The row that pays first says Launder itself.
-            let pays = !choice.action().starts_with(crate::game::launder::CASH);
-            let (head, kind) = head_and_pick(choice, if pays { "" } else { "Launder" });
+            let (head, kind) = head_and_pick(choice, "");
             // The popover's title is the space.
             let here = format!(" in {}", place.name);
             (head.strip_suffix(&here).unwrap_or(&head).into(), kind)
@@ -931,9 +986,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
                 vec![]
             },
             button: is_chosen.then(|| {
-                if choice.action().starts_with(crate::game::launder::CASH) {
-                    "Choose this Cash holder".into()
-                } else if launder(choice) {
+                if pays_ahead(choice) {
                     choice.label.clone()
                 } else if transport {
                     if choice
@@ -1258,9 +1311,7 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
         });
     }
     let terrain = super::status::kind(place.terrain);
-    let mut subtitle = if let Some(launder) = view.launder_menu() {
-        format!("{terrain} · {} Launder · 1 Cash", launder.faction.name())
-    } else if infiltrate {
+    let mut subtitle = if infiltrate {
         format!("{terrain} · Infiltrate · 0 Resources")
     } else if subvert {
         format!("{terrain} · Subvert · gains Resources")
@@ -1303,34 +1354,6 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             place.population,
             crate::support_level(place.support)
         )
-    } else if view.train.is_some() {
-        let operation = super::choice::operation_heading(view, Faction::Government, "Train");
-        format!(
-            "{terrain} · Government {operation} · {}",
-            plural(view.resources[Faction::Government.index()], "Resource")
-        )
-    } else if view.garrison.is_some() {
-        let operation = super::choice::operation_heading(view, Faction::Government, "Garrison");
-        format!(
-            "{terrain} · Government {operation} · {}",
-            plural(view.resources[Faction::Government.index()], "Resource")
-        )
-    } else if view.sweep.is_some() {
-        let operation = super::choice::operation_heading(view, Faction::Government, "Sweep");
-        format!(
-            "{terrain} · Government {operation} · {}",
-            plural(view.resources[Faction::Government.index()], "Resource")
-        )
-    } else if assault {
-        format!(
-            "{terrain} · Government executing Assault · Government has {}",
-            plural(view.resources[Faction::Government.index()], "Resource")
-        )
-    } else if construct {
-        format!(
-            "{terrain} · Syndicate Construct · {}",
-            plural(view.resources[Faction::Syndicate.index()], "Resource")
-        )
     } else if let Some(faction) = manifesto {
         let presence = crate::game::manifesto::presence(place, faction)
             .expect("The Manifesto offers a space popover only with a qualifying piece");
@@ -1340,32 +1363,75 @@ pub(super) fn content(view: &Observation, space: &str, selected: Option<&str>) -
             "{terrain} · {} free Rally · 0 Resources (as if Neutral)",
             rally.beneficiary.name()
         )
-    } else if let Some(march) = &view.march {
-        let faction = march.faction();
-        let name = faction.name();
-        let operation = super::choice::operation_heading(view, faction, "March");
-        format!(
-            "{terrain} · {name} {operation} · {}",
-            plural(view.resources[faction.index()], "Resource")
-        )
-    } else if let Some(attack) = &view.attack {
-        let faction = attack.faction();
-        let name = faction.name();
-        let operation = super::choice::operation_heading(view, faction, "Attack");
-        format!(
-            "{terrain} · {name} {operation} · {}",
-            plural(view.resources[faction.index()], "Resource")
-        )
-    } else if let Some(terror) = &view.terror {
-        let faction = terror.faction;
-        let operation = super::choice::operation_heading(view, faction, "Terror");
-        format!(
-            "{terrain} · {} {operation} · {}",
-            faction.name(),
-            plural(view.resources[faction.index()], "Resource")
-        )
     } else {
-        terrain.to_owned()
+        match view.active_operation() {
+            Some(ActiveOperation::GovernmentTrain) => {
+                let operation =
+                    super::choice::operation_heading(view, Faction::Government, "Train");
+                format!(
+                    "{terrain} · Government {operation} · {}",
+                    plural(view.resources[Faction::Government.index()], "Resource")
+                )
+            }
+            Some(ActiveOperation::GovernmentGarrison) => {
+                let operation =
+                    super::choice::operation_heading(view, Faction::Government, "Garrison");
+                format!(
+                    "{terrain} · Government {operation} · {}",
+                    plural(view.resources[Faction::Government.index()], "Resource")
+                )
+            }
+            Some(ActiveOperation::GovernmentSweep) => {
+                let operation =
+                    super::choice::operation_heading(view, Faction::Government, "Sweep");
+                format!(
+                    "{terrain} · Government {operation} · {}",
+                    plural(view.resources[Faction::Government.index()], "Resource")
+                )
+            }
+            Some(ActiveOperation::GovernmentAssault) => format!(
+                "{terrain} · Government executing Assault · Government has {}",
+                plural(view.resources[Faction::Government.index()], "Resource")
+            ),
+            Some(ActiveOperation::SyndicateConstruct) => format!(
+                "{terrain} · Syndicate Construct · {}",
+                plural(view.resources[Faction::Syndicate.index()], "Resource")
+            ),
+            Some(ActiveOperation::March) => {
+                let faction = view
+                    .march
+                    .as_ref()
+                    .map_or(view.owner, crate::March::faction);
+                let name = faction.name();
+                let operation = super::choice::operation_heading(view, faction, "March");
+                format!(
+                    "{terrain} · {name} {operation} · {}",
+                    plural(view.resources[faction.index()], "Resource")
+                )
+            }
+            Some(ActiveOperation::Attack) => {
+                let faction = view
+                    .attack
+                    .as_ref()
+                    .map_or(view.owner, crate::Attack::faction);
+                let name = faction.name();
+                let operation = super::choice::operation_heading(view, faction, "Attack");
+                format!(
+                    "{terrain} · {name} {operation} · {}",
+                    plural(view.resources[faction.index()], "Resource")
+                )
+            }
+            Some(ActiveOperation::Terror) => {
+                let faction = view.terror.as_ref().map_or(view.owner, |t| t.faction);
+                let operation = super::choice::operation_heading(view, faction, "Terror");
+                format!(
+                    "{terrain} · {} {operation} · {}",
+                    faction.name(),
+                    plural(view.resources[faction.index()], "Resource")
+                )
+            }
+            Some(ActiveOperation::PaidRally) | None => terrain.to_owned(),
+        }
     };
     if view.owed_terror.as_deref() == Some(space) {
         subtitle.push_str(&format!(" · {} Terror is owed", place.name));
@@ -5820,13 +5886,14 @@ mod tests {
         }
     }
 
-    /// #910: while `view.launder_menu().is_some()` (`LaunderPhase::ChoosingCash`), `popover::content`
-    /// emits `"{terrain} · <Faction> Launder · 1 Cash"` across all 9 outer Operations (Paid Rally
+    /// #910, #917: while `view.operation_decision()` is `Some(OperationDecision::Launder(_))`
+    /// (`LaunderMenu::ChoosingCash` or `LaunderMenu::Asking`), `popover::content` emits
+    /// `"{terrain} · <Faction> Launder · 1 Cash"` across all 9 outer Operations (Paid Rally
     /// ordinary/pay-ahead/2nd-Eligible/Syndicate, Attack, March, Terror, Construct, Train, Garrison,
-    /// Sweep, Assault) and all 5 terrains × 4 factions with `check_card_fit`, preserves `ChoosingCash`
-    /// row/button/footer/agent fields and `ChoosingOperation` returning `None`, and leaves
-    /// non-`launder_menu()` pay-ahead, `LaunderPhase::Playing`, Special Activity, and owed-Terror
-    /// subtitles unchanged.
+    /// Sweep, Assault), all 5 terrains × 4 factions, and a card 17 Cash request with
+    /// `check_card_fit`, preserves Cash-holder row/button/footer/agent fields and
+    /// `ChoosingOperation` returning `None`, and leaves pay-ahead, `LaunderPhase::Playing`,
+    /// Special Activity, and owed-Terror subtitles unchanged.
     #[test]
     fn choosing_cash_popover_subtitle_names_launder_across_all_outer_operations_and_terrains() {
         use crate::{CashHolder, Group, LaunderPhase, Start, State as PieceState};
@@ -5873,8 +5940,20 @@ mod tests {
         }
 
         let assert_choosing_cash = |view: &Observation, expected: CashCardCheck<'_>| {
+            assert!(
+                matches!(
+                    view.operation_decision(),
+                    Some(OperationDecision::Launder(LaunderMenu::ChoosingCash {
+                        faction,
+                        ..
+                    })) if faction == expected.faction
+                ),
+                "{}: {:?}",
+                expected.label,
+                view.operation_decision()
+            );
             assert_eq!(
-                view.launder_menu().map(|l| (l.faction, l.phase)),
+                view.launder.as_ref().map(|l| (l.faction, l.phase)),
                 Some((expected.faction, LaunderPhase::ChoosingCash)),
                 "{}",
                 expected.label
@@ -6012,15 +6091,22 @@ mod tests {
         }
         choose_prefix(&mut g, "launder:cash:");
         let choose_op_view = g.observe();
+        assert!(matches!(
+            choose_op_view.operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::ChoosingOperation {
+                faction: Faction::M26,
+                operation: crate::Operation::Rally,
+            }))
+        ));
         assert_eq!(
-            choose_op_view.launder_menu().map(|l| l.phase),
+            choose_op_view.launder.as_ref().map(|l| l.phase),
             Some(LaunderPhase::ChoosingOperation)
         );
         assert!(content(&choose_op_view, "santiago", None).is_none());
 
         let mut g = m26_mtn.clone().game().unwrap();
         choose(&mut g, "rally");
-        // Non-launder_menu control: pay-ahead Paid Rally popover keeps Paid Rally's card/subtitle.
+        // Non-Launder control: pay-ahead Paid Rally popover keeps Paid Rally's card/subtitle.
         let rally_ahead_card = content(
             &g.observe(),
             "sierra-maestra",
@@ -6191,7 +6277,7 @@ mod tests {
 
         let mut g = m26_four.clone().game().unwrap();
         choose(&mut g, "terror");
-        // Non-launder_menu control: pay-ahead Terror popover keeps Terror's subtitle.
+        // Non-Launder control: pay-ahead Terror popover keeps Terror's subtitle.
         let terror_ahead_card =
             content(&g.observe(), "santiago", Some("launder:terror:santiago")).unwrap();
         assert_eq!(
@@ -6209,7 +6295,7 @@ mod tests {
                 head: "26July Guerrilla · Underground",
             },
         );
-        // Non-launder_menu control: LaunderPhase::Playing Free Limited Terror keeps its subtitle.
+        // Non-Launder control: LaunderPhase::Playing Free Limited Terror keeps its subtitle.
         choose_prefix(&mut g, "launder:cash:");
         choose(&mut g, "terror");
         let free_terror_card = content(&g.observe(), "santiago", None).unwrap();
@@ -6227,7 +6313,7 @@ mod tests {
         ] {
             choose(&mut g, a);
         }
-        // Non-launder_menu control: pay-ahead Construct popover keeps Construct's subtitle.
+        // Non-Launder control: pay-ahead Construct popover keeps Construct's subtitle.
         let construct_ahead_card =
             content(&g.observe(), "havana", Some("launder:construct:havana")).unwrap();
         assert_eq!(
@@ -6247,7 +6333,7 @@ mod tests {
         );
 
         // 3. Government Train, Garrison, Sweep, and Assault outer Operations.
-        // Non-launder_menu control: pay-ahead Assault popover keeps Assault's subtitle.
+        // Non-Launder control: pay-ahead Assault popover keeps Assault's subtitle.
         let mut g_assault_ahead = gov_start.clone().game().unwrap();
         choose(&mut g_assault_ahead, "government:assault");
         let assault_ahead_card = content(
@@ -6298,7 +6384,7 @@ mod tests {
                 );
             }
         }
-        // Non-launder_menu control: LaunderPhase::Playing Free Limited Train keeps its subtitle.
+        // Non-Launder control: LaunderPhase::Playing Free Limited Train keeps its subtitle.
         let mut g_free_train = gov_start.clone().game().unwrap();
         for a in ["government:train", "train:select:las-villas", "launder"] {
             choose(&mut g_free_train, a);
@@ -6400,7 +6486,7 @@ mod tests {
             );
         }
 
-        // 5. Additional non-launder_menu controls: Special Activity (Infiltrate) and owed Terror.
+        // 5. Additional non-Launder controls: Special Activity (Infiltrate) and owed Terror.
         let mut g_sa = base.clone().game().unwrap();
         for a in ["rally", "infiltrate"] {
             choose(&mut g_sa, a);
@@ -6420,5 +6506,57 @@ mod tests {
             "{}",
             owed_card.subtitle
         );
+
+        // 6. Card 17 Cash request (LaunderMenu::Asking): Directorio's Cash popovers in Las Villas
+        // and Camagüey Province identify 26July's Launder while Paid Rally stays paused.
+        let mut asking_start = Start {
+            current_card: 17,
+            draw_deck: vec![1],
+            ..Start::standard(1)
+        };
+        asking_start.resources = [20; 4];
+        for space_id in ["las-villas", "camaguey-province"] {
+            add_cash(
+                &mut asking_start,
+                space_id,
+                Faction::Directorio,
+                Kind::Guerrilla,
+                PieceState::Underground,
+            );
+        }
+        let mut g_ask = asking_start.game().unwrap();
+        for a in [
+            "rally",
+            "paid-rally:oriente:place:1",
+            "launder",
+            "launder:ask:directorio",
+        ] {
+            choose(&mut g_ask, a);
+        }
+        let asking_view = g_ask.observe();
+        assert_eq!(
+            asking_view.operation_decision(),
+            Some(OperationDecision::Launder(LaunderMenu::Asking {
+                faction: Faction::M26,
+                operation: crate::Operation::Rally,
+                asked: Faction::Directorio,
+            }))
+        );
+        for (space, terrain) in [
+            ("las-villas", "Province · Mountain"),
+            ("camaguey-province", "Province · Forest"),
+        ] {
+            let card = content(&asking_view, space, None)
+                .unwrap_or_else(|| panic!("expected Asking popover in {space}"));
+            assert_eq!(card.kind, CardKind::Space);
+            assert_eq!(
+                card.subtitle,
+                format!("{terrain} · 26July Launder · 1 Cash")
+            );
+            assert_eq!(check_card_fit(&card), Vec::<String>::new(), "{space}");
+            let chosen = card.rows.iter().find(|row| row.chosen).unwrap();
+            assert_eq!(chosen.head, "Directorio Guerrilla · Underground");
+            assert_eq!(chosen.button.as_deref(), Some("Choose this Cash holder"));
+        }
     }
 }

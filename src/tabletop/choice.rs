@@ -23,7 +23,7 @@ use super::pieces::{self, Body, Setting};
 use super::popover::Popover;
 use super::results::{self, LineKind, OnCommit, said};
 use super::*;
-use crate::game::{CommittedStep, ExchangeStep};
+use crate::game::{ActiveOperation, CommittedStep, ExchangeStep, LaunderMenu, OperationDecision};
 use crate::{
     Choice, EventProgress, Observation, PendingExchange, Refusal, ResultItem, Transfer, resources,
 };
@@ -1085,27 +1085,8 @@ fn is_table_action(act: &str) -> bool {
 
 /// The name of the open Operation for Layout E's `Back to <Operation>` submenu row.
 fn open_operation_name(view: &Observation) -> &'static str {
-    if view.train.is_some() {
-        "Train"
-    } else if view.garrison.is_some() {
-        "Garrison"
-    } else if view.sweep.is_some() {
-        "Sweep"
-    } else if view.government_assaults() {
-        "Assault"
-    } else if shown_rally(view).is_some() {
-        "Rally"
-    } else if view.march.is_some() {
-        "March"
-    } else if view.attack.is_some() {
-        "Attack"
-    } else if view.terror.is_some() {
-        "Terror"
-    } else if view.syndicate_constructs() {
-        "Construct"
-    } else {
-        "Operation"
-    }
+    view.active_operation()
+        .map_or("Operation", |op| op.operation().name())
 }
 
 /// Short Special Activity name for Layout E cards and gate subtitles.
@@ -1183,12 +1164,12 @@ struct Sectioned<'a> {
 }
 
 fn sectioned_options(view: &Observation) -> Option<Sectioned<'_>> {
-    if !compact_rows(view)
-        || view.launder_menu().is_some()
-        || view.transfer.is_some()
+    if !matches!(
+        view.operation_decision(),
+        Some(OperationDecision::Operation(_))
+    ) || view.transfer.is_some()
         || view.removal.is_some()
         || view.cash_question.is_some()
-        || view.event_pending
         || in_special_activity_mode(view)
     {
         return None;
@@ -1880,7 +1861,6 @@ fn assault_open(view: &Observation) -> bool {
         && view.transfer.is_none()
         && view.removal.is_none()
         && view.cash_question.is_none()
-        && view.launder_menu().is_none()
 }
 
 /// Lines of a panel, each with its part's name.
@@ -2493,584 +2473,44 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         };
         return PanelText::instructed("cash-question-line", line);
     }
-    if let Some(launder) = view.launder_menu() {
-        let line = match launder.phase {
-            crate::LaunderPhase::ChoosingCash => {
-                let offers = |found: fn(&str) -> bool| {
-                    let mut choices = view.choices.iter().filter(|c| c.supported);
-                    choices.any(|c| found(c.action()))
-                };
-                let own = offers(|action| action.starts_with(crate::game::launder::CASH));
-                let others = offers(|action| action.starts_with(crate::game::launder::ASK));
-                let words = match (own, others) {
-                    (true, true) => {
-                        "Choose on the map the piece whose Cash pays for the Launder, or ask another faction to spend 1 Cash."
-                    }
-                    (false, _) => "Ask another faction to spend 1 Cash for the Launder.",
-                    (true, false) => "Choose on the map the piece whose Cash pays for the Launder.",
-                };
-                words.to_owned()
-            }
-            crate::LaunderPhase::Asking => format!(
-                "{} asks for 1 Cash to Launder with. Choose on the map the piece whose Cash pays, or decline.",
-                launder.faction.name()
-            ),
-            _ => format!(
-                "Choose a free Limited Operation. {} then goes on.",
-                launder.operation.name()
-            ),
-        };
-        let mut text = PanelText::instructed("launder-line", line);
-        text.done(committed_done(view));
-        return text;
-    }
-    // What Government's Finish leads to.
-    let ends = match view.laundering_within() {
-        Some(operation) => format!("go on with {}", operation.name()),
-        None => "record Government's action".into(),
-    };
-    if view.infiltrate_open {
-        return PanelText::instructed(
-            "infiltrate-map-line",
-            "Choose an Infiltrate space on the map.".into(),
-        );
-    }
-    if view.subvert_open {
-        return PanelText::instructed(
-            "subvert-map-line",
-            "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
-        );
-    }
-    if let Some(transport) = &view.transport {
-        match transport.phase {
-            crate::TransportPhaseView::SelectingOrigin => {
-                return PanelText::instructed(
-                    "transport-map-line",
-                    "Choose a City or Government Base with Troops on the map.".into(),
-                );
-            }
-            crate::TransportPhaseView::SelectingDestination => {
-                let origin = transport
-                    .origin
-                    .as_deref()
-                    .and_then(|id| {
-                        view.spaces
-                            .iter()
-                            .find(|s| s.id == id)
-                            .map(|s| s.name.as_str())
-                    })
-                    .unwrap_or("the selected origin");
-                return PanelText::instructed(
-                    "transport-map-line",
-                    format!("Transport from {origin}: choose any other space on the map."),
-                );
-            }
-            crate::TransportPhaseView::Used => {}
-        }
-    }
-    if view
-        .air_strike
-        .as_ref()
-        .is_some_and(crate::AirStrikeView::is_open)
-    {
-        return PanelText::instructed(
-            "air-strike-map-line",
-            "Choose a Province or economic center on the map, then the piece to strike.".into(),
-        );
-    }
-    if let Some(reprisal) = &view.reprisal {
-        match reprisal.phase {
-            crate::ReprisalPhaseView::SelectingSpace => {
-                return PanelText::instructed(
-                    "reprisal-map-line",
-                    "Choose a Government-controlled Province or City on the map.".into(),
-                );
-            }
-            crate::ReprisalPhaseView::Relocating => {
-                let space = reprisal
-                    .space
-                    .as_deref()
-                    .and_then(|id| {
-                        view.spaces
-                            .iter()
-                            .find(|s| s.id == id)
-                            .map(|s| s.name.as_str())
-                    })
-                    .unwrap_or("the chosen space");
-                return PanelText::instructed(
-                    "reprisal-map-line",
-                    format!(
-                        "Reprisal in {space}: choose an adjacent space on the map, then the Guerrilla to move there."
-                    ),
-                );
-            }
-            crate::ReprisalPhaseView::Used => {}
-        }
-    }
-    if let Some(garrison) = &view.garrison
-        && view.removal.is_none()
-        && view.transfer.is_none()
-    {
-        use crate::GarrisonPhaseView;
-        let space_name = |id: Option<&str>| -> Option<&str> {
-            id.and_then(|id| {
-                view.spaces
-                    .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.name.as_str())
-            })
-        };
-        let instructions: String = match garrison.phase {
-            GarrisonPhaseView::PlanningOrigin => {
-                if view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == crate::game::garrison::COMMIT_MOVES && c.supported)
-                {
-                    // Nothing is left to pay after an early payment, or in a Launder.
-                    let pays = garrison.paid.is_none() && view.laundering_within().is_none();
-                    if !pays && garrison.moves.is_empty() {
-                        "Click a space with Government cubes to plan a move, or commit 0 moves."
-                            .into()
-                    } else if !pays {
-                        "Plan more cube moves on the map, remove a plan, or commit.".into()
-                    } else if garrison.moves.is_empty() {
-                        "Click a space with Government cubes to plan a move, or pay now to move 0 cubes."
-                            .into()
-                    } else {
-                        "Plan more cube moves on the map, remove a plan, or commit & pay.".into()
-                    }
-                } else if view.choices.iter().any(|c| {
-                    c.action() == crate::game::garrison::COMMIT_MOVES
-                        && c.refusal == Some(Refusal::NeedsTransfer)
-                }) {
-                    "Request a Resource transfer to pay for Garrison, or go back.".into()
-                } else {
-                    "Government cannot afford Garrison. Go back to the action choice.".into()
-                }
-            }
-            GarrisonPhaseView::PlanningDestination => {
-                match space_name(garrison.origin.as_deref()) {
-                    Some(name) => format!(
-                        "Choose a destination City or Economic Center on the map for cubes from {name}."
-                    ),
-                    None => "Choose a destination City or Economic Center on the map.".into(),
-                }
-            }
-            GarrisonPhaseView::PlanningQuantity => match &garrison.planning {
-                Some(plan) => {
-                    let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
-                    let to =
-                        space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
-                    format!(
-                        "Choose Troops and Police in {to} on the map (from {from}), then plan or cancel."
-                    )
-                }
-                None => "Choose Troops and Police on the map, then plan or cancel.".into(),
-            },
-            GarrisonPhaseView::Activating => {
-                "Choose an Economic Center on the map to Activate Underground Guerrillas.".into()
-            }
-            GarrisonPhaseView::OptionalAssault => {
-                let target = view
-                    .choices
-                    .iter()
-                    .any(|c| c.supported && c.action().starts_with("garrison:assault:"));
-                match (target, open_special_activities(view)) {
-                    (true, Some(activity)) => format!(
-                        "Choose 1 Economic Center on the map for an optional free Assault, use {activity}, or Finish Garrison."
-                    ),
-                    (true, None) => {
-                        "Choose 1 Economic Center on the map for an optional free Assault, or Finish Garrison."
-                            .into()
-                    }
-                    (false, Some(activity)) => format!(
-                        "No eligible Economic Center has removable Active Guerrillas. Use {activity}, or Finish Garrison."
-                    ),
-                    (false, None) => {
-                        "No eligible Economic Center has removable Active Guerrillas. Finish Garrison."
-                            .into()
-                    }
-                }
-            }
-            GarrisonPhaseView::ResolvingAssault => String::new(),
-            GarrisonPhaseView::AssaultDone => match open_special_activities(view) {
-                Some(activity) => {
-                    format!("Free Assault complete. Use {activity}, or Finish Garrison to {ends}.")
-                }
-                None => format!("Free Assault complete. Finish Garrison to {ends}."),
-            },
-        };
-        let instructions = if matches!(
-            garrison.phase,
-            GarrisonPhaseView::OptionalAssault | GarrisonPhaseView::AssaultDone
-        ) {
-            instructions
-        } else {
-            also_special_activities(view, instructions)
-        };
-        let mut text = PanelText::instructed("garrison-map-line", instructions);
-        text.done(committed_done(view));
-        return text;
-    }
-    if let Some(sweep) = &view.sweep
-        && view.removal.is_none()
-        && view.transfer.is_none()
-    {
-        use crate::SweepPhaseView;
-        let space_name = |id: Option<&str>| -> Option<&str> {
-            id.and_then(|id| {
-                view.spaces
-                    .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.name.as_str())
-            })
-        };
-        let instructions: String = match sweep.phase {
-            SweepPhaseView::Planning => {
-                let back_open = view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == crate::game::sweep::BACK && c.supported);
-                let multi_dest = sweep.destinations.len() > 1;
-                if sweep.paid.is_some() {
-                    "Move adjacent Troops on the map, or commit. The spaces are paid for.".into()
-                } else if view.laundering_within().is_some() && !sweep.destinations.is_empty() {
-                    "Move adjacent Troops on the map, or commit.".into()
-                } else if sweep.destinations.is_empty() {
-                    "Click a City or Province on the map to select a Sweep destination.".into()
-                } else if view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == crate::game::sweep::COMMIT && c.supported)
-                {
-                    let can_add_more = view.choices.iter().any(|c| {
-                        c.action().starts_with(crate::game::sweep::DEST_ADD_PREFIX) && c.supported
-                    });
-                    if can_add_more {
-                        "Select more spaces or move adjacent Troops on the map, or commit & pay."
-                            .into()
-                    } else {
-                        "Move adjacent Troops on the map, or commit & pay.".into()
-                    }
-                } else if view.choices.iter().any(|c| {
-                    c.action() == crate::game::sweep::COMMIT
-                        && c.refusal == Some(Refusal::NeedsTransfer)
-                }) {
-                    match (multi_dest, back_open) {
+    match view.operation_decision() {
+        Some(OperationDecision::Launder(menu)) => {
+            let line = match menu {
+                LaunderMenu::ChoosingCash { .. } => {
+                    let offers = |found: fn(&str) -> bool| {
+                        let mut choices = view.choices.iter().filter(|c| c.supported);
+                        choices.any(|c| found(c.action()))
+                    };
+                    let own = offers(|action| action.starts_with(crate::game::launder::CASH));
+                    let others = offers(|action| action.starts_with(crate::game::launder::ASK));
+                    let words = match (own, others) {
                         (true, true) => {
-                            "Request a Resource transfer, remove a destination, or go back.".into()
+                            "Choose on the map the piece whose Cash pays for the Launder, or ask another faction to spend 1 Cash."
                         }
+                        (false, _) => "Ask another faction to spend 1 Cash for the Launder.",
                         (true, false) => {
-                            "Request a Resource transfer or remove a destination.".into()
+                            "Choose on the map the piece whose Cash pays for the Launder."
                         }
-                        (false, true) => "Request a Resource transfer or go back.".into(),
-                        (false, false) => "Request a Resource transfer.".into(),
-                    }
-                } else {
-                    match (multi_dest, back_open) {
-                        (true, true) => {
-                            "Not enough Resources for the selected spaces. Remove a space or go back."
-                                .into()
-                        }
-                        (true, false) => {
-                            "Not enough Resources for the selected spaces. Remove a destination."
-                                .into()
-                        }
-                        (false, true) => {
-                            "Not enough Resources for this space. Go back to the action choice."
-                                .into()
-                        }
-                        (false, false) => "Not enough Resources for this space.".into(),
-                    }
+                    };
+                    words.to_owned()
                 }
-            }
-            SweepPhaseView::PlanningOrigin => match space_name(sweep.destination.as_deref()) {
-                Some(name) => {
-                    format!("Choose an adjacent space on the map to move Troops into {name}.")
-                }
-                None => "Choose an adjacent space on the map to move Troops.".into(),
-            },
-            SweepPhaseView::PlanningQuantity => match &sweep.planning {
-                Some(plan) => {
-                    let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
-                    let to =
-                        space_name(Some(plan.destination.as_str())).unwrap_or(&plan.destination);
-                    format!("Choose Troops in {to} on the map (from {from}), then plan or cancel.")
-                }
-                None => "Choose Troops to move on the destination, then plan or cancel.".into(),
-            },
-            SweepPhaseView::Activating => {
-                "Choose a selected space on the map to Activate Underground Guerrillas.".into()
-            }
-            SweepPhaseView::Done => match open_special_activities(view) {
-                Some(activity) => {
-                    format!("Sweep complete. Use {activity}, or Finish Sweep to {ends}.")
-                }
-                None => format!("Sweep complete. Finish Sweep to {ends}."),
-            },
-        };
-        let instructions = if sweep.phase == SweepPhaseView::Done {
-            instructions
-        } else {
-            also_special_activities(view, instructions)
-        };
-        let mut text = PanelText::instructed("sweep-map-line", instructions);
-        text.done(committed_done(view));
-        return text;
-    }
-    if let Some(train) = &view.train
-        && view.removal.is_none()
-        && view.transfer.is_none()
-    {
-        use crate::TrainPhaseView;
-        let free = view.laundering_within().is_some();
-        let space_name = |id: Option<&str>| -> Option<&str> {
-            id.and_then(|id| {
-                view.spaces
-                    .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.name.as_str())
-            })
-        };
-        let instructions: String = match train.phase {
-            TrainPhaseView::PlacingCubes => match space_name(
-                train.placing.as_ref().map(|p| p.space.as_str()),
-            ) {
-                Some(name) if train.placing.as_ref().is_some_and(|placing| placing.paid) => format!(
-                    "Choose Troops and Police to place in {name} (up to 4 Available cubes), then confirm. It is paid for."
+                LaunderMenu::Asking { faction, .. } => format!(
+                    "{} asks for 1 Cash to Launder with. Choose on the map the piece whose Cash pays, or decline.",
+                    faction.name()
                 ),
-                Some(name) => format!(
-                    "Choose Troops and Police to place in {name} (up to 4 Available cubes), then confirm or cancel."
+                LaunderMenu::ChoosingOperation { operation, .. } => format!(
+                    "Choose a free Limited Operation. {} then goes on.",
+                    operation.name()
                 ),
-                None => "Choose Troops and Police to place (up to 4 Available cubes), then confirm or cancel.".into(),
-            },
-            TrainPhaseView::ChoosingBaseSpace => if free {
-                "Choose the free Train space on the map to replace 2 cubes with 1 Government Base."
-            } else {
-                "Choose a paid Train space on the map to replace 2 cubes with 1 Government Base."
-            }
-            .into(),
-            TrainPhaseView::ChoosingBaseCubes => match space_name(train.base_space.as_deref()) {
-                Some(name) => format!(
-                    "Choose 2 Government cubes in {name} to replace with 1 Available Government Base."
-                ),
-                None => "Choose which 2 Government cubes to replace with 1 Available Government Base.".into(),
-            },
-            TrainPhaseView::AssigningBaseCash => match space_name(train.base_space.as_deref()) {
-                Some(name) => format!(
-                    "Choose each replaced holder's Cash destination in {name}, then commit or cancel."
-                ),
-                None => "Choose each replaced holder's Cash destination, then commit or cancel."
-                    .into(),
-            },
-            TrainPhaseView::ChoosingCivicSpace => if free {
-                "Choose the free Train space on the map for Civic Action (4 Resources per step)."
-            } else {
-                "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
-            }
-            .into(),
-            TrainPhaseView::CivicActionActive => {
-                let where_phrase = space_name(train.civic_action.as_ref().map(|c| c.space.as_str()))
-                    .map_or_else(|| "this space".to_owned(), str::to_owned);
-                if view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == "train:civic:step" && c.supported)
-                {
-                    format!(
-                        "Spend 4 Resources for another Civic Action step in {where_phrase}, or Finish Train."
-                    )
-                } else if view.choices.iter().any(|c| {
-                    c.action() == "train:civic:step"
-                        && c.refusal == Some(Refusal::NeedsTransfer)
-                }) {
-                    format!(
-                        "Request a Resource transfer for another Civic Action step in {where_phrase}, or Finish Train."
-                    )
-                } else {
-                    format!(
-                        "Civic Action complete in {where_phrase}. Finish Train to {ends}."
-                    )
-                }
-            }
-            TrainPhaseView::FollowUpDone => {
-                if let Some(activity) = open_special_activities(view) {
-                    format!(
-                        "Follow-up complete. Use {activity}, or Finish Train to {ends}."
-                    )
-                } else {
-                    format!("Follow-up complete. Finish Train to {ends}.")
-                }
-            }
-            TrainPhaseView::SelectingSpace
-                if view
-                    .choices
-                    .iter()
-                    .any(|c| c.supported && c.space().is_some()) =>
-            {
-                if free {
-                    FREE_TRAIN_MAP_LINE.into()
-                } else {
-                    super::execution::MAP_LINE.into()
-                }
-            }
-            TrainPhaseView::SelectingSpace if !train.paid.is_empty() => {
-                if free {
-                    let has_followup = view.choices.iter().any(|c| {
-                        c.supported
-                            && matches!(
-                                c.action(),
-                                crate::game::train::FOLLOWUP_BASE
-                                    | crate::game::train::FOLLOWUP_CIVIC
-                            )
-                    });
-                    if has_followup {
-                        format!(
-                            "Choose a follow-up in the free Train space, or Finish Train to {ends}."
-                        )
-                    } else {
-                        format!("Finish Train to {ends}.")
-                    }
-                } else {
-                    "Choose a follow-up in one paid space, or Finish Train.".into()
-                }
-            }
-            TrainPhaseView::SelectingSpace
-                if view.choices.iter().any(|c| {
-                    c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)
-                }) =>
-            {
-                "Request a Resource transfer to fund Train.".into()
-            }
-            TrainPhaseView::SelectingSpace => {
-                if free {
-                    "Train in 1 space on the map before finishing.".into()
-                } else {
-                    "Pay for a Train space on the map before finishing.".into()
-                }
-            }
-        };
-        let instructions = if train.phase == TrainPhaseView::FollowUpDone {
-            instructions
-        } else {
-            also_special_activities(view, instructions)
-        };
-        let mut text = PanelText::instructed("train-map-line", instructions);
-        text.done(committed_done(view));
-        return text;
-    }
-    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
-        let side = match profit.side {
-            Some(crate::ProfitSide::Close) => "Close for Resources",
-            _ => "Place Cash",
-        };
-        return activity_mode_lines(
-            view,
-            "profit",
-            format!("Profit mode · choose on the map · {side}"),
-            PROFIT_COMMIT,
-            profit.unselected.as_deref(),
-            ("profit-sides", profit_sides(view)),
-        );
-    }
-    if let Some(muscle) = view.muscle.as_ref().filter(|muscle| muscle.mode) {
-        return muscle_lines(view, muscle);
-    }
-    if let Some(bribe) = view.bribe.as_ref().filter(|bribe| bribe.mode) {
-        return bribe_lines(view, bribe);
-    }
-    if let Some(terror) = &view.terror {
-        // A side decision offers none of Terror's own steps.
-        let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
-        let mut text = if aside || view.removal.is_some() {
-            PanelText::uninstructed()
-        } else {
-            PanelText::instructed("terror-map-line", terror_instruction(view, terror.faction))
-        };
-        text.done(committed_done_for(view, terror.faction));
-        return text;
-    }
-    if let Some(march) = &view.march
-        && view.removal.is_none()
-        && view.transfer.is_none()
-    {
-        let mut text = PanelText::instructed(
-            "march-map-line",
-            also_special_activities(view, march.instruction().into()),
-        );
-        text.done(committed_done_for(view, march.faction()));
-        return text;
-    }
-    if let Some(attack) = &view.attack {
-        // A side decision offers none of Attack's own steps.
-        let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
-        let mut text = if aside || view.removal.is_some() {
-            PanelText::uninstructed()
-        } else {
-            PanelText::instructed("attack instruction", attack_instruction(view, attack))
-        };
-        text.done(committed_done(view));
-        return text;
-    }
-    // Syndicate executes its own Rally (#556), or a Construct that follows
-    // another faction's recorded Rally, which keeps its own lines below.
-    if let Some(rally) = shown_rally(view)
-        && (view.executing != Some(Faction::Syndicate) || rally.faction == Faction::Syndicate)
-    {
-        let mut text = if view.transfer.is_none() && view.removal.is_none() {
-            let line = if let Some(pending) = &rally.pending_exchange {
-                exchange_line(view, pending)
-            } else if let Some(space) = &rally.ahead {
-                format!(
-                    "Rally in {} on the map. It is paid for.",
-                    view.space_name(space)
-                )
-            } else if let Some(outer) = view.laundering_within() {
-                if rally.resolutions.is_empty() {
-                    "Choose 1 space on the map for the free Limited Rally.".into()
-                } else {
-                    format!(
-                        "Free Limited Rally complete. Finish Rally to go on with {}.",
-                        outer.name()
-                    )
-                }
-            } else if view
-                .choices
-                .iter()
-                .any(|choice| choice.site.is_some() && choice.supported)
-            {
-                if view
-                    .choices
-                    .iter()
-                    .any(|c| c.action() == "paid-rally:finish" && c.supported)
-                {
-                    "Choose a space on the map or finish Rally.".into()
-                } else {
-                    "Choose a space on the map.".into()
-                }
-            } else if view.eligibility.follows_first_operation(rally.faction)
-                && !rally.resolutions.is_empty()
-            {
-                "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
-                    .into()
-            } else {
-                "No spaces can be paid for now.".into()
             };
-            PanelText::instructed("rally-map-line", also_special_activities(view, line))
-        } else {
-            PanelText::uninstructed()
-        };
-        text.done(rally_done(view, rally));
-        // A paid space whose Rally moved nothing, or a flip that carried Cash, is a rule note.
-        text.notes(rally.resolutions.iter().filter_map(|step| {
-            let space = view.spaces.iter().find(|space| space.id == step.space)?;
-            Some((
-                format!("rally-none:{}", step.space),
-                step.paid_note(&space.name, rally.faction)?,
-            ))
-        }));
-        return text;
+            let mut text = PanelText::instructed("launder-line", line);
+            text.done(committed_done(view));
+            return text;
+        }
+        Some(OperationDecision::Operation(active)) => {
+            return operation_panel_lines(view, active);
+        }
+        None => {}
     }
     if let Some(fangio) = view.fangio_shaded.as_ref().filter(|event| event.open) {
         if view.removal.is_some() || view.transfer.is_some() {
@@ -3227,36 +2667,622 @@ pub(super) fn panel_lines(view: &Observation) -> PanelText {
         );
         return text;
     }
-    if !view.syndicate_constructs() || view.transfer.is_some() || view.removal.is_some() {
-        return assault_lines(view);
-    }
-    let line = if let Some(space) = &view.construct_ahead {
-        format!(
-            "Construct in {} on the map. It is paid for.",
-            view.space_name(space)
-        )
-    } else if view.construct_paid.is_empty() {
-        super::execution::MAP_LINE.into()
-    } else if !view.eligibility.construct_limited() {
-        if view
-            .choices
-            .iter()
-            .any(|c| c.supported && c.space().is_some())
-        {
-            "Choose another space or finish Construct.".to_owned()
-        } else {
-            // The box the authority records at Finish.
-            view.construct_box.map_or_else(
-                || "Finish to record the Operation.".to_owned(),
-                |record| format!("Finish to record {}.", record.record_words()),
-            )
-        }
-    } else {
-        "One space paid. Finish to record the Limited Operation.".into()
+    PanelText::default()
+}
+
+/// The lines above the action rows while `active` is the Operation governing the decision.
+fn operation_panel_lines(view: &Observation, active: ActiveOperation) -> PanelText {
+    // What Government's Finish leads to.
+    let ends = match view.laundering_within() {
+        Some(operation) => format!("go on with {}", operation.name()),
+        None => "record Government's action".into(),
     };
-    let mut text = PanelText::instructed("construct-map-line", also_special_activities(view, line));
-    text.done(construct_done(view));
-    text
+    if view.infiltrate_open {
+        return PanelText::instructed(
+            "infiltrate-map-line",
+            "Choose an Infiltrate space on the map.".into(),
+        );
+    }
+    if view.subvert_open {
+        return PanelText::instructed(
+            "subvert-map-line",
+            "Choose a Directorio-Controlled Province on the map to Subvert.".into(),
+        );
+    }
+    if let Some(transport) = &view.transport {
+        match transport.phase {
+            crate::TransportPhaseView::SelectingOrigin => {
+                return PanelText::instructed(
+                    "transport-map-line",
+                    "Choose a City or Government Base with Troops on the map.".into(),
+                );
+            }
+            crate::TransportPhaseView::SelectingDestination => {
+                let origin = transport
+                    .origin
+                    .as_deref()
+                    .and_then(|id| {
+                        view.spaces
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.as_str())
+                    })
+                    .unwrap_or("the selected origin");
+                return PanelText::instructed(
+                    "transport-map-line",
+                    format!("Transport from {origin}: choose any other space on the map."),
+                );
+            }
+            crate::TransportPhaseView::Used => {}
+        }
+    }
+    if view
+        .air_strike
+        .as_ref()
+        .is_some_and(crate::AirStrikeView::is_open)
+    {
+        return PanelText::instructed(
+            "air-strike-map-line",
+            "Choose a Province or economic center on the map, then the piece to strike.".into(),
+        );
+    }
+    if let Some(reprisal) = &view.reprisal {
+        match reprisal.phase {
+            crate::ReprisalPhaseView::SelectingSpace => {
+                return PanelText::instructed(
+                    "reprisal-map-line",
+                    "Choose a Government-controlled Province or City on the map.".into(),
+                );
+            }
+            crate::ReprisalPhaseView::Relocating => {
+                let space = reprisal
+                    .space
+                    .as_deref()
+                    .and_then(|id| {
+                        view.spaces
+                            .iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name.as_str())
+                    })
+                    .unwrap_or("the chosen space");
+                return PanelText::instructed(
+                    "reprisal-map-line",
+                    format!(
+                        "Reprisal in {space}: choose an adjacent space on the map, then the Guerrilla to move there."
+                    ),
+                );
+            }
+            crate::ReprisalPhaseView::Used => {}
+        }
+    }
+    if let Some(profit) = view.profit.as_ref().filter(|profit| profit.mode) {
+        let side = match profit.side {
+            Some(crate::ProfitSide::Close) => "Close for Resources",
+            _ => "Place Cash",
+        };
+        return activity_mode_lines(
+            view,
+            "profit",
+            format!("Profit mode · choose on the map · {side}"),
+            PROFIT_COMMIT,
+            profit.unselected.as_deref(),
+            ("profit-sides", profit_sides(view)),
+        );
+    }
+    if let Some(muscle) = view.muscle.as_ref().filter(|muscle| muscle.mode) {
+        return muscle_lines(view, muscle);
+    }
+    if let Some(bribe) = view.bribe.as_ref().filter(|bribe| bribe.mode) {
+        return bribe_lines(view, bribe);
+    }
+    match active {
+        ActiveOperation::GovernmentGarrison => {
+            let (Some(garrison), true, true) = (
+                &view.garrison,
+                view.removal.is_none(),
+                view.transfer.is_none(),
+            ) else {
+                return PanelText::default();
+            };
+            use crate::GarrisonPhaseView;
+            let space_name = |id: Option<&str>| -> Option<&str> {
+                id.and_then(|id| {
+                    view.spaces
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.name.as_str())
+                })
+            };
+            let instructions: String = match garrison.phase {
+                GarrisonPhaseView::PlanningOrigin => {
+                    if view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == crate::game::garrison::COMMIT_MOVES && c.supported)
+                    {
+                        // Nothing is left to pay after an early payment, or in a Launder.
+                        let pays = garrison.paid.is_none() && view.laundering_within().is_none();
+                        if !pays && garrison.moves.is_empty() {
+                            "Click a space with Government cubes to plan a move, or commit 0 moves."
+                                .into()
+                        } else if !pays {
+                            "Plan more cube moves on the map, remove a plan, or commit.".into()
+                        } else if garrison.moves.is_empty() {
+                            "Click a space with Government cubes to plan a move, or pay now to move 0 cubes."
+                                .into()
+                        } else {
+                            "Plan more cube moves on the map, remove a plan, or commit & pay."
+                                .into()
+                        }
+                    } else if view.choices.iter().any(|c| {
+                        c.action() == crate::game::garrison::COMMIT_MOVES
+                            && c.refusal == Some(Refusal::NeedsTransfer)
+                    }) {
+                        "Request a Resource transfer to pay for Garrison, or go back.".into()
+                    } else {
+                        "Government cannot afford Garrison. Go back to the action choice.".into()
+                    }
+                }
+                GarrisonPhaseView::PlanningDestination => {
+                    match space_name(garrison.origin.as_deref()) {
+                        Some(name) => format!(
+                            "Choose a destination City or Economic Center on the map for cubes from {name}."
+                        ),
+                        None => "Choose a destination City or Economic Center on the map.".into(),
+                    }
+                }
+                GarrisonPhaseView::PlanningQuantity => match &garrison.planning {
+                    Some(plan) => {
+                        let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
+                        let to = space_name(Some(plan.destination.as_str()))
+                            .unwrap_or(&plan.destination);
+                        format!(
+                            "Choose Troops and Police in {to} on the map (from {from}), then plan or cancel."
+                        )
+                    }
+                    None => "Choose Troops and Police on the map, then plan or cancel.".into(),
+                },
+                GarrisonPhaseView::Activating => {
+                    "Choose an Economic Center on the map to Activate Underground Guerrillas."
+                        .into()
+                }
+                GarrisonPhaseView::OptionalAssault => {
+                    let target = view
+                        .choices
+                        .iter()
+                        .any(|c| c.supported && c.action().starts_with("garrison:assault:"));
+                    match (target, open_special_activities(view)) {
+                        (true, Some(activity)) => format!(
+                            "Choose 1 Economic Center on the map for an optional free Assault, use {activity}, or Finish Garrison."
+                        ),
+                        (true, None) => {
+                            "Choose 1 Economic Center on the map for an optional free Assault, or Finish Garrison."
+                                .into()
+                        }
+                        (false, Some(activity)) => format!(
+                            "No eligible Economic Center has removable Active Guerrillas. Use {activity}, or Finish Garrison."
+                        ),
+                        (false, None) => {
+                            "No eligible Economic Center has removable Active Guerrillas. Finish Garrison."
+                                .into()
+                        }
+                    }
+                }
+                GarrisonPhaseView::ResolvingAssault => String::new(),
+                GarrisonPhaseView::AssaultDone => match open_special_activities(view) {
+                    Some(activity) => {
+                        format!(
+                            "Free Assault complete. Use {activity}, or Finish Garrison to {ends}."
+                        )
+                    }
+                    None => format!("Free Assault complete. Finish Garrison to {ends}."),
+                },
+            };
+            let instructions = if matches!(
+                garrison.phase,
+                GarrisonPhaseView::OptionalAssault | GarrisonPhaseView::AssaultDone
+            ) {
+                instructions
+            } else {
+                also_special_activities(view, instructions)
+            };
+            let mut text = PanelText::instructed("garrison-map-line", instructions);
+            text.done(committed_done(view));
+            text
+        }
+        ActiveOperation::GovernmentSweep => {
+            let (Some(sweep), true, true) =
+                (&view.sweep, view.removal.is_none(), view.transfer.is_none())
+            else {
+                return PanelText::default();
+            };
+            use crate::SweepPhaseView;
+            let space_name = |id: Option<&str>| -> Option<&str> {
+                id.and_then(|id| {
+                    view.spaces
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.name.as_str())
+                })
+            };
+            let instructions: String = match sweep.phase {
+                SweepPhaseView::Planning => {
+                    let back_open = view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == crate::game::sweep::BACK && c.supported);
+                    let multi_dest = sweep.destinations.len() > 1;
+                    if sweep.paid.is_some() {
+                        "Move adjacent Troops on the map, or commit. The spaces are paid for."
+                            .into()
+                    } else if view.laundering_within().is_some() && !sweep.destinations.is_empty() {
+                        "Move adjacent Troops on the map, or commit.".into()
+                    } else if sweep.destinations.is_empty() {
+                        "Click a City or Province on the map to select a Sweep destination.".into()
+                    } else if view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == crate::game::sweep::COMMIT && c.supported)
+                    {
+                        let can_add_more = view.choices.iter().any(|c| {
+                            c.action().starts_with(crate::game::sweep::DEST_ADD_PREFIX)
+                                && c.supported
+                        });
+                        if can_add_more {
+                            "Select more spaces or move adjacent Troops on the map, or commit & pay."
+                                .into()
+                        } else {
+                            "Move adjacent Troops on the map, or commit & pay.".into()
+                        }
+                    } else if view.choices.iter().any(|c| {
+                        c.action() == crate::game::sweep::COMMIT
+                            && c.refusal == Some(Refusal::NeedsTransfer)
+                    }) {
+                        match (multi_dest, back_open) {
+                            (true, true) => {
+                                "Request a Resource transfer, remove a destination, or go back."
+                                    .into()
+                            }
+                            (true, false) => {
+                                "Request a Resource transfer or remove a destination.".into()
+                            }
+                            (false, true) => "Request a Resource transfer or go back.".into(),
+                            (false, false) => "Request a Resource transfer.".into(),
+                        }
+                    } else {
+                        match (multi_dest, back_open) {
+                            (true, true) => {
+                                "Not enough Resources for the selected spaces. Remove a space or go back."
+                                    .into()
+                            }
+                            (true, false) => {
+                                "Not enough Resources for the selected spaces. Remove a destination."
+                                    .into()
+                            }
+                            (false, true) => {
+                                "Not enough Resources for this space. Go back to the action choice."
+                                    .into()
+                            }
+                            (false, false) => "Not enough Resources for this space.".into(),
+                        }
+                    }
+                }
+                SweepPhaseView::PlanningOrigin => match space_name(sweep.destination.as_deref()) {
+                    Some(name) => {
+                        format!("Choose an adjacent space on the map to move Troops into {name}.")
+                    }
+                    None => "Choose an adjacent space on the map to move Troops.".into(),
+                },
+                SweepPhaseView::PlanningQuantity => match &sweep.planning {
+                    Some(plan) => {
+                        let from = space_name(Some(plan.origin.as_str())).unwrap_or(&plan.origin);
+                        let to = space_name(Some(plan.destination.as_str()))
+                            .unwrap_or(&plan.destination);
+                        format!(
+                            "Choose Troops in {to} on the map (from {from}), then plan or cancel."
+                        )
+                    }
+                    None => "Choose Troops to move on the destination, then plan or cancel.".into(),
+                },
+                SweepPhaseView::Activating => {
+                    "Choose a selected space on the map to Activate Underground Guerrillas.".into()
+                }
+                SweepPhaseView::Done => match open_special_activities(view) {
+                    Some(activity) => {
+                        format!("Sweep complete. Use {activity}, or Finish Sweep to {ends}.")
+                    }
+                    None => format!("Sweep complete. Finish Sweep to {ends}."),
+                },
+            };
+            let instructions = if sweep.phase == SweepPhaseView::Done {
+                instructions
+            } else {
+                also_special_activities(view, instructions)
+            };
+            let mut text = PanelText::instructed("sweep-map-line", instructions);
+            text.done(committed_done(view));
+            text
+        }
+        ActiveOperation::GovernmentTrain => {
+            let (Some(train), true, true) =
+                (&view.train, view.removal.is_none(), view.transfer.is_none())
+            else {
+                return PanelText::default();
+            };
+            use crate::TrainPhaseView;
+            let free = view.laundering_within().is_some();
+            let space_name = |id: Option<&str>| -> Option<&str> {
+                id.and_then(|id| {
+                    view.spaces
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.name.as_str())
+                })
+            };
+            let instructions: String = match train.phase {
+                TrainPhaseView::PlacingCubes => match space_name(
+                    train.placing.as_ref().map(|p| p.space.as_str()),
+                ) {
+                    Some(name) if train.placing.as_ref().is_some_and(|placing| placing.paid) => {
+                        format!(
+                            "Choose Troops and Police to place in {name} (up to 4 Available cubes), then confirm. It is paid for."
+                        )
+                    }
+                    Some(name) => format!(
+                        "Choose Troops and Police to place in {name} (up to 4 Available cubes), then confirm or cancel."
+                    ),
+                    None => "Choose Troops and Police to place (up to 4 Available cubes), then confirm or cancel.".into(),
+                },
+                TrainPhaseView::ChoosingBaseSpace => if free {
+                    "Choose the free Train space on the map to replace 2 cubes with 1 Government Base."
+                } else {
+                    "Choose a paid Train space on the map to replace 2 cubes with 1 Government Base."
+                }
+                .into(),
+                TrainPhaseView::ChoosingBaseCubes => match space_name(train.base_space.as_deref()) {
+                    Some(name) => format!(
+                        "Choose 2 Government cubes in {name} to replace with 1 Available Government Base."
+                    ),
+                    None => "Choose which 2 Government cubes to replace with 1 Available Government Base.".into(),
+                },
+                TrainPhaseView::AssigningBaseCash => match space_name(train.base_space.as_deref()) {
+                    Some(name) => format!(
+                        "Choose each replaced holder's Cash destination in {name}, then commit or cancel."
+                    ),
+                    None => "Choose each replaced holder's Cash destination, then commit or cancel."
+                        .into(),
+                },
+                TrainPhaseView::ChoosingCivicSpace => if free {
+                    "Choose the free Train space on the map for Civic Action (4 Resources per step)."
+                } else {
+                    "Choose a paid Train space on the map for Civic Action (4 Resources per step)."
+                }
+                .into(),
+                TrainPhaseView::CivicActionActive => {
+                    let where_phrase =
+                        space_name(train.civic_action.as_ref().map(|c| c.space.as_str()))
+                            .map_or_else(|| "this space".to_owned(), str::to_owned);
+                    if view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == "train:civic:step" && c.supported)
+                    {
+                        format!(
+                            "Spend 4 Resources for another Civic Action step in {where_phrase}, or Finish Train."
+                        )
+                    } else if view.choices.iter().any(|c| {
+                        c.action() == "train:civic:step"
+                            && c.refusal == Some(Refusal::NeedsTransfer)
+                    }) {
+                        format!(
+                            "Request a Resource transfer for another Civic Action step in {where_phrase}, or Finish Train."
+                        )
+                    } else {
+                        format!(
+                            "Civic Action complete in {where_phrase}. Finish Train to {ends}."
+                        )
+                    }
+                }
+                TrainPhaseView::FollowUpDone => {
+                    if let Some(activity) = open_special_activities(view) {
+                        format!(
+                            "Follow-up complete. Use {activity}, or Finish Train to {ends}."
+                        )
+                    } else {
+                        format!("Follow-up complete. Finish Train to {ends}.")
+                    }
+                }
+                TrainPhaseView::SelectingSpace
+                    if view
+                        .choices
+                        .iter()
+                        .any(|c| c.supported && c.space().is_some()) =>
+                {
+                    if free {
+                        FREE_TRAIN_MAP_LINE.into()
+                    } else {
+                        super::execution::MAP_LINE.into()
+                    }
+                }
+                TrainPhaseView::SelectingSpace if !train.paid.is_empty() => {
+                    if free {
+                        let has_followup = view.choices.iter().any(|c| {
+                            c.supported
+                                && matches!(
+                                    c.action(),
+                                    crate::game::train::FOLLOWUP_BASE
+                                        | crate::game::train::FOLLOWUP_CIVIC
+                                )
+                        });
+                        if has_followup {
+                            format!(
+                                "Choose a follow-up in the free Train space, or Finish Train to {ends}."
+                            )
+                        } else {
+                            format!("Finish Train to {ends}.")
+                        }
+                    } else {
+                        "Choose a follow-up in one paid space, or Finish Train.".into()
+                    }
+                }
+                TrainPhaseView::SelectingSpace
+                    if view.choices.iter().any(|c| {
+                        c.space().is_some() && c.refusal == Some(Refusal::NeedsTransfer)
+                    }) =>
+                {
+                    "Request a Resource transfer to fund Train.".into()
+                }
+                TrainPhaseView::SelectingSpace => {
+                    if free {
+                        "Train in 1 space on the map before finishing.".into()
+                    } else {
+                        "Pay for a Train space on the map before finishing.".into()
+                    }
+                }
+            };
+            let instructions = if train.phase == TrainPhaseView::FollowUpDone {
+                instructions
+            } else {
+                also_special_activities(view, instructions)
+            };
+            let mut text = PanelText::instructed("train-map-line", instructions);
+            text.done(committed_done(view));
+            text
+        }
+        ActiveOperation::Terror => {
+            let Some(terror) = &view.terror else {
+                return PanelText::default();
+            };
+            // A side decision offers none of Terror's own steps.
+            let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
+            let mut text = if aside || view.removal.is_some() {
+                PanelText::uninstructed()
+            } else {
+                PanelText::instructed("terror-map-line", terror_instruction(view, terror.faction))
+            };
+            text.done(committed_done_for(view, terror.faction));
+            text
+        }
+        ActiveOperation::March => {
+            let (Some(march), true, true) =
+                (&view.march, view.removal.is_none(), view.transfer.is_none())
+            else {
+                return PanelText::default();
+            };
+            let mut text = PanelText::instructed(
+                "march-map-line",
+                also_special_activities(view, march.instruction().into()),
+            );
+            text.done(committed_done_for(view, march.faction()));
+            text
+        }
+        ActiveOperation::Attack => {
+            let Some(attack) = &view.attack else {
+                return PanelText::default();
+            };
+            // A side decision offers none of Attack's own steps.
+            let aside = matches!(view.transfer, Some(Transfer::Selecting { .. }));
+            let mut text = if aside || view.removal.is_some() {
+                PanelText::uninstructed()
+            } else {
+                PanelText::instructed("attack instruction", attack_instruction(view, attack))
+            };
+            text.done(committed_done(view));
+            text
+        }
+        ActiveOperation::PaidRally => {
+            let Some(rally) = shown_rally(view) else {
+                return PanelText::default();
+            };
+            let mut text = if view.transfer.is_none() && view.removal.is_none() {
+                let line = if let Some(pending) = &rally.pending_exchange {
+                    exchange_line(view, pending)
+                } else if let Some(space) = &rally.ahead {
+                    format!(
+                        "Rally in {} on the map. It is paid for.",
+                        view.space_name(space)
+                    )
+                } else if let Some(outer) = view.laundering_within() {
+                    if rally.resolutions.is_empty() {
+                        "Choose 1 space on the map for the free Limited Rally.".into()
+                    } else {
+                        format!(
+                            "Free Limited Rally complete. Finish Rally to go on with {}.",
+                            outer.name()
+                        )
+                    }
+                } else if view
+                    .choices
+                    .iter()
+                    .any(|choice| choice.site.is_some() && choice.supported)
+                {
+                    if view
+                        .choices
+                        .iter()
+                        .any(|c| c.action() == "paid-rally:finish" && c.supported)
+                    {
+                        "Choose a space on the map or finish Rally.".into()
+                    } else {
+                        "Choose a space on the map.".into()
+                    }
+                } else if view.eligibility.follows_first_operation(rally.faction)
+                    && !rally.resolutions.is_empty()
+                {
+                    "Limited Rally's one space is paid. Finish Rally records the Limited Operation (R 2.3.5)."
+                        .into()
+                } else {
+                    "No spaces can be paid for now.".into()
+                };
+                PanelText::instructed("rally-map-line", also_special_activities(view, line))
+            } else {
+                PanelText::uninstructed()
+            };
+            text.done(rally_done(view, rally));
+            // A paid space whose Rally moved nothing, or a flip that carried Cash, is a rule note.
+            text.notes(rally.resolutions.iter().filter_map(|step| {
+                let space = view.spaces.iter().find(|space| space.id == step.space)?;
+                Some((
+                    format!("rally-none:{}", step.space),
+                    step.paid_note(&space.name, rally.faction)?,
+                ))
+            }));
+            text
+        }
+        ActiveOperation::SyndicateConstruct => {
+            if view.transfer.is_some() || view.removal.is_some() {
+                return PanelText::default();
+            }
+            let line = if let Some(space) = &view.construct_ahead {
+                format!(
+                    "Construct in {} on the map. It is paid for.",
+                    view.space_name(space)
+                )
+            } else if view.construct_paid.is_empty() {
+                super::execution::MAP_LINE.into()
+            } else if !view.eligibility.construct_limited() {
+                if view
+                    .choices
+                    .iter()
+                    .any(|c| c.supported && c.space().is_some())
+                {
+                    "Choose another space or finish Construct.".to_owned()
+                } else {
+                    // The box the authority records at Finish.
+                    view.construct_box.map_or_else(
+                        || "Finish to record the Operation.".to_owned(),
+                        |record| format!("Finish to record {}.", record.record_words()),
+                    )
+                }
+            } else {
+                "One space paid. Finish to record the Limited Operation.".into()
+            };
+            let mut text =
+                PanelText::instructed("construct-map-line", also_special_activities(view, line));
+            text.done(construct_done(view));
+            text
+        }
+        ActiveOperation::GovernmentAssault => assault_lines(view),
+    }
 }
 
 /// Each space Construct paid for, in the order paid, with its part name: its DONE items
@@ -3716,89 +3742,112 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
             format!("{action} · {space}")
         };
     }
-    if let Some(launder) = view.launder_menu() {
-        let position = match launder.asked {
-            Some(_) => format!(
-                "Launder · {}'s {}",
-                launder.faction.name(),
-                launder.operation.name()
-            ),
-            None => executing_line(view, launder.faction),
-        };
-        return if agent || subtitle_note(view).is_some() {
-            position
-        } else {
-            format!("{position}\n{BRIEFING_HINT}")
-        };
-    }
-    if view.infiltrate_open {
-        return "Special Activity · 0 Resources".into();
-    }
-    if view.subvert_open {
-        return "Special Activity · gains Resources".into();
-    }
-    if view
-        .transport
-        .as_ref()
-        .is_some_and(crate::TransportView::is_open)
-        || view
-            .air_strike
-            .as_ref()
-            .is_some_and(crate::AirStrikeView::is_open)
-        || view
-            .reprisal
-            .as_ref()
-            .is_some_and(crate::ReprisalView::is_open)
-    {
-        return "Special Activity · 0 Resources".into();
-    }
-    if let Some(attack) = &view.attack {
-        // Its instruction says who decides while a request waits (#769).
-        return executing_line(view, attack.faction());
-    }
-    if opens_on_the_map(view) {
-        return map_event_subtitle(view, agent);
-    }
-    if let Some(rally) = shown_rally(view) {
-        let faction = rally.faction;
-        if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
-            return giver_decides(giver);
-        }
-        if view.removal.is_some() {
-            return if faction == Faction::Syndicate {
-                "Select a Syndicate piece on the map.\nChoose Done to return to Rally.".into()
+    match view.operation_decision() {
+        Some(OperationDecision::Launder(menu)) => {
+            let position = match menu {
+                LaunderMenu::Asking {
+                    faction, operation, ..
+                } => format!("Launder · {}'s {}", faction.name(), operation.name()),
+                LaunderMenu::ChoosingCash { faction, .. }
+                | LaunderMenu::ChoosingOperation { faction, .. } => executing_line(view, faction),
+            };
+            return if agent || subtitle_note(view).is_some() {
+                position
             } else {
-                format!("Choose a {} piece to remove.", faction.name())
+                format!("{position}\n{BRIEFING_HINT}")
             };
         }
-        let detail = if view.laundering_within().is_some() {
-            "Free Limited Rally · 0 Resources".into()
-        } else if let Some(activity) = &view.special_activity {
-            format!("{activity} used")
-        } else {
-            "1 Resource per Rally space".into()
-        };
-        return format!(
-            "{detail} · {} left",
-            resources(view.resources[faction.index()])
-        );
-    }
-    if let Some(pending) = view.manifesto.as_ref().and_then(crate::Manifesto::pending) {
-        let placement = pending.name();
-        let event = view.event_executor.expect("Manifesto executor").name();
-        return match &view.transfer {
-            Some(Transfer::Authorizing { giver, .. }) => format!(
-                "A Resource request awaits {}.\nPlacement decision · {placement}",
-                giver.name()
-            ),
-            Some(Transfer::Selecting { .. }) => {
-                format!("{event} chooses a Resource transfer.\nPlacement decision · {placement}")
+        Some(OperationDecision::Operation(active)) => {
+            if view.infiltrate_open {
+                return "Special Activity · 0 Resources".into();
             }
-            None if view.removal.is_some() => format!(
-                "{event} removes its own pieces.\n{placement} decides placement after Done."
-            ),
-            None => format!("{event} executes the Event.\n{placement} decides whether to place."),
-        };
+            if view.subvert_open {
+                return "Special Activity · gains Resources".into();
+            }
+            if view
+                .transport
+                .as_ref()
+                .is_some_and(crate::TransportView::is_open)
+                || view
+                    .air_strike
+                    .as_ref()
+                    .is_some_and(crate::AirStrikeView::is_open)
+                || view
+                    .reprisal
+                    .as_ref()
+                    .is_some_and(crate::ReprisalView::is_open)
+            {
+                return "Special Activity · 0 Resources".into();
+            }
+            match active {
+                ActiveOperation::Attack => {
+                    let faction = view
+                        .attack
+                        .as_ref()
+                        .map_or(executor, crate::Attack::faction);
+                    // Its instruction says who decides while a request waits (#769).
+                    return executing_line(view, faction);
+                }
+                ActiveOperation::PaidRally => {
+                    if let Some(rally) = shown_rally(view) {
+                        let faction = rally.faction;
+                        if let Some(Transfer::Authorizing { giver, .. }) = view.transfer {
+                            return giver_decides(giver);
+                        }
+                        if view.removal.is_some() {
+                            return if faction == Faction::Syndicate {
+                                "Select a Syndicate piece on the map.\nChoose Done to return to Rally."
+                                    .into()
+                            } else {
+                                format!("Choose a {} piece to remove.", faction.name())
+                            };
+                        }
+                        let detail = if view.laundering_within().is_some() {
+                            "Free Limited Rally · 0 Resources".into()
+                        } else if let Some(activity) = &view.special_activity {
+                            format!("{activity} used")
+                        } else {
+                            "1 Resource per Rally space".into()
+                        };
+                        return format!(
+                            "{detail} · {} left",
+                            resources(view.resources[faction.index()])
+                        );
+                    }
+                }
+                ActiveOperation::March
+                | ActiveOperation::Terror
+                | ActiveOperation::GovernmentTrain
+                | ActiveOperation::GovernmentGarrison
+                | ActiveOperation::GovernmentSweep
+                | ActiveOperation::GovernmentAssault
+                | ActiveOperation::SyndicateConstruct => {}
+            }
+        }
+        None => {
+            if opens_on_the_map(view) {
+                return map_event_subtitle(view, agent);
+            }
+            if let Some(pending) = view.manifesto.as_ref().and_then(crate::Manifesto::pending) {
+                let placement = pending.name();
+                let event = view.event_executor.expect("Manifesto executor").name();
+                return match &view.transfer {
+                    Some(Transfer::Authorizing { giver, .. }) => format!(
+                        "A Resource request awaits {}.\nPlacement decision · {placement}",
+                        giver.name()
+                    ),
+                    Some(Transfer::Selecting { .. }) => format!(
+                        "{event} chooses a Resource transfer.\nPlacement decision · {placement}"
+                    ),
+                    None if view.removal.is_some() => format!(
+                        "{event} removes its own pieces.\n{placement} decides placement after Done."
+                    ),
+                    None => format!(
+                        "{event} executes the Event.\n{placement} decides whether to place."
+                    ),
+                };
+            }
+        }
     }
     let position = match &view.event {
         Some(EventProgress::ExecuteShaded) => {
@@ -3848,7 +3897,7 @@ pub(super) fn panel_subtitle(view: &Observation, executor: Faction, agent: bool)
                 "Click a marked piece, or select Done".into()
             }
         }
-        None if view.march.is_some() => return position,
+        None if view.active_operation() == Some(ActiveOperation::March) => return position,
         None if let Some(also) = view.also_may_act() => {
             let rally = if view.choices.iter().any(|c| c.site.is_some()) {
                 "Click a map space".to_owned()
@@ -4118,96 +4167,126 @@ pub(super) fn panel_title(view: &Observation) -> String {
             }
         };
     }
-    if let Some(launder) = view.launder_menu() {
-        return match launder.asked {
-            Some(asked) => format!("{} · Cash", asked.name()),
-            None => format!("{} · Launder", launder.faction.name()),
-        };
-    }
-    if view.infiltrate_open {
-        return "26July · Infiltrate".into();
-    }
-    if view.subvert_open {
-        return "Directorio · Subvert".into();
-    }
-    if view
-        .transport
-        .as_ref()
-        .is_some_and(crate::TransportView::is_open)
-    {
-        return "Government · Transport".into();
-    }
-    if view
-        .air_strike
-        .as_ref()
-        .is_some_and(crate::AirStrikeView::is_open)
-    {
-        return "Government · Air Strike".into();
-    }
-    if view
-        .reprisal
-        .as_ref()
-        .is_some_and(crate::ReprisalView::is_open)
-    {
-        return "Government · Reprisal".into();
+    match view.operation_decision() {
+        Some(OperationDecision::Launder(menu)) => {
+            return match menu {
+                LaunderMenu::Asking { asked, .. } => format!("{} · Cash", asked.name()),
+                LaunderMenu::ChoosingCash { faction, .. }
+                | LaunderMenu::ChoosingOperation { faction, .. } => {
+                    format!("{} · Launder", faction.name())
+                }
+            };
+        }
+        Some(OperationDecision::Operation(active)) => {
+            if view.infiltrate_open {
+                return "26July · Infiltrate".into();
+            }
+            if view.subvert_open {
+                return "Directorio · Subvert".into();
+            }
+            if view
+                .transport
+                .as_ref()
+                .is_some_and(crate::TransportView::is_open)
+            {
+                return "Government · Transport".into();
+            }
+            if view
+                .air_strike
+                .as_ref()
+                .is_some_and(crate::AirStrikeView::is_open)
+            {
+                return "Government · Air Strike".into();
+            }
+            if view
+                .reprisal
+                .as_ref()
+                .is_some_and(crate::ReprisalView::is_open)
+            {
+                return "Government · Reprisal".into();
+            }
+            let executor = view.executing.unwrap_or(view.owner);
+            if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
+                return "Syndicate · Manage own pieces".into();
+            }
+            return match active {
+                ActiveOperation::March => {
+                    let faction = view.march.as_ref().map_or(executor, crate::March::faction);
+                    format!(
+                        "{} · {}",
+                        faction.name(),
+                        operation_heading(view, faction, "March")
+                    )
+                }
+                ActiveOperation::Attack => {
+                    let faction = view
+                        .attack
+                        .as_ref()
+                        .map_or(executor, crate::Attack::faction);
+                    format!(
+                        "{} · {}",
+                        faction.name(),
+                        operation_heading(view, faction, "Attack")
+                    )
+                }
+                ActiveOperation::SyndicateConstruct => {
+                    format!("Syndicate · {}", view.eligibility.construct_name())
+                }
+                ActiveOperation::PaidRally => {
+                    let faction = shown_rally(view).map_or(executor, |rally| rally.faction);
+                    format!(
+                        "{} · {}",
+                        faction.name(),
+                        operation_heading(view, faction, "Rally")
+                    )
+                }
+                ActiveOperation::Terror
+                | ActiveOperation::GovernmentTrain
+                | ActiveOperation::GovernmentGarrison
+                | ActiveOperation::GovernmentSweep
+                | ActiveOperation::GovernmentAssault
+                    if view.removal.is_some() =>
+                {
+                    format!("{} · Voluntary removal", executor.name())
+                }
+                ActiveOperation::Terror => {
+                    let faction = view.terror.as_ref().map_or(executor, |t| t.faction);
+                    format!(
+                        "{} · {}",
+                        faction.name(),
+                        operation_heading(view, faction, "Terror")
+                    )
+                }
+                ActiveOperation::GovernmentTrain => format!(
+                    "Government · {}",
+                    operation_heading(view, Faction::Government, "Train")
+                ),
+                ActiveOperation::GovernmentGarrison => format!(
+                    "Government · {}",
+                    operation_heading(view, Faction::Government, "Garrison")
+                ),
+                ActiveOperation::GovernmentSweep => format!(
+                    "Government · {}",
+                    operation_heading(view, Faction::Government, "Sweep")
+                ),
+                ActiveOperation::GovernmentAssault => format!(
+                    "Government · {}",
+                    operation_heading(view, Faction::Government, "Assault")
+                ),
+            };
+        }
+        None => {}
     }
     if view.removal.is_some() && view.executing == Some(Faction::Syndicate) {
         return "Syndicate · Manage own pieces".into();
     }
-    if let Some(march) = &view.march {
-        let faction = march.faction();
-        return format!(
-            "{} · {}",
-            faction.name(),
-            operation_heading(view, faction, "March")
-        );
-    }
-    if let Some(attack) = &view.attack {
-        let faction = attack.faction();
-        return format!(
-            "{} · {}",
-            faction.name(),
-            operation_heading(view, faction, "Attack")
-        );
-    }
     let executor = view.executing.unwrap_or(view.owner);
     match &view.event {
-        _ if view.syndicate_constructs() => {
-            format!("Syndicate · {}", view.eligibility.construct_name())
-        }
-        _ if let Some(rally) = shown_rally(view) => {
-            format!(
-                "{} · {}",
-                rally.faction.name(),
-                operation_heading(view, rally.faction, "Rally")
-            )
-        }
         _ if view.manifesto.is_some() && view.event_pending => view.cards.current.title.into(),
         _ if view.removal.is_some() => format!("{} · Voluntary removal", executor.name()),
         _ if opens_on_the_map(view) => {
             format!("{} · {}", executor.name(), view.cards.current.title)
         }
-        _ if let Some(terror) = &view.terror => format!(
-            "{} · {}",
-            terror.faction.name(),
-            operation_heading(view, terror.faction, "Terror")
-        ),
-        _ if view.train.is_some() => format!(
-            "Government · {}",
-            operation_heading(view, Faction::Government, "Train")
-        ),
-        _ if view.garrison.is_some() => format!(
-            "Government · {}",
-            operation_heading(view, Faction::Government, "Garrison")
-        ),
-        _ if view.sweep.is_some() => format!(
-            "Government · {}",
-            operation_heading(view, Faction::Government, "Sweep")
-        ),
-        _ if view.government_assaults() => format!(
-            "Government · {}",
-            operation_heading(view, Faction::Government, "Assault")
-        ),
         Some(EventProgress::ExecuteShaded) => {
             format!("{} · Shaded Event", executor.name())
         }
@@ -4730,11 +4809,12 @@ pub(super) fn check_operation_menu_labels(view: &Observation) -> (Vec<&'static s
             continue;
         };
         seen.push(id);
-        let limited = view.launder_menu().is_some()
-            || first_non_pass.is_some_and(|first| {
-                first.faction != choice.owner
-                    && !matches!(first.kind, crate::CardActionKind::Event(_))
-            });
+        let limited = matches!(
+            view.operation_decision(),
+            Some(OperationDecision::Launder(_))
+        ) || first_non_pass.is_some_and(|first| {
+            first.faction != choice.owner && !matches!(first.kind, crate::CardActionKind::Event(_))
+        });
         if let Some(fixed) = fixed_limited
             && fixed != limited
         {
@@ -12055,13 +12135,13 @@ mod tests {
         );
     }
 
-    /// #904: While `view.launder_menu().is_some()` (`ChoosingCash` or `ChoosingOperation`),
-    /// `panel_subtitle` uses the same Launder menu subtitle across Paid Rally (ordinary,
-    /// pay-ahead, and 2nd-Eligible Limited), Attack, March, Terror, Construct, Train, Garrison,
-    /// Sweep, and Assault — 2 lines (`executing_line` + hover/focus hint) when `!agent` and
-    /// `subtitle_note` is `None`, collapsing to 1 line when `agent` or `subtitle_note` is `Some`
-    /// so `subtitle_note` clears `launder-line` — while leaving non-Launder Paid Rally, Attack,
-    /// and March controls unchanged.
+    /// #904, #917: While `view.operation_decision()` is `Some(OperationDecision::Launder(_))`
+    /// (`ChoosingCash` or `ChoosingOperation`), `panel_subtitle` uses the same Launder menu
+    /// subtitle across Paid Rally (ordinary, pay-ahead, and 2nd-Eligible Limited), Attack, March,
+    /// Terror, Construct, Train, Garrison, Sweep, and Assault — 2 lines (`executing_line` +
+    /// hover/focus hint) when `!agent` and `subtitle_note` is `None`, collapsing to 1 line when
+    /// `agent` or `subtitle_note` is `Some` so `subtitle_note` clears `launder-line` — while
+    /// leaving non-Launder Paid Rally, Attack, and March controls unchanged.
     #[test]
     fn launder_menu_subtitle_matches_across_paid_rally_attack_march_and_other_operations() {
         use crate::{CashHolder, Group, LaunderPhase, Start, State as PieceState};
@@ -12110,10 +12190,25 @@ mod tests {
         };
 
         let assert_launder_menu = |label: &str, view: &Observation, expected: Expected| {
-            let launder = view.launder_menu().unwrap_or_else(|| {
-                panic!("{label}: expected view.launder_menu().is_some()");
-            });
-            assert_eq!(launder.phase, expected.phase, "{label}");
+            let Some(OperationDecision::Launder(menu)) = view.operation_decision() else {
+                panic!(
+                    "{label}: expected OperationDecision::Launder, got {:?}",
+                    view.operation_decision()
+                );
+            };
+            assert_eq!(menu.faction(), expected.faction, "{label}");
+            let expected_phase = match menu {
+                LaunderMenu::ChoosingCash { .. } => LaunderPhase::ChoosingCash,
+                LaunderMenu::Asking { .. } => LaunderPhase::Asking,
+                LaunderMenu::ChoosingOperation { .. } => LaunderPhase::ChoosingOperation,
+            };
+            assert_eq!(expected_phase, expected.phase, "{label}");
+            assert_eq!(
+                view.launder.as_ref().map(|l| l.phase),
+                Some(expected.phase),
+                "{label}"
+            );
+            assert_eq!(view.active_operation(), None, "{label}");
             assert_eq!(
                 panel_title(view),
                 format!("{} · Launder", expected.faction.name()),
@@ -12483,7 +12578,7 @@ mod tests {
             },
         );
 
-        // 4. Other outer Operations controls while launder_menu() is open: Terror, Construct,
+        // 4. Other outer Operations controls while Launder governs: Terror, Construct,
         // Train, Garrison, Sweep, Assault.
         let mut g = s_m26_1.clone().game().unwrap();
         for a in ["terror", "launder:terror:santiago"] {

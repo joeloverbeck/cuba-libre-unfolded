@@ -24,7 +24,7 @@ mod infiltrate;
 pub(crate) use infiltrate::Infiltrated;
 pub(crate) mod launder;
 mod operation;
-use operation::{Activity, OperationInProgress, Operations, Steps};
+use operation::{Activity, CurrentOperation, OperationInProgress, Operations, Steps};
 use terror::Terror;
 pub(crate) mod manifesto;
 pub(crate) mod muscle;
@@ -73,6 +73,7 @@ pub(crate) mod government_activity;
 pub(crate) mod special_activities;
 mod turning;
 pub use government_activity::{FinishedOperationView, OperationProgress};
+pub(crate) use launder::LaunderMenu;
 pub use launder::{LaunderPhase, LaunderView, LaunderedCash};
 
 /// Shared cross-operation action identifiers consumed by both `game` and `tabletop`
@@ -1503,10 +1504,11 @@ pub struct Observation {
     pub(crate) assassinate_phase: Option<AssassinatePhase>,
     #[serde(skip_serializing)]
     pub(crate) assassination: Option<Assassination>,
-    /// The Operation currently executing, decided once by [`Game::active_operation`]
-    /// and published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective).
+    /// Whether an open Launder or the Operation in progress currently governs choices, map
+    /// reasons, and tabletop presentation, decided once by [`Game::operation_decision`] and
+    /// published here (`CODING_STANDARDS.md`, "One authority"; #550 retrospective, #917).
     #[serde(skip_serializing)]
-    pub(crate) active_operation: Option<ActiveOperation>,
+    pub(crate) operation_decision: Option<OperationDecision>,
     /// The Sequence of Play status of the currently open Operation (1st Eligible, 2nd Eligible
     /// after Event, Limited Operation, or free Limited Operation of a Launder), decided once by
     /// `Game` (`CODING_STANDARDS.md`, "One authority").
@@ -1561,6 +1563,18 @@ pub(crate) enum OperationSequence {
     SecondEligibleAfterEvent,
     Limited,
     FreeLimited,
+}
+
+/// What currently governs the Operation in progress, decided once by
+/// [`Game::operation_decision`] and published on [`Observation`]
+/// (`CODING_STANDARDS.md`, "One authority"; #917). While an open Launder pauses its
+/// Operation, this is [`Self::Launder`] rather than the paused Operation so callers
+/// matching this decision cannot fall through into the paused Operation's branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+pub(crate) enum OperationDecision {
+    Launder(LaunderMenu),
+    Operation(ActiveOperation),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1646,22 +1660,33 @@ impl Observation {
         })
     }
 
-    /// The Operation currently executing, as published by [`Game::active_operation`].
-    #[cfg(feature = "tabletop")]
-    pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
-        self.active_operation
+    /// Whether an open Launder or the Operation in progress currently governs, as published
+    /// by [`Game::operation_decision`].
+    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+    pub(crate) fn operation_decision(&self) -> Option<OperationDecision> {
+        self.operation_decision
     }
 
-    /// Whether Government executes Assault.
+    /// The Operation currently governing choices, or `None` while an open Launder pauses it
+    /// or no Operation executes.
+    #[cfg_attr(not(feature = "tabletop"), allow(dead_code))]
+    pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
+        match self.operation_decision {
+            Some(OperationDecision::Operation(op)) => Some(op),
+            Some(OperationDecision::Launder(_)) | None => None,
+        }
+    }
+
+    /// Whether Government executes Assault (and no open Launder pauses it).
     #[cfg(feature = "tabletop")]
     pub(crate) fn government_assaults(&self) -> bool {
-        self.active_operation == Some(ActiveOperation::GovernmentAssault)
+        self.active_operation() == Some(ActiveOperation::GovernmentAssault)
     }
 
-    /// Whether Syndicate executes Construct.
+    /// Whether Syndicate executes Construct (and no open Launder pauses it).
     #[cfg(feature = "tabletop")]
     pub(crate) fn syndicate_constructs(&self) -> bool {
-        self.active_operation == Some(ActiveOperation::SyndicateConstruct)
+        self.active_operation() == Some(ActiveOperation::SyndicateConstruct)
     }
 
     /// Whether a Special Activity of Syndicate's pauses its Operation: Profit, Muscle or
@@ -2395,7 +2420,7 @@ impl Game {
             committed_steps: self.committed_steps(),
             assassinate_phase: self.assassinate_phase(),
             assassination: self.assassination().cloned(),
-            active_operation: self.active_operation(),
+            operation_decision: self.operation_decision(),
             operation_sequence: self.operation_sequence(),
             subvert_open: self.selecting_subvert(),
             transport: self.transport_view(),
@@ -2435,11 +2460,33 @@ impl Game {
         if self.cash_removal.is_some() {
             return vec![];
         }
-        let rally = self.operations.rally().filter(|_| {
-            self.transfer.is_none()
-                && self.removal.is_none()
-                && self.operations.open_launder().is_none()
-        });
+        if let Some(CurrentOperation::Launder { operation, launder }) = self.operations.governing()
+        {
+            let owner = match launder {
+                launder::Launder::ChoosingCash => Some(operation.faction()),
+                launder::Launder::Asking(asked) => Some(*asked),
+                launder::Launder::Chosen(_) | launder::Launder::Spent(_) => None,
+            };
+            let Some(owner) = owner else {
+                return vec![];
+            };
+            if choices.iter().all(|c| c.site.is_none()) {
+                return vec![];
+            }
+            return self
+                .spaces
+                .iter()
+                .filter(|space| choices.iter().all(|c| c.space() != Some(space.id.as_str())))
+                .map(|space| SpaceReason {
+                    space: space.id.clone(),
+                    reason: format!("No {} Cash here", owner.name()),
+                })
+                .collect();
+        }
+        let rally = self
+            .operations
+            .rally()
+            .filter(|_| self.transfer.is_none() && self.removal.is_none());
         if !self.selecting_infiltrate()
             && !self.selecting_subvert()
             && !self.selecting_transport()
@@ -2457,10 +2504,7 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if let Some(owner) = self.choosing_cash() {
-                    here.is_empty()
-                        .then(|| format!("No {} Cash here", owner.name()))
-                } else if self.selecting_infiltrate() {
+                let reason = if self.selecting_infiltrate() {
                     Some(self.infiltrate_reason(space))
                 } else if self.selecting_subvert() {
                     Some(self.subvert_reason(space))
@@ -3339,12 +3383,9 @@ impl Game {
 
     /// Opens the Operation with these steps for its faction, in the role that the card's
     /// Sequence of Play gives it: a Limited Operation after another faction's Operation
-    /// (R 2.3.4–5).
-    /// An open Launder opens it as its additional, free, Limited one instead (R 2.3.6).
+    /// (R 2.3.4–5). Launder opens its additional, free, Limited Operation through
+    /// [`Self::apply_launder_decision`] (R 2.3.6).
     fn begin_operation(&mut self, steps: Steps) {
-        if self.operations.open_launder().is_some() {
-            return self.operations.open_free(true, steps);
-        }
         let limited = self.sequence.next_is_limited();
         self.operations.open(limited, steps);
     }
@@ -3919,8 +3960,8 @@ impl Game {
         if let Some(removal) = &self.cash_removal {
             return removal.choices(self);
         }
-        if let Some(operation) = self.operations.current() {
-            return self.operation_choices(operation);
+        if let Some(current) = self.operations.governing() {
+            return self.operation_choices(current);
         }
         if self.card_settled() {
             let turns = self.preview_card().is_some();
@@ -3959,8 +4000,13 @@ impl Game {
         })
     }
 
-    /// The choices of the Operation in progress, or of its Special Activity while that is open.
-    fn operation_choices(&self, operation: &OperationInProgress) -> Vec<Choice> {
+    /// The choices of the Operation in progress: an open Launder taking over its choices, its
+    /// open Special Activity, or the Operation's own steps.
+    fn operation_choices(&self, current: CurrentOperation<'_>) -> Vec<Choice> {
+        let operation = match current {
+            CurrentOperation::Launder { launder, .. } => return self.open_launder_choices(launder),
+            CurrentOperation::Steps(operation) => operation,
+        };
         if self.selecting_transport() {
             return self.transport_choices();
         }
@@ -3975,9 +4021,6 @@ impl Game {
         }
         if self.selecting_subvert() {
             return self.subvert_choices();
-        }
-        if let Some(launder) = self.operations.open_launder() {
-            return self.open_launder_choices(launder);
         }
         match operation.steps() {
             Steps::Construct(_) => self.construct_choices(),
@@ -4690,6 +4733,12 @@ impl Game {
             self.transfer = None;
             return Ok(());
         }
+        if matches!(
+            self.operations.governing(),
+            Some(CurrentOperation::Launder { .. })
+        ) {
+            return self.apply_launder_decision(action);
+        }
         match action {
             ADVANCE_CARD => self.turn_card()?,
             turning::EVENT | turning::UNSHADED | turning::SHADED => self.open_event(action)?,
@@ -4781,18 +4830,15 @@ impl Game {
                 self.apply_paid_rally(space, rally_action)?
             }
             _ if let Some(step) = ExchangeStep::parse(action) => self.apply_exchange_step(step)?,
-            launder::OPEN | launder::BACK | launder::DECLINE => {
+            launder::OPEN => {
                 return self.apply_launder(action);
             }
-            _ if action.starts_with(launder::CASH)
-                || action.starts_with(launder::ASK)
-                || launder::PAY_AHEAD_PREFIXES
-                    .iter()
-                    .any(|id| action.starts_with(id)) =>
+            _ if launder::PAY_AHEAD_PREFIXES
+                .iter()
+                .any(|id| action.starts_with(id)) =>
             {
                 return self.apply_launder(action);
             }
-            // A Launder may open any of these while another Operation waits.
             construct::OPEN | construct::LIMITED => {
                 return self.apply_construct(action);
             }
@@ -4805,9 +4851,7 @@ impl Game {
                 self.begin_operation(Steps::March(March::open(Faction::Directorio)));
             }
             march::SYNDICATE_MARCH => {
-                let limited =
-                    self.sequence.next_is_limited() || self.operations.open_launder().is_some();
-                let march = if limited {
+                let march = if self.sequence.next_is_limited() {
                     March::open(Faction::Syndicate)
                 } else {
                     March::open(Faction::Syndicate).with_activity()
@@ -4819,27 +4863,26 @@ impl Game {
                 self.begin_operation(Steps::Terror(Terror::open(Faction::Directorio)));
             }
             terror::SYNDICATE_TERROR => {
-                let limited =
-                    self.sequence.next_is_limited() || self.operations.open_launder().is_some();
+                let limited = self.sequence.next_is_limited();
                 self.begin_operation(Steps::Terror(Terror::open_syndicate(limited)));
             }
             "attack" => self.begin_operation(Steps::Attack(Attack::open(Faction::M26))),
             attack::DIRECTORIO_ATTACK => {
                 self.begin_operation(Steps::Attack(Attack::open(Faction::Directorio)));
             }
-            _ if self.construct_is_open() && self.operations.open_launder().is_none() => {
+            _ if self.construct_is_open() => {
                 return self.apply_construct(action);
             }
-            _ if self.assault_open() && self.operations.open_launder().is_none() => {
+            _ if self.assault_open() => {
                 return self.apply_assault(action);
             }
-            _ if self.train_open() && self.operations.open_launder().is_none() => {
+            _ if self.train_open() => {
                 return self.apply_train(action);
             }
-            _ if self.garrison_open() && self.operations.open_launder().is_none() => {
+            _ if self.garrison_open() => {
                 return self.apply_garrison(action);
             }
-            _ if self.sweep_open() && self.operations.open_launder().is_none() => {
+            _ if self.sweep_open() => {
                 return self.apply_sweep(action);
             }
             _ if action == terror::ASSASSINATE
@@ -4995,22 +5038,48 @@ impl Game {
         // cannot pay is not executed (R 1.5.1, 2.3.3, 2.3.5, 3.1; owner's decisions of
         // 2026-12-10, #530 for Limited Operations and #531 for the others).
     }
-    /// The kind of [`Self::executing_operation`], which [`Observation::active_operation`]
-    /// publishes to the tabletop surfaces (#550 retro).
-    pub(crate) fn active_operation(&self) -> Option<ActiveOperation> {
-        Some(match self.executing_operation()?.steps() {
-            Steps::Terror(_) => ActiveOperation::Terror,
-            Steps::Attack(_) => ActiveOperation::Attack,
-            Steps::March(_) => ActiveOperation::March,
-            Steps::Rally(_) => ActiveOperation::PaidRally,
-            // The Event executes it: `Observation::event` publishes it.
-            Steps::EventRally(_) => return None,
-            Steps::Train(_) => ActiveOperation::GovernmentTrain,
-            Steps::Garrison(_) => ActiveOperation::GovernmentGarrison,
-            Steps::Sweep(_) => ActiveOperation::GovernmentSweep,
-            Steps::Assault(_) => ActiveOperation::GovernmentAssault,
-            Steps::Construct(_) => ActiveOperation::SyndicateConstruct,
-        })
+    /// Whether an open Launder or the Operation in progress currently governs, published on
+    /// [`Observation::operation_decision`] (`CODING_STANDARDS.md`, "One authority"; #550 retro,
+    /// #917).
+    pub(crate) fn operation_decision(&self) -> Option<OperationDecision> {
+        match self.operations.governing()? {
+            CurrentOperation::Launder { operation, launder } => {
+                let (faction, operation) = (operation.faction(), operation.operation());
+                let menu = match launder {
+                    launder::Launder::ChoosingCash => {
+                        LaunderMenu::ChoosingCash { faction, operation }
+                    }
+                    launder::Launder::Asking(asked) => LaunderMenu::Asking {
+                        faction,
+                        operation,
+                        asked: *asked,
+                    },
+                    launder::Launder::Chosen(_) => {
+                        LaunderMenu::ChoosingOperation { faction, operation }
+                    }
+                    launder::Launder::Spent(_) => {
+                        unreachable!("a spent Launder does not govern")
+                    }
+                };
+                Some(OperationDecision::Launder(menu))
+            }
+            CurrentOperation::Steps(operation) => {
+                let active = match operation.steps() {
+                    Steps::Terror(_) => ActiveOperation::Terror,
+                    Steps::Attack(_) => ActiveOperation::Attack,
+                    Steps::March(_) => ActiveOperation::March,
+                    Steps::Rally(_) => ActiveOperation::PaidRally,
+                    // The Event executes it: `Observation::event` publishes it.
+                    Steps::EventRally(_) => return None,
+                    Steps::Train(_) => ActiveOperation::GovernmentTrain,
+                    Steps::Garrison(_) => ActiveOperation::GovernmentGarrison,
+                    Steps::Sweep(_) => ActiveOperation::GovernmentSweep,
+                    Steps::Assault(_) => ActiveOperation::GovernmentAssault,
+                    Steps::Construct(_) => ActiveOperation::SyndicateConstruct,
+                };
+                Some(OperationDecision::Operation(active))
+            }
+        }
     }
 
     /// Whether the executing faction may still go back to its action choice from the

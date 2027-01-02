@@ -641,15 +641,16 @@ impl Game {
         }
     }
 
+    pub(super) fn garrison_launder_opening(&self) -> Choice {
+        self.launder_opening(
+            Operation::Garrison,
+            OPEN,
+            "R 2.3.5, 2.3.6, 3.2.2",
+            "Move cubes from any spaces into 1 City or Economic Center, Activate 1 Guerrilla per cube in every Economic Center, then optionally Assault in the destination Economic Center.",
+        )
+    }
+
     pub(super) fn garrison_opening(&self, limited: bool) -> Choice {
-        if self.operations.open_launder().is_some() {
-            return self.launder_opening(
-                Operation::Garrison,
-                OPEN,
-                "R 2.3.5, 2.3.6, 3.2.2",
-                "Move cubes from any spaces into 1 City or Economic Center, Activate 1 Guerrilla per cube in every Economic Center, then optionally Assault in the destination Economic Center.",
-            );
-        }
         let alliance = self.alliance;
         let balance = self.resources[FACTION.index()];
         let cost = alliance.coin_cost();
