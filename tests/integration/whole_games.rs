@@ -1,6 +1,6 @@
 //! Whole games of 48 Events from the printed standard set-up, played at random to the last card
-//! (#794, #799). Reproduce a game's choices by running the batches from seed 0, since each
-//! batch aims for what earlier games missed.
+//! (#794, #799, #809). Reproduce a game's choices by running the batches from seed 0, since each
+//! batch aims for what earlier games missed. C-prefixed games then favour Cash holders.
 //!
 //! `card_17_whole`'s reader follows the decisions and holds the game to the Living Rules: the
 //! menu each role leaves, the spaces, prices and results that `card_17_legal` works out, the
@@ -11,6 +11,7 @@
 //!
 //! Not read: which choices the Events of cards 19 to 21 offer, and what they do to the map. Tests
 //! of their own assert that.
+mod cash;
 use super::{
     card_17_whole::{
         Built, CASH_DECLINED, CASH_REQUESTS, CASH_SPENT, CASH_WITHDRAWN, Cell, NEVER, Never,
@@ -22,8 +23,8 @@ use super::{
     shuffled_deck::{events, order},
 };
 use cuba_libre_unfolded::{
-    BribeEffect, CashHolder, CashQuestionAction, Faction, Game, Group, Kind, LaunderPhase,
-    Observation, Refusal, Space, Start, State, Terrain, save::Session,
+    BribeEffect, CashHolder, CashQuestionAction, Faction, Game, Kind, LaunderPhase, Observation,
+    Refusal, Space, Start, State, Terrain, save::Session,
 };
 use serde_json::json;
 use std::{
@@ -149,11 +150,11 @@ struct Plan {
     card: Option<Cell>,
     /// What the faction that acts now set out to do.
     aim: String,
-    /// The decisions of this action so far.
+    /// Choices with an open turn, including those steered towards Cash.
     spent: usize,
 }
 
-/// How many decisions an action takes before it is brought to its end.
+/// After this many choices, stop pursuing targets and prefer finishing.
 const LONG: usize = 40;
 
 impl Plan {
@@ -311,7 +312,80 @@ impl Plan {
             .then(|| possible[first % possible.len()].clone());
     }
 
-    fn pick(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
+    /// Keep Cash in circulation. Prefer placing it and choosing spaces and pieces
+    /// with holders, with occasional ordinary play to start and finish moves.
+    fn prefer_cash(&self, now: &Observation, picks: &mut Picks) -> Option<String> {
+        if self.spent > LONG || picks.below(5) == 0 {
+            return None;
+        }
+        let pick =
+            |picks: &mut Picks, accept: fn(&str) -> bool| explore::pick_any_of(now, picks, accept);
+        if now.cash_question.is_some() {
+            return pick(picks, |id| {
+                id.ends_with(":cash:remove") || id.contains(":seize:") || id.contains(":take:")
+            });
+        }
+        if now.cash_available > 0 {
+            let places = pick(picks, |id| {
+                matches!(id, "profit" | "profit:commit" | "fangio:shaded:commit")
+            })
+            .or_else(|| {
+                pick(picks, |id| {
+                    id.starts_with("profit:place:") || id.starts_with("fangio:shaded:cash:")
+                })
+            });
+            if places.is_some() {
+                return places;
+            }
+        }
+        if now.cash_available == 4 {
+            return None;
+        }
+        if matches!(now.current_card, 20 | 21)
+            && let Some(id) = pick(picks, |id| id == "event:shaded")
+        {
+            return Some(id);
+        }
+        pick(picks, |id| {
+            !id.starts_with("cash-transfer:")
+                && (id.contains(":holder:")
+                    || id.contains(":holders:")
+                    || id.contains(":h:")
+                    || id.contains(":cash:")
+                    || id.starts_with("kidnap:ransom:")
+                    || id.ends_with(":exchange:commit"))
+        })
+        .or_else(|| {
+            explore::pick_any_of(now, picks, |id| {
+                !id.starts_with("cash-transfer:")
+                    && !id.starts_with("launder")
+                    && !id.contains(":undo:")
+                    && !id.contains(":remove:")
+                    && id.split(':').any(|word| {
+                        now.spaces
+                            .iter()
+                            .any(|s| s.id == word && !s.cash.is_empty())
+                    })
+            })
+        })
+    }
+
+    fn pick(
+        &mut self,
+        now: &Observation,
+        reader: &Reader,
+        picks: &mut Picks,
+        focus_cash: bool,
+    ) -> Option<String> {
+        if reader.turn.is_some() {
+            self.spent += 1;
+        } else if reader.interrupted.is_none() {
+            self.spent = 0;
+            self.aim.clear();
+        }
+        if focus_cash && let Some(choice) = self.prefer_cash(now, picks) {
+            return Some(choice);
+        }
         let steered = match &reader.turn {
             // The marker and the free Operation of a Launder: prefer a still-missing request,
             // answer or free type, or back out once the turn has already spent more than LONG steps.
@@ -342,12 +416,10 @@ impl Plan {
                 }
             }
             None => self.opens(now, reader, picks),
-            Some(turn) => {
-                self.spent += 1;
-                self.returns(now, turn, picks)
-                    .or_else(|| self.trains(now, picks))
-                    .or_else(|| self.continues(now, turn, picks))
-            }
+            Some(turn) => self
+                .returns(now, turn, picks)
+                .or_else(|| self.trains(now, picks))
+                .or_else(|| self.continues(now, turn, picks)),
         };
         steered.or_else(|| explore::pick_any(now, picks))
     }
@@ -355,8 +427,6 @@ impl Plan {
     /// At its menu, a faction does what this card aims at or prepares it for the next faction.
     /// Otherwise it takes the next of its actions, or Passes, more often when it has few Resources.
     fn opens(&mut self, now: &Observation, reader: &Reader, picks: &mut Picks) -> Option<String> {
-        self.spent = 0;
-        self.aim.clear();
         let role = reader.role;
         let owner = now.owner.name();
         let named = |name: &str| {
@@ -633,6 +703,7 @@ impl Drop for NamesFailure {
 /// What a game played to its last Event leaves.
 struct Played {
     actions: BTreeSet<Wanted>,
+    cash: BTreeSet<cash::CashCase>,
     /// The position at each card's opening and at the end, after how many decisions.
     stands: Vec<(usize, Game)>,
 }
@@ -702,6 +773,9 @@ fn keeps_cash_with_its_piece(before: &Observation, action: &str, after: &Observa
             before.march.as_ref().expect("open March").faction(),
             &[Kind::Guerrilla][..],
         )),
+        ["reprisal", "move", _, faction, ..] => {
+            Some((Faction::named(faction).unwrap(), &[Kind::Guerrilla][..]))
+        }
         ["garrison", "commit-moves"] => {
             Some((Faction::Government, &[Kind::Troops, Kind::Police][..]))
         }
@@ -905,50 +979,16 @@ fn turns_the_holder_picked(before: &Observation, by: Faction, action: &str, afte
     }
 }
 
-/// The standard set-up of `seed`. Every fourth game puts the four markers under pieces at once, so
-/// that its Operations meet Cash before Profit has placed any.
-fn start(seed: u64) -> Start {
-    let mut start = Start::standard(seed);
-    if seed % 4 == 3 {
-        let mut picks = Picks(seed);
-        let mut left = 4;
-        while left > 0 {
-            let space = &mut start.spaces[picks.below(13)];
-            let bare = |group: &&Group| {
-                let alike = |h: &&CashHolder| {
-                    (h.faction, h.kind, h.state) == (group.faction, group.kind, group.state)
-                };
-                let held = space.cash.iter().filter(alike).count();
-                matches!(group.kind, Kind::Guerrilla | Kind::Troops | Kind::Police)
-                    && usize::from(group.count) > held
-            };
-            let groups: Vec<Group> = space.pieces.iter().filter(bare).cloned().collect();
-            if groups.is_empty() {
-                continue;
-            }
-            let group = &groups[picks.below(groups.len())];
-            let cash = left.min(1 + picks.below(2) as u8);
-            space.cash.push(CashHolder {
-                faction: group.faction,
-                kind: group.kind,
-                state: group.state,
-                cash,
-            });
-            left -= cash;
-        }
-    }
-    start
-}
-
 /// Plays the game of `route.seed` to its last Event, aims at the `missing` actions, reads each
 /// decision and adds it to `route`.
 fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
     let seed = route.seed;
-    let mut game = start(seed).game().unwrap();
+    let mut game = Start::standard(seed).game().unwrap();
     let mut picks = Picks(seed);
     let mut plan = Plan::new(seed, missing);
     let mut played = Played {
         actions: BTreeSet::new(),
+        cash: BTreeSet::new(),
         stands: vec![(0, game.clone())],
     };
     let reads_card = |now: &Observation, plan: &mut Plan| {
@@ -984,7 +1024,7 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         let ids: BTreeSet<_> = now.choices.iter().map(|choice| &choice.id).collect();
         assert_eq!(ids.len(), now.choices.len(), "a choice is offered twice");
         let action = plan
-            .pick(&now, &reader, &mut picks)
+            .pick(&now, &reader, &mut picks, missing.is_empty())
             .expect("somebody has a choice");
         let choice = now.choices.iter().find(|c| c.action() == action).unwrap();
         route.decisions.push(action.clone());
@@ -992,6 +1032,7 @@ fn play(route: &mut NamesFailure, missing: &BTreeSet<Wanted>) -> Played {
         game.submit(by, now.revision, &choice.id).unwrap();
         let after = game.observe();
         let before_cash = without_laundered_cash(&now, &after);
+        played.cash_changes(&now, &before_cash, &action, &after);
         keeps_cash_with_its_piece(&before_cash, &action, &after);
         if let Some(turn) = &reader.turn {
             cash_goes_by_the_rules(&before_cash, turn.actor, &action, &after);
@@ -1035,7 +1076,7 @@ fn saves(route: &NamesFailure, game: &Played, at: usize) {
     let dir = tempfile::tempdir().unwrap();
     let saved = |name: &str, (made, position): &(usize, Game)| {
         let path = dir.path().join(name);
-        drop(Session::create_from(&path, start(route.seed)).unwrap());
+        drop(Session::create_from(&path, Start::standard(route.seed)).unwrap());
         let mut record = record(&path);
         record["payload"]["decisions"] = json!(route.decisions[..*made]);
         record["payload"]["position"] = json!(position);
@@ -1060,45 +1101,70 @@ fn saves(route: &NamesFailure, game: &Played, at: usize) {
     opens(&saved("whole.json", whole), &whole.1);
 }
 
-/// The games played at once, and how many times at most: a run ends once every action was played.
-/// Each time aims at what no game has played yet.
-const GAMES: u64 = 24;
-const BATCHES: u64 = 10;
 /// The card that each of the first games plays through `Session` and reopens.
 const SAVED: [usize; 3] = [3, 4, 5];
 
-#[test]
-fn whole_games_reach_every_action_by_the_rules_and_reopen_as_they_were() {
-    let mut missing = wanted();
-    for batch in 0..BATCHES {
-        let seeds: Vec<u64> = (batch * GAMES..(batch + 1) * GAMES).collect();
-        let games = explore::parallel(&seeds, |_, &seed| {
-            let mut route = NamesFailure {
-                seed,
-                decisions: vec![],
-            };
-            let game = play(&mut route, &missing);
-            if let Some(&card) = SAVED.get(seed as usize) {
-                saves(&route, &game, card);
-            }
-            game
-        });
-        for (seed, game) in seeds.iter().zip(games) {
-            for played in game.actions {
-                if missing.remove(&played)
-                    && let Wanted::Action((by, role, name)) = played
-                {
-                    println!("{by} | {role:?} | {name} | {seed}");
-                }
+/// Run one group with the same targets, then count the first witnesses in seed order.
+fn batch(
+    seeds: &[u64],
+    missing: &mut BTreeSet<Wanted>,
+    cash: &mut BTreeSet<cash::CashCase>,
+) -> usize {
+    let focus = missing.is_empty();
+    let games = explore::parallel(seeds, |_, &seed| {
+        let mut route = NamesFailure {
+            seed,
+            decisions: vec![],
+        };
+        let game = play(&mut route, missing);
+        if !focus && let Some(&card) = SAVED.get(seed as usize) {
+            saves(&route, &game, card);
+        }
+        game
+    });
+    let mut decisions = 0;
+    for (seed, game) in seeds.iter().zip(games) {
+        decisions += game.stands.last().unwrap().0;
+        for effect in game.cash {
+            if cash.remove(&effect) {
+                println!("Cash | {effect:?} | {}{seed}", if focus { "C" } else { "" });
             }
         }
-        if missing.is_empty() {
-            println!(
-                "All actions reached in {} whole games",
-                seeds.last().unwrap() + 1
-            );
-            return;
+        for played in game.actions {
+            if missing.remove(&played)
+                && let Wanted::Action((by, role, name)) = played
+            {
+                println!("{by} | {role:?} | {name} | {seed}");
+            }
         }
     }
-    panic!("no game played these actions: {missing:#?}");
+    decisions
+}
+
+#[test]
+fn whole_games_reach_every_action_by_the_rules_and_reopen_as_they_were() {
+    // At most ten batches of 24. Each aims for what its predecessors missed.
+    let mut missing = wanted();
+    let mut cash = cash::required();
+    let mut decisions = 0;
+    let mut games = 0;
+    while !missing.is_empty() && games < 240 {
+        let seeds: Vec<_> = (games..games + 24).collect();
+        decisions += batch(&seeds, &mut missing, &mut cash);
+        games += 24;
+    }
+    assert!(
+        missing.is_empty(),
+        "no game played these actions: {missing:#?}"
+    );
+
+    // A second series for rare encounters with holders. C59 uses the same standard
+    // shuffle as 59 but favours Cash when picking among legal choices.
+    let seeds = [0, 2, 5, 7, 8, 24, 25, 29, 55, 59, 65, 80, 98];
+    decisions += batch(&seeds, &mut missing, &mut cash);
+    println!(
+        "{} whole games, {decisions} decisions",
+        games + seeds.len() as u64
+    );
+    assert!(cash.is_empty(), "no game played these Cash cases: {cash:?}");
 }
