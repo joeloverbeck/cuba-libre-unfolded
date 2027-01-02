@@ -11,7 +11,9 @@ use super::{
     session::act,
 };
 use cuba_libre_unfolded::{
-    CardActionKind, Faction, Game, Kind, Operation, Refusal, Start, State,
+    CardActionKind, CashDestination, CashPlacement, Faction, Game, Kind, Operation, Refusal, Start,
+    State,
+    faction_seats::{Player, View},
     reports::{Article, Reports},
     save::Session,
 };
@@ -3003,4 +3005,253 @@ fn other_outer_operations_keep_choosing_operation_unveiled_and_choosing_cash_rea
         Government,
         "Government Assault ChoosingCash -> ChoosingOperation",
     );
+}
+
+/// #919 (R 2.3.6, 3.3.1, 4.5.2; spec #353; ADR 0003): when a free Rally's first effect is a
+/// Base exchange, ON COMMIT lists the Launder payment and the exchange's Cash movement distinctly
+/// and emits the combined Cash Available balance change once in both `Choice::on_commit()` and
+/// the faction-seat offer, while preserving `Preview::exchanged_cash`, Back before first effect,
+/// and same-build exact replay.
+#[test]
+fn free_rally_base_exchange_shows_cash_available_once_with_launder() {
+    let sierra_start = |police: bool, cash: u8| {
+        let pieces: Vec<(Faction, Kind, State, u8)> = if police {
+            vec![
+                (M26, Guerrilla, Underground, 2),
+                (Government, Police, Ordinary, 1),
+            ]
+        } else {
+            vec![(M26, Guerrilla, Underground, 2)]
+        };
+        holding(
+            prepared(M26, &[("oriente", 0, &[]), ("sierra-maestra", -1, &pieces)]),
+            "sierra-maestra",
+            &[(ug(M26), cash)],
+        )
+    };
+    let on_commit_and_seat = |played: &Match,
+                              action: &str|
+     -> (Vec<String>, Option<cuba_libre_unfolded::ExchangedCash>) {
+        let seen = played.now();
+        let choice = offered(played, action);
+        let choice_items: Vec<String> = choice
+            .on_commit()
+            .iter()
+            .map(|item| item.text.clone())
+            .collect();
+        let seat = View::of(seen, vec![], &[], M26, [Player::Human; 4]);
+        let offer = seat
+            .choices
+            .iter()
+            .find(|offer| offer.id == choice.id)
+            .unwrap_or_else(|| panic!("26July seat offer missing for {action}"));
+        let seat_items: Vec<String> = offer
+            .preview
+            .as_ref()
+            .map(|preview| {
+                preview
+                    .on_commit
+                    .iter()
+                    .map(|item| item.text.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            seat_items, choice_items,
+            "seat offer ON COMMIT must match Choice::on_commit() for {action}"
+        );
+        let exchanged = choice
+            .preview
+            .as_ref()
+            .and_then(|preview| preview.exchanged_cash.clone());
+        (choice_items, exchanged)
+    };
+    fn cash_available_lines(items: &[String]) -> Vec<&str> {
+        items
+            .iter()
+            .map(String::as_str)
+            .filter(|text| text.starts_with("Cash Available "))
+            .collect()
+    }
+    let police_dest = CashDestination::Holder(CashPlacement {
+        space: "sierra-maestra".into(),
+        faction: Government,
+        kind: Police,
+        state: Ordinary,
+        holder: None,
+    });
+    let launder_line = "Launder · Sierra Maestra: 1 Cash leaves 26July's Guerrilla for Available";
+    let dir = tempfile::tempdir().unwrap();
+
+    // Repro 1: 2 Cash on returned holder -> 1 pays Launder, 1 returns to Available (2 -> 4).
+    let repro1_start = sierra_start(false, 2);
+    let mut repro1 = playing(repro1_start.clone());
+    let repro1_prefix = [
+        "rally",
+        "paid-rally:oriente:place:1",
+        "launder",
+        "rally",
+        "paid-rally:sierra-maestra:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:available",
+    ];
+    repro1.play(&repro1_prefix);
+    let (items, exchanged) = on_commit_and_seat(&repro1, "paid-rally:exchange:commit");
+    assert!(items.iter().any(|text| text == launder_line), "{items:?}");
+    assert!(
+        items
+            .iter()
+            .any(|text| text == "Sierra Maestra: 1 Cash goes back to Available"),
+        "{items:?}"
+    );
+    assert_eq!(
+        cash_available_lines(&items),
+        ["Cash Available 2 → 4"],
+        "{items:?}"
+    );
+    let exchanged = exchanged.expect("Rally grid exchanged_cash preserved");
+    assert_eq!(exchanged.holders, [(1, CashDestination::Available)]);
+    assert_eq!(exchanged.available, [2, 4]);
+
+    // Going Back before the free Operation's first effect keeps both Cash markers on the holder.
+    let mut back = repro1.clone();
+    back.play(&["paid-rally:exchange:cancel", "back-to-choice"]);
+    assert_eq!(
+        held_in(&back, "sierra-maestra"),
+        [(M26, Guerrilla, Underground, 2)]
+    );
+    assert_eq!(back.now().cash_available, 2);
+    back.play(&["launder:back"]);
+    assert_eq!(
+        held_in(&back, "sierra-maestra"),
+        [(M26, Guerrilla, Underground, 2)]
+    );
+    assert_eq!(back.now().cash_available, 2);
+    assert_cash_clean(back.now());
+
+    // Committing and reopening via same-build exact replay (ADR 0003).
+    let path1 = dir.path().join("repro1.json");
+    let mut session1 = Session::create_from(&path1, repro1_start).unwrap();
+    for action in repro1_prefix.iter().chain(&["paid-rally:exchange:commit"]) {
+        act(&mut session1, action);
+    }
+    assert_eq!(session1.observe().cash_available, 4);
+    let reopened1 = Session::open(&path1, None).unwrap();
+    assert_eq!(reopened1.observe().cash_available, 4);
+    assert_eq!(reopened1.observe().spaces, session1.observe().spaces);
+    assert_cash_clean(&reopened1.observe());
+
+    // Repro 2: 2 Cash on returned holder -> 1 pays Launder, 1 goes to Government Police (2 -> 3).
+    let repro2_start = sierra_start(true, 2);
+    let mut repro2 = playing(repro2_start.clone());
+    let repro2_prefix = [
+        "rally",
+        "paid-rally:oriente:place:1",
+        "launder",
+        "rally",
+        "paid-rally:sierra-maestra:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:government:police",
+    ];
+    repro2.play(&repro2_prefix);
+    let (items, exchanged) = on_commit_and_seat(&repro2, "paid-rally:exchange:commit");
+    assert!(items.iter().any(|text| text == launder_line), "{items:?}");
+    assert!(
+        items.iter().any(|text| text
+            == "Sierra Maestra: 1 Cash goes under Government's Police, Government owns it"),
+        "{items:?}"
+    );
+    assert_eq!(
+        cash_available_lines(&items),
+        ["Cash Available 2 → 3"],
+        "{items:?}"
+    );
+    let exchanged = exchanged.expect("Rally grid exchanged_cash preserved");
+    assert_eq!(exchanged.holders, [(1, police_dest.clone())]);
+    assert_eq!(exchanged.available, [2, 3]);
+
+    let path2 = dir.path().join("repro2.json");
+    let mut session2 = Session::create_from(&path2, repro2_start).unwrap();
+    for action in repro2_prefix.iter().chain(&["paid-rally:exchange:commit"]) {
+        act(&mut session2, action);
+    }
+    assert_eq!(session2.observe().cash_available, 3);
+    let reopened2 = Session::open(&path2, None).unwrap();
+    assert_eq!(reopened2.observe().cash_available, 3);
+    assert_eq!(reopened2.observe().spaces, session2.observe().spaces);
+    let sm_cash: Vec<_> = reopened2
+        .observe()
+        .spaces
+        .iter()
+        .find(|s| s.id == "sierra-maestra")
+        .unwrap()
+        .cash
+        .iter()
+        .map(|h| (h.faction, h.kind, h.state, h.cash))
+        .collect();
+    assert_eq!(sm_cash, [(Government, Police, Ordinary, 1)]);
+    assert_cash_clean(&reopened2.observe());
+
+    // Comparison 1: ordinary Rally Base exchange returning 1 Cash to Available (3 -> 4).
+    let mut ordinary_avail = playing(sierra_start(false, 1));
+    ordinary_avail.play(&[
+        "rally",
+        "paid-rally:sierra-maestra:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:available",
+    ]);
+    let (items, exchanged) = on_commit_and_seat(&ordinary_avail, "paid-rally:exchange:commit");
+    assert!(
+        !items.iter().any(|text| text.starts_with("Launder")),
+        "{items:?}"
+    );
+    assert!(
+        items
+            .iter()
+            .any(|text| text == "Sierra Maestra: 1 Cash goes back to Available"),
+        "{items:?}"
+    );
+    assert_eq!(
+        cash_available_lines(&items),
+        ["Cash Available 3 → 4"],
+        "{items:?}"
+    );
+    let exchanged = exchanged.expect("ordinary exchange keeps Rally grid data");
+    assert_eq!(exchanged.holders, [(1, CashDestination::Available)]);
+    assert_eq!(exchanged.available, [3, 4]);
+
+    // Comparison 2: free Rally Base exchange spending its sole Cash marker for Launder (3 -> 4).
+    let mut free_sole = playing(sierra_start(false, 1));
+    free_sole.play(&["rally", "paid-rally:oriente:place:1", "launder", "rally"]);
+    let (items, exchanged) = on_commit_and_seat(&free_sole, "paid-rally:sierra-maestra:base:2");
+    assert!(items.iter().any(|text| text == launder_line), "{items:?}");
+    assert_eq!(
+        cash_available_lines(&items),
+        ["Cash Available 3 → 4"],
+        "{items:?}"
+    );
+    assert!(exchanged.is_none());
+
+    // Comparison 3: ordinary Rally Base exchange passing 1 Cash to Government Police (no balance change).
+    let mut ordinary_police = playing(sierra_start(true, 1));
+    ordinary_police.play(&[
+        "rally",
+        "paid-rally:sierra-maestra:base:2:holders:underground:1",
+        "paid-rally:exchange:cash:1:government:police",
+    ]);
+    let (items, exchanged) = on_commit_and_seat(&ordinary_police, "paid-rally:exchange:commit");
+    assert!(
+        !items.iter().any(|text| text.starts_with("Launder")),
+        "{items:?}"
+    );
+    assert!(
+        items.iter().any(|text| text
+            == "Sierra Maestra: 1 Cash goes under Government's Police, Government owns it"),
+        "{items:?}"
+    );
+    assert_eq!(
+        cash_available_lines(&items),
+        Vec::<&str>::new(),
+        "{items:?}"
+    );
+    let exchanged = exchanged.expect("ordinary Police exchange keeps Rally grid data");
+    assert_eq!(exchanged.holders, [(1, police_dest)]);
+    assert_eq!(exchanged.available, [3, 3]);
 }

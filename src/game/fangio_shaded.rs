@@ -722,25 +722,19 @@ impl Game {
 
     /// Cash placement items added to `fangio:shaded:commit`'s ON COMMIT list (matching
     /// Profit's exact wording so the result-list oracle verifies every Cash change).
-    pub(in crate::game) fn fangio_shaded_cash_items(&self, after: &Game) -> Vec<ResultItem> {
+    /// `Game::on_commit` appends the combined Cash Available balance change once.
+    pub(in crate::game) fn fangio_shaded_cash_items(&self) -> Vec<ResultItem> {
         let Some(event) = self.fangio_shaded.as_ref().filter(|e| !e.committed) else {
             return vec![];
         };
-        let mut items: Vec<ResultItem> = event
+        event
             .selections
             .iter()
             .filter_map(|effect| match effect {
                 ShadedEffect::PlaceCash(p) => Some(self.held_cash_item(p)),
                 ShadedEffect::OpenCasino { .. } => None,
             })
-            .collect();
-        if after.cash_available() != self.cash_available() {
-            items.push(results::cash_available_item(
-                self.cash_available(),
-                after.cash_available(),
-            ));
-        }
-        items
+            .collect()
     }
 
     /// Preview notes for `fangio:shaded:commit`: each effect's sentence, Cash Available,

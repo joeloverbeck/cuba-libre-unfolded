@@ -723,8 +723,32 @@ fn a_police_cubes_marker_leaves_the_cash_of_the_troops_that_sweep() {
             "sweep:origin:havana",
             "sweep:quantity:troops:cash:1:add",
             "sweep:plan-move",
-            "sweep:commit",
         ]);
+        let items: Vec<&str> = offered(&played, "sweep:commit")
+            .on_commit()
+            .iter()
+            .map(|item| item.text.as_str())
+            .collect();
+        assert!(
+            items.contains(&"Launder · Havana: 1 Cash leaves Government's Police for Available"),
+            "{troops} Troops: {items:?}"
+        );
+        let moved = items
+            .iter()
+            .find(|text| text.starts_with("Move Havana → La Habana"))
+            .unwrap_or_else(|| panic!("{troops} Troops: no move in {items:?}"));
+        assert!(moved.contains("Cash"), "{troops} Troops: {moved}");
+        let available: Vec<&str> = items
+            .iter()
+            .copied()
+            .filter(|text| text.starts_with("Cash Available "))
+            .collect();
+        assert_eq!(
+            available,
+            ["Cash Available 2 → 3"],
+            "{troops} Troops: {items:?}"
+        );
+        played.play(&["sweep:commit"]);
         assert_eq!(
             held_in(&played, "la-habana"),
             [(Government, Troops, Ordinary, 1)],
@@ -780,9 +804,26 @@ fn a_commit_that_moves_the_marked_piece_draws_it_without_the_marker() {
     ];
     for (operation, steps) in [("Sweep", &sweep[..]), ("Garrison", &garrison)] {
         let items = listed(steps);
+        assert!(
+            items
+                .iter()
+                .any(|text| text
+                    == "Launder · Havana: 1 Cash leaves Government's Troops for Available"),
+            "{operation}: {items:?}"
+        );
         let moved = items.iter().find(|text| text.starts_with("Move Havana →"));
         let moved = moved.unwrap_or_else(|| panic!("{operation}: no move in {items:?}"));
         assert!(!moved.contains("Cash"), "{operation}: {moved}");
+        let available: Vec<&str> = items
+            .iter()
+            .map(String::as_str)
+            .filter(|text| text.starts_with("Cash Available "))
+            .collect();
+        assert_eq!(
+            available,
+            ["Cash Available 3 → 4"],
+            "{operation}: {items:?}"
+        );
     }
 }
 

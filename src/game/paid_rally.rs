@@ -2392,7 +2392,7 @@ pub(crate) mod tests {
         let mut committed = game.clone();
         committed.apply(EXCHANGE_COMMIT).unwrap();
         let items: Vec<String> = game
-            .exchange_cash_items(&committed, EXCHANGE_COMMIT)
+            .exchange_cash_items(EXCHANGE_COMMIT)
             .into_iter()
             .map(|item| item.text)
             .collect();
@@ -2429,10 +2429,7 @@ pub(crate) mod tests {
         assert_eq!(game.exchange_refusal(EXCHANGE_COMMIT), Some(marked));
         // The second slot walks only the first, still-valid destination.
         assert!(submit(&game, "paid-rally:exchange:cash:2:directorio:active:2").is_ok());
-        assert!(
-            game.exchange_cash_items(&committed, EXCHANGE_COMMIT)
-                .is_empty()
-        );
+        assert!(game.exchange_cash_items(EXCHANGE_COMMIT).is_empty());
 
         // A Voluntary removal of an Active holder marks the first slot's Active
         // recipient while the second slot is unassigned.

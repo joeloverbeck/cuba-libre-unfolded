@@ -879,40 +879,40 @@ impl Game {
         vec![]
     }
 
-    /// The Cash that an exchange's commit moves, holder by holder, and where each goes
-    /// (R 4.5.2).
-    pub(super) fn exchanged_cash(&self, after: &Game, action: &str) -> Option<ExchangedCash> {
+    /// Each returned holder's Cash and chosen destination for an exchange's commit (R 4.5.2).
+    fn exchanged_holders(&self, action: &str) -> Option<(&str, Vec<(u8, CashDestination)>)> {
         if ExchangeStep::parse(action)? != ExchangeStep::Commit {
             return None;
         }
         let pending = self.pending_exchange()?;
         let walk = self.validate_pending_commit(pending).ok()?;
         let to = pending.holders.iter().map(|holder| &holder.destination);
+        let holders = (walk.cash.into_iter().zip(to))
+            .filter_map(|(cash, to)| Some((cash, to.clone()?)))
+            .collect();
+        Some((&pending.space, holders))
+    }
+
+    /// The Cash that an exchange's commit moves, holder by holder, and where each goes
+    /// (R 4.5.2).
+    pub(super) fn exchanged_cash(&self, after: &Game, action: &str) -> Option<ExchangedCash> {
+        let (_, holders) = self.exchanged_holders(action)?;
         Some(ExchangedCash {
-            holders: (walk.cash.into_iter().zip(to))
-                .filter_map(|(cash, to)| Some((cash, to.clone()?)))
-                .collect(),
+            holders,
             available: [self.cash_available(), after.cash_available()],
         })
     }
 
-    /// Cash movement ON COMMIT items for an exchange's commit (spec #353, R 4.5.2).
-    pub(super) fn exchange_cash_items(&self, after: &Game, action: &str) -> Vec<ResultItem> {
-        let Some(pending) = self.pending_exchange() else {
+    /// Per-holder Cash movement ON COMMIT items for an exchange's commit (spec #353,
+    /// R 4.5.2). `Game::on_commit` appends the combined Cash Available balance change once.
+    pub(super) fn exchange_cash_items(&self, action: &str) -> Vec<ResultItem> {
+        let Some((space, holders)) = self.exchanged_holders(action) else {
             return vec![];
         };
-        let Some(moved) = self.exchanged_cash(after, action) else {
-            return vec![];
-        };
-        let name = &self.space_named(&pending.space).name;
-        let mut items: Vec<ResultItem> = (moved.holders.iter())
+        let name = &self.space_named(space).name;
+        (holders.iter())
             .map(|(cash, to)| results::cash_item(name, *cash, to))
-            .collect();
-        let [from, to] = moved.available;
-        if from != to {
-            items.push(results::cash_available_item(from, to));
-        }
-        items
+            .collect()
     }
 
     /// Rule notes for the Cash that an exchange's commit moves (R 4.5.2).
