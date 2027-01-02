@@ -11,14 +11,16 @@ The app opens a new game: the printed Standard Deployment, with a deck that a ne
 - **2nd Eligible after the Event:** Pass or an Operation, with a Special Activity if desired, recorded in the Operation after the Event box.
 - **After a Pass,** the next Eligible faction has the same choices. Each Pass earns its own income (+3 Resources for Government, +1 for the others, capped at 49; R 1.8, 2.3.3) and keeps the faction Eligible.
 
-**What this build plays in every role, on every card of the deck:**
+**Operations and Special Activities on every card**
 
 | Faction | Operations | Special Activities |
 | --- | --- | --- |
-| Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations), and [Launder](#launder) instead of one |
-| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush), [Kidnap](#kidnap), and [Launder](#launder) instead of one |
-| Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), [Assassinate](#terror), and [Launder](#launder) instead of one |
-| Syndicate | [Rally](#syndicates-rally), [March](#march), [Terror](#terror), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe), and [Launder](#launder) instead of one |
+| Government | [Train](#governments-train), [Garrison](#governments-garrison), [Sweep](#governments-sweep), [Assault](#governments-assault) | [Transport](#transport-with-governments-operations), [Air Strike](#air-strike-with-governments-operations), [Reprisal](#reprisal-with-governments-operations) |
+| 26July | [Rally](#26julys-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Infiltrate](#infiltrate-with-rally-or-march), [Ambush](#attack-and-ambush), [Kidnap](#kidnap) |
+| Directorio | [Rally](#directorios-rally), [March](#march), [Attack](#attack-and-ambush), [Terror](#terror) | [Subvert](#subvert-with-directorios-rally-or-march), [Ambush](#attack-and-ambush), [Assassinate](#terror) |
+| Syndicate | [Rally](#syndicates-rally), [March](#march), [Terror](#terror), [Construct](#syndicates-construct) | [Profit](#syndicates-profit), [Muscle](#syndicates-muscle), [Bribe](#syndicates-bribe) |
+
+All four factions can [Launder](#launder) during a paid Operation without a Special Activity, even a Limited Operation. Choose it before finishing the Operation.
 
 Resource transfers and voluntary removals are open while a faction executes, Syndicate's Casino management included. These Events are playable wherever a faction may take the Event: both texts of *Alberto Bayo* (card 17), whose shaded text keeps 26July Ineligible through the next card, even if 26July Passed; the [*Sierra Maestra Manifesto*](#sierra-maestra-manifestos-event) (card 19), which keeps the faction that executes it Eligible; the shaded text of [*The Twelve*](#the-twelves-shaded-event) (card 20); and both texts of [*Fangio*](#fangios-event) (card 21).
 
@@ -311,7 +313,7 @@ In every open Operation, the decision panel groups **Special Activity** and **La
 4. The Cash returns to Available with the free Operation's first effect. Until then **Back to Launder**, then **Back to** the first Operation, leave the Cash where it is ([local policy](local-rule-policies.md#launder-before-its-first-effect)). What was paid stays paid. While the marker is chosen and still on the map, no Cash in its space can be transferred and **Remove own pieces** / **Manage own pieces** waits.
 5. Finish the free Operation. The first one goes on where it stopped: what it resolved stays, and what is left—including any planned March moves whose origin or Cash changed—is worked out again from the new board.
 
-Launder is used once on a card, and the Operation then takes no Special Activity. The record on the track is the first Operation's alone. While Launder is closed, its card says why.
+Each faction can benefit from Launder once per card. Spending a marker for another faction leaves your own Launder available. Once you Launder, you can’t add a Special Activity to that Operation. The record on the track is the first Operation's alone. While Launder is closed, its card says why.
 
 ## Syndicate's Construct
 
