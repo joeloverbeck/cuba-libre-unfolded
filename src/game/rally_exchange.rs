@@ -896,7 +896,8 @@ impl Game {
         })
     }
 
-    /// Cash movement ON COMMIT items for an exchange's commit (spec #353, R 4.5.2).
+    /// Per-holder Cash movement ON COMMIT items for an exchange's commit (spec #353,
+    /// R 4.5.2). `Game::on_commit` appends the combined Cash Available balance change once.
     pub(super) fn exchange_cash_items(&self, after: &Game, action: &str) -> Vec<ResultItem> {
         let Some(pending) = self.pending_exchange() else {
             return vec![];
@@ -905,14 +906,9 @@ impl Game {
             return vec![];
         };
         let name = &self.space_named(&pending.space).name;
-        let mut items: Vec<ResultItem> = (moved.holders.iter())
+        (moved.holders.iter())
             .map(|(cash, to)| results::cash_item(name, *cash, to))
-            .collect();
-        let [from, to] = moved.available;
-        if from != to {
-            items.push(results::cash_available_item(from, to));
-        }
-        items
+            .collect()
     }
 
     /// Rule notes for the Cash that an exchange's commit moves (R 4.5.2).

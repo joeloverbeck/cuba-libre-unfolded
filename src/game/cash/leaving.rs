@@ -443,13 +443,9 @@ impl Game {
     }
 
     /// What a holder's return does with its Cash, one effect per item (spec #353):
-    /// where the Cash goes and who then owns it, or that it goes back to Available and
-    /// the Cash Available.
-    pub(in crate::game) fn holder_return_items(
-        &self,
-        after: &Game,
-        action: &str,
-    ) -> Vec<ResultItem> {
+    /// where the Cash goes and who then owns it, or that it goes back to Available.
+    /// `Game::on_commit` appends the combined Cash Available balance change once.
+    pub(in crate::game) fn holder_return_items(&self, action: &str) -> Vec<ResultItem> {
         let Some(executor) = self.executing() else {
             return vec![];
         };
@@ -460,12 +456,7 @@ impl Game {
             return vec![];
         };
         let name = &self.spaces[taken.space].name;
-        let mut items = vec![results::cash_item(name, taken.cash, destination)];
-        if *destination == CashDestination::Available {
-            let [from, to] = [self.cash_available(), after.cash_available()];
-            items.push(results::cash_available_item(from, to));
-        }
-        items
+        vec![results::cash_item(name, taken.cash, destination)]
     }
 
     /// What a holder's return notes besides its items: the rule that moves the Cash,

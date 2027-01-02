@@ -14,7 +14,9 @@ use super::{
     session::act,
 };
 use cuba_libre_unfolded::{
-    CardActionKind, Faction, Game, Kind, LaunderPhase, Operation, Start, State, save::Session,
+    CardActionKind, Faction, Game, Kind, LaunderPhase, Operation, Start, State,
+    faction_seats::{Player, View},
+    save::Session,
 };
 
 use Faction::*;
@@ -708,8 +710,28 @@ fn the_asked_factions_marker_leaves_the_cash_of_moving_cubes() {
         "garrison:destination:havana",
         "garrison:quantity:troops:cash:1:add",
         "garrison:plan-move",
-        "garrison:commit-moves",
     ]);
+    let items: Vec<&str> = offered(&played, "garrison:commit-moves")
+        .on_commit()
+        .iter()
+        .map(|item| item.text.as_str())
+        .collect();
+    assert!(
+        items.contains(&"Launder · La Habana: 1 Cash leaves Directorio's Guerrilla for Available"),
+        "{items:?}"
+    );
+    let moved = items
+        .iter()
+        .find(|text| text.starts_with("Move La Habana → Havana"))
+        .unwrap_or_else(|| panic!("no Garrison move in {items:?}"));
+    assert!(moved.contains("Cash"), "{moved}");
+    let available: Vec<&str> = items
+        .iter()
+        .copied()
+        .filter(|text| text.starts_with("Cash Available "))
+        .collect();
+    assert_eq!(available, ["Cash Available 2 → 3"], "{items:?}");
+    played.play(&["garrison:commit-moves"]);
     assert_eq!(held_in(&played, "la-habana"), []);
     assert_eq!(
         held_in(&played, "havana"),
@@ -717,6 +739,90 @@ fn the_asked_factions_marker_leaves_the_cash_of_moving_cubes() {
     );
     assert_eq!(played.now().cash_available, 3);
     assert_cash_clean(played.now());
+}
+
+/// #919: when Directorio spends its own marker to pay for 26July's free Rally Base exchange,
+/// ON COMMIT keeps Directorio's Launder payment and 26July's exchange Cash movement distinct
+/// and lists the combined Cash Available balance change once in choice and seat previews.
+#[test]
+fn an_asked_factions_payment_for_a_free_rally_base_exchange_shows_cash_available_once() {
+    for (police, dest_action, exchange_line, expected_available, final_available) in [
+        (
+            false,
+            "paid-rally:exchange:cash:1:available",
+            "Sierra Maestra: 1 Cash goes back to Available",
+            "Cash Available 2 → 4",
+            4,
+        ),
+        (
+            true,
+            "paid-rally:exchange:cash:1:government:police",
+            "Sierra Maestra: 1 Cash goes under Government's Police, Government owns it",
+            "Cash Available 2 → 3",
+            3,
+        ),
+    ] {
+        let mut sm_pieces = vec![(M26, Guerrilla, Underground, 2)];
+        if police {
+            sm_pieces.push((Government, Police, Ordinary, 1));
+        }
+        let mut start = card_17(&[
+            ("oriente", 0, &[(Directorio, Guerrilla, Underground, 1)]),
+            ("sierra-maestra", -1, &sm_pieces),
+        ]);
+        start = holding(start, "oriente", &[(ug(Directorio), 1)]);
+        start = holding(start, "sierra-maestra", &[(ug(M26), 1)]);
+        let mut played = playing(start);
+        played.play(&[
+            "rally",
+            "paid-rally:oriente:place:1",
+            "launder",
+            "launder:ask:directorio",
+            "launder:cash:oriente:directorio:underground:1",
+            "rally",
+            "paid-rally:sierra-maestra:base:2:holders:underground:1",
+            dest_action,
+        ]);
+        let choice = offered(&played, "paid-rally:exchange:commit");
+        let items: Vec<&str> = choice
+            .on_commit()
+            .iter()
+            .map(|item| item.text.as_str())
+            .collect();
+        let seat = View::of(played.now(), vec![], &[], M26, [Player::Human; 4]);
+        let offer = seat
+            .choices
+            .iter()
+            .find(|offer| offer.id == choice.id)
+            .expect("26July seat offer for exchange commit");
+        let seat_items: Vec<&str> = offer
+            .preview
+            .as_ref()
+            .map(|preview| {
+                preview
+                    .on_commit
+                    .iter()
+                    .map(|item| item.text.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(seat_items, items);
+        assert!(
+            items
+                .contains(&"Launder · Oriente: 1 Cash leaves Directorio's Guerrilla for Available"),
+            "{items:?}"
+        );
+        assert!(items.contains(&exchange_line), "{items:?}");
+        let available: Vec<&str> = items
+            .iter()
+            .copied()
+            .filter(|text| text.starts_with("Cash Available "))
+            .collect();
+        assert_eq!(available, [expected_available], "{items:?}");
+        played.play(&["paid-rally:exchange:commit"]);
+        assert_eq!(played.now().cash_available, final_available);
+        assert_cash_clean(played.now());
+    }
 }
 
 /// A March that has paid and planned its groups waits below the free Rally. Directorio's marker

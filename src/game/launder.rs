@@ -208,6 +208,15 @@ impl Operations {
         }
     }
 
+    /// The marker of a Launder that its free Operation has already spent.
+    fn spent_cash(&self) -> Option<&LaunderedCash> {
+        let interrupted = self.waiting().or(self.current())?;
+        match interrupted.launder()? {
+            Launder::Spent(cash) => Some(cash),
+            Launder::ChoosingCash | Launder::Asking(_) | Launder::Chosen(_) => None,
+        }
+    }
+
     /// The faction that is asked to spend its Cash for an open Launder.
     pub(super) fn asked_for_cash(&self) -> Option<Faction> {
         match self.open_launder()? {
@@ -998,8 +1007,9 @@ impl Game {
         Ok(())
     }
 
-    /// Removes the chosen marker to Available, with the free Operation's first effect.
-    fn spend_laundered_cash(&mut self) {
+    /// Removes the chosen marker to Available, with the free Operation's first effect, and
+    /// returns it.
+    fn spend_laundered_cash(&mut self) -> LaunderedCash {
         let interrupted = self.operations.waiting().expect("a Launder interrupts one");
         let Some(Launder::Chosen(cash)) = interrupted.launder().cloned() else {
             unreachable!("the free Operation has had no effect yet")
@@ -1031,29 +1041,24 @@ impl Game {
             }
         }
         let interrupted = self.operations.waiting_mut().expect("a waiting Operation");
-        interrupted.spend_launder(cash, progress);
+        interrupted.spend_launder(cash.clone(), progress);
+        cash
     }
 
-    /// The position as the free Operation's first effect finds it, without the marker.
-    pub(super) fn with_laundered_cash_spent(&self) -> Self {
-        let mut spent = self.clone();
-        spent.spend_laundered_cash();
-        spent
-    }
-
-    /// What the free Operation's first effect says of the marker that leaves with it, as ON
-    /// COMMIT items.
-    pub(super) fn launder_items(&self, after: &Game) -> Vec<ResultItem> {
-        let (Some(cash), None) = (
-            self.operations.unspent_cash(),
-            after.operations.unspent_cash(),
-        ) else {
-            return vec![];
-        };
-        if !self.operations.laundered() {
-            return vec![];
+    /// When `self` to `after` is the free Operation's first effect and spends the chosen
+    /// marker, returns the position without that marker (for movement previews) and its
+    /// ON COMMIT item (R 2.3.6).
+    pub(super) fn launder_payment(&self, after: &Game) -> Option<(Game, ResultItem)> {
+        if !self.operations.laundered()
+            || self.operations.unspent_cash().is_none()
+            || after.operations.spent_cash().is_none()
+        {
+            return None;
         }
-        vec![cash.item(&self.space_named(&cash.from.space).name)]
+        let mut spent = self.clone();
+        let cash = spent.spend_laundered_cash();
+        let item = cash.item(&self.space_named(&cash.from.space).name);
+        Some((spent, item))
     }
 
     /// Checks what is left of the Operation that a Launder interrupts against the board that the

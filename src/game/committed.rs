@@ -345,7 +345,8 @@ impl Game {
     }
 
     /// Where the Cash of the pieces that a commit removes goes, as ON COMMIT items: what `after`
-    /// has recorded besides this position, and the Cash Available if any returned there.
+    /// has recorded besides this position. `Game::on_commit` appends the combined Cash Available
+    /// balance change once.
     pub(super) fn removed_cash_items(&self, after: &Game) -> Vec<ResultItem> {
         let mut went = after.removed_cash();
         for before in self.removed_cash() {
@@ -353,13 +354,7 @@ impl Game {
                 went.remove(at);
             }
         }
-        let mut items: Vec<ResultItem> = went.iter().map(CashDisposition::done).collect();
-        let returned = |item: &CashDisposition| item.destination == CashDestination::Available;
-        if went.iter().any(returned) || !self.launder_items(after).is_empty() {
-            let [from, to] = [self.cash_available(), after.cash_available()];
-            items.push(results::cash_available_item(from, to));
-        }
-        items
+        went.iter().map(CashDisposition::done).collect()
     }
 
     /// The steps of the card's newest Operation, open or finished. While a Launder's free one is

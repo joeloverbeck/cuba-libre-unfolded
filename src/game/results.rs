@@ -167,11 +167,13 @@ impl Game {
 
     /// What committing a previewed step does, the one ON COMMIT list in the rules
     /// authority's words (spec #353), one effect per item. Profit's commit lists its
-    /// selection's outcome and that Profit is then used. Every other step lists its
-    /// computed changes (`Game::preview_items`), the box recorded, the Eligibility the
-    /// commit settles, and the restriction an Event that ends the card records (card 17's
-    /// shaded text). The panels, the briefings, the space and piece popovers and the seats
-    /// all read this list (`Preview::on_commit`).
+    /// selection's outcome and that Profit is then used. Every other step lists any
+    /// Launder payment, its computed changes (`Game::preview_items`), movement and
+    /// Cash-effect items, the combined Cash Available balance change once when Cash
+    /// Available changes, the box recorded, the Eligibility the commit settles, and
+    /// the restriction an Event that ends the card records (card 17's shaded text).
+    /// The panels, the briefings, the space and piece popovers and the seats all read
+    /// this list (`Preview::on_commit`).
     pub(super) fn on_commit(
         &self,
         after: &Game,
@@ -181,9 +183,12 @@ impl Game {
         if action == construct::PROFIT_COMMIT {
             return self.profit_commit_items();
         }
-        let mut items = self.launder_items(after);
+        let mut items = Vec::new();
         // The marker of a Launder leaves before the cubes move.
-        let spent = (!items.is_empty()).then(|| self.with_laundered_cash_spent());
+        let spent = self.launder_payment(after).map(|(spent, item)| {
+            items.push(item);
+            spent
+        });
         let moving = spent.as_ref().unwrap_or(self);
         items.extend(self.preview_items(moving, after, action, preview));
         items.extend(self.cash_transfer_items(action));
@@ -191,7 +196,11 @@ impl Game {
         items.extend(moving.sweep_commit_items(action));
         items.extend(self.removed_cash_items(after));
         if action == fangio_shaded::COMMIT {
-            items.extend(self.fangio_shaded_cash_items(after));
+            items.extend(self.fangio_shaded_cash_items());
+        }
+        let [from, to] = [self.cash_available(), after.cash_available()];
+        if from != to {
+            items.push(cash_available_item(from, to));
         }
         if let Some(record) = preview.records {
             items.push(record_item(record));
@@ -439,7 +448,7 @@ pub(super) fn cash_item(space: &str, cash: u8, to: &CashDestination) -> ResultIt
 }
 
 /// The Cash Available that a commit changes: "Cash Available 4 → 3".
-pub(super) fn cash_available_item(from: u8, to: u8) -> ResultItem {
+fn cash_available_item(from: u8, to: u8) -> ResultItem {
     ResultItem::new(format!("Cash Available {from} → {to}"))
 }
 
@@ -662,7 +671,7 @@ impl Game {
         }));
         items.extend(told.into_iter().map(ResultItem::new));
         items.extend(preview.standings.iter().map(StandingChange::item));
-        items.extend(self.holder_return_items(after, action));
+        items.extend(self.holder_return_items(action));
         items.extend(self.exchange_cash_items(after, action));
         items.extend(self.train_base_cash_items(after, action));
         items
