@@ -5,7 +5,7 @@ Three alternatives and two merges for [#924](https://github.com/joeloverbeck/cub
 | Alternative | The switch | How Changes is laid out | From a request to the results so far | A Pass |
 |---|---|---|---|---|
 | A · Tabs | Two paper tabs on the list's top edge | By subject: Resources, victory, spaces, Control, Available Forces, marker supply, next card | Tabs on the request's window lift it off the table, and **REQUEST** or **Back to the request** returns | One tab |
-| B · Folding headings | Two headings, one of them open | A ledger: a row for each faction, then each space, then the supply | None is needed: the request stands in the panel under the results | One heading |
+| B · Folding headings | Two headings, one of them open | A ledger: a row for each faction, then each space, then pieces and markers | None is needed: the request stands in the panel under the results | One heading |
 | C · Turned like pages | A red control beside the heading | A running account: each step and what it moved, then the sums | The panel stays bright beside the window, and **See the map** puts the window aside | No control |
 
 The switch, the layout of Changes and the request can be chosen apart.
@@ -85,18 +85,22 @@ The two ways back can be swapped.
 
 - **Support and Opposition** are drawn on the scale of the map's tags, from red (Active Opposition) to blue (Active Support). The full cell is where the space stands now, and the outlined one is where it stood.
 - **Two factions in one row** have a thin upright line between them.
-- **A cause** stands beside each change of Resources, victory or Eligibility. In D the other rows name one only where something beside the Operation caused them, such as Air Strike.
-- **A Pass** keeps the plain heading DONE, since one tab alone would promise another.
-- **Nothing is dimmed.** The window has a shadow of its own, as [its accepted design](../../atlas/TRANSFER.md) drew it and the game never did. The rest of the table can be read, and no move can be made there while the request waits. The seat cards work as always, and so do the panel's tabs and pages. The player composes their own request in the same window, so it would lose the dimming there too.
+- **A cause** stands in E's step headings. In D it stands beside each change of Resources, victory or Eligibility, and the other rows name one only where something beside the Operation caused them, such as Air Strike.
+- **An action whose DONE tells everything,** such as the Pass drawn here, keeps the plain heading DONE, since one tab alone would promise another.
+- **Nothing is dimmed.** The window has a shadow of its own, as [its accepted design](../../atlas/TRANSFER.md) drew it and the game never did. The rest of the table can be read, and no move can be made there while the window is open or folded. The seat cards work as always, and so do the panel's tabs and pages. The player composes their own request in the same window, so it would lose the dimming there too.
 - **Looking is not Wait.** It answers nothing and keeps the amount, and Wait keeps its own tab in the top band.
-- **New in the request:** **See the map**, the window's shadow, the undimmed table, and the folded heading with its words. The window is otherwise the game's own.
+- **New in the request:** **See the map**, the window's shadow, the undimmed table, and in D the folded heading with its words. The window is otherwise the game's own.
 
 ## What the build takes from D
 
+The owner chose the drawings. The agent settled these points after the choice, for the tickets that build it:
+
 - **When the tabs appear:** as soon as Changes can tell more than DONE. Syndicate's Pass has them when its Resources move its margin, and the Pass drawn here does not. Before an action has done anything there are none.
 - **Values on the way:** a figure that goes and comes back shows each value, be it Resources or a count of pieces. Where such a row is long, its cause takes a second line.
+- **What a final count would hide,** such as Muscle's counts at each origin and the destination or what each Casino change did, stands under SPACES: the space's name, the piece drawn, then its count or its face before and after.
+- **A shift across Neutral,** such as unshaded Fangio can make, is too long for its row and takes a second line.
 - **Cash transfers during a hold:** a click pins one and the panel's button then names and commits it, as in [its accepted form](../cash-transfers/README.md). After that the button is **Continue** again.
-- **Without the dimming,** whose layer also stops clicks and the camera today, the build itself must keep moves from the map. Tags and the camera work with the window open or folded.
+- **Without the dimming,** whose layer also stops clicks on the table today, the build itself must keep moves from the map. Tags can be read with the window open or folded. The camera rests while the window is open, as today, and works while it is folded.
 
 ## Common to all of them
 
@@ -115,7 +119,7 @@ DONE already tells the steps in order, so Changes serves best by telling what it
 
 The owner chose **D · What changed, and why** on 2027-01-02 ([#924](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/924)), as recommended: "D is very good and clear. I don't have any problem with it. [...] Let's go with D." Of E they said that it "presents the same information in a more confusing way". A, B, C and E are not built.
 
-The review then corrected some words in the drawings. The line on the margin had said that a faction "wins above 0", which is not the rule. Pieces returned to Available Forces no longer stand under SUPPLY, the window again says "Transfer request", and B's folded line for the Assault names victory. D's and E's opinion scale is a little narrower, so that the longest row fits.
+The review then corrected some words in the drawings. The line on the margin had said that a faction "wins above 0", which is not the rule. Pieces returned to Available Forces no longer stand under SUPPLY, the window again says "Transfer request", and B's folded line for the Assault names victory. D's and E's opinion scale is a little narrower, so that a shift from Neutral fits beside the longest name, Camagüey Province.
 
 ## Sources and exports
 
