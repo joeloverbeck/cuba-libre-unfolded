@@ -2435,10 +2435,11 @@ impl Game {
         if self.cash_removal.is_some() {
             return vec![];
         }
-        let rally = self
-            .operations
-            .rally()
-            .filter(|_| self.transfer.is_none() && self.removal.is_none());
+        let rally = self.operations.rally().filter(|_| {
+            self.transfer.is_none()
+                && self.removal.is_none()
+                && self.operations.open_launder().is_none()
+        });
         if !self.selecting_infiltrate()
             && !self.selecting_subvert()
             && !self.selecting_transport()
@@ -2456,7 +2457,10 @@ impl Game {
                     .iter()
                     .filter(|c| c.space() == Some(space.id.as_str()))
                     .collect();
-                let reason = if self.operations.open_launder().is_some() {
+                let reason = if matches!(
+                    self.operations.open_launder(),
+                    Some(launder::Launder::ChoosingCash)
+                ) {
                     let actor = self.laundering_faction().map_or("faction", Faction::name);
                     here.is_empty().then(|| format!("No {actor} Cash here"))
                 } else if self.selecting_infiltrate() {
