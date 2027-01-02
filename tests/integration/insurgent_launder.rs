@@ -2665,21 +2665,22 @@ fn assert_choosing_cash_targets(
 fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting() {
     use cuba_libre_unfolded::{LaunderPhase, targets::space_targets};
 
+    let m26_one_cash = holding(
+        prepared(
+            M26,
+            &[
+                ("sierra-maestra", 0, &[]),
+                ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
+            ],
+        ),
+        "santiago",
+        &[(ug(M26), 1)],
+    );
+
     // 1. 26July ordinary Paid Rally -> direct ChoosingOperation (1 Cash holder in santiago),
     // plus Playing (Free Limited Rally & Free Limited Terror) and transfer/removal controls.
     {
-        let start = holding(
-            prepared(
-                M26,
-                &[
-                    ("sierra-maestra", 0, &[]),
-                    ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
-                ],
-            ),
-            "santiago",
-            &[(ug(M26), 1)],
-        );
-        let mut played = playing(start.clone());
+        let mut played = playing(m26_one_cash.clone());
         played.play(&["rally", "paid-rally:sierra-maestra:place:1", "launder"]);
         assert_choosing_operation_unveiled(&played, M26, "26July ordinary Paid Rally direct");
 
@@ -2717,7 +2718,7 @@ fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting(
         assert!(!free_terror.now().space_reasons.is_empty());
 
         // Transfer and removal pauses inside Paid Rally remain unveiled.
-        let mut paused = playing(start);
+        let mut paused = playing(m26_one_cash.clone());
         paused.play(&["rally", "paid-rally:sierra-maestra:place:1", "transfer"]);
         assert!(paused.now().space_reasons.is_empty());
         assert!(space_targets(paused.now()).is_none());
@@ -2756,18 +2757,7 @@ fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting(
 
     // 3. 26July Paid Rally pay-ahead (`launder:rally:sierra-maestra`) -> ChoosingOperation -> Back.
     {
-        let start = holding(
-            prepared(
-                M26,
-                &[
-                    ("sierra-maestra", 0, &[]),
-                    ("santiago", 0, &[(M26, Guerrilla, Underground, 1)]),
-                ],
-            ),
-            "santiago",
-            &[(ug(M26), 1)],
-        );
-        let mut played = playing(start);
+        let mut played = playing(m26_one_cash);
         played.play(&["rally", "launder:rally:sierra-maestra"]);
         assert_choosing_operation_unveiled(&played, M26, "26July Paid Rally pay-ahead");
         played.play(&["launder:back"]);
@@ -2799,6 +2789,18 @@ fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting(
             "camaguey-province",
             &[(ug(Directorio), 1)],
         );
+        let assert_limited_rally_reasons = |view: &cuba_libre_unfolded::Observation| {
+            assert!(view.choices.iter().all(|c| c.site.is_none()));
+            assert!(space_targets(view).is_some());
+            assert_eq!(
+                space_reason(view, "camaguey-province"),
+                Some("Rally paid here (R 3.1).")
+            );
+            assert_eq!(
+                space_reason(view, "oriente"),
+                Some("Limited Rally: 1 space (R 2.3.5).")
+            );
+        };
         let mut played = playing(start);
         played.play(&[
             "rally",
@@ -2807,17 +2809,7 @@ fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting(
             "directorio:limited-operation",
             "paid-rally:camaguey-province:place:1",
         ]);
-        let before_launder = played.now();
-        assert!(before_launder.choices.iter().all(|c| c.site.is_none()));
-        assert!(space_targets(before_launder).is_some());
-        assert_eq!(
-            space_reason(before_launder, "camaguey-province"),
-            Some("Rally paid here (R 3.1).")
-        );
-        assert_eq!(
-            space_reason(before_launder, "oriente"),
-            Some("Limited Rally: 1 space (R 2.3.5).")
-        );
+        assert_limited_rally_reasons(played.now());
 
         played.play(&["launder"]);
         assert_choosing_operation_unveiled(
@@ -2827,17 +2819,7 @@ fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting(
         );
 
         played.play(&["launder:back"]);
-        let after_back = played.now();
-        assert!(after_back.choices.iter().all(|c| c.site.is_none()));
-        assert!(space_targets(after_back).is_some());
-        assert_eq!(
-            space_reason(after_back, "camaguey-province"),
-            Some("Rally paid here (R 3.1).")
-        );
-        assert_eq!(
-            space_reason(after_back, "oriente"),
-            Some("Limited Rally: 1 space (R 2.3.5).")
-        );
+        assert_limited_rally_reasons(played.now());
     }
 
     // 5. Syndicate Paid Rally (printed R 2.3.6 example) -> ChoosingOperation.
@@ -2850,8 +2832,8 @@ fn paid_rally_launder_choosing_operation_clears_space_reasons_and_map_targeting(
 
 /// #912 controls: all 8 other outer Operations (Terror, March, Attack, Construct, Train,
 /// Garrison, Sweep, Assault) continue to return empty `space_reasons`, `space_targets == None`,
-/// and empty faction-seat `space_reasons` in `ChoosingOperation`, and preserve `"No <Faction>
-/// Cash here"` during `ChoosingCash`.
+/// and empty faction-seat `space_reasons` in `ChoosingOperation`, and Government Assault serves
+/// as the non-Rally `ChoosingCash` (`"No Government Cash here"`) -> `ChoosingOperation` control.
 #[test]
 fn other_outer_operations_keep_choosing_operation_unveiled_and_choosing_cash_reasons() {
     let govt_start = holding(
