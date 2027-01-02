@@ -106,7 +106,7 @@ DONE already tells the steps in order, so Changes serves best by telling what it
 
 ## Selection
 
-Not chosen yet.
+The owner chose **D · What changed, and why** on 2027-01-02 ([#924](https://github.com/joeloverbeck/cuba-libre-unfolded/issues/924)), as recommended: "D is very good and clear. I don't have any problem with it. [...] Let's go with D." Of E they said that it "presents the same information in a more confusing way". A, B, C and E are not built.
 
 ## Sources and exports
 
