@@ -1,18 +1,19 @@
 //! What agents did that the human has not been told yet (#925): which action reports
 //! (`reports`) the human is to be told, and when. How they are told is the caller's.
 //!
-//! An agent's action is told once it is complete, and partway through it when the human
-//! must decide: a giver its Resource transfer, or 26July the free Rally that Directorio's
-//! Event grants it. The human's own action is not told, whoever decides inside it. Each
-//! report starts where the one before it, or the human's own action, ended, so nothing is
-//! told twice. A faction's action is the human's from their first decision for it: what an
-//! agent did with one they took back is told once they hand it over again undecided, or
-//! once agents end the action themselves.
+//! An agent's action is told once it is complete, and partway through it when a decision
+//! inside it is the human's, such as a giver's on a Resource transfer. The human's own
+//! action is not told, whoever decides inside it. Each report starts where the one before
+//! it, or the human's own action, ended, so nothing is told twice. A faction's action is
+//! the human's from their first decision for it: what an agent did with one they took back
+//! is told once they hand it over again undecided, or once agents end the action
+//! themselves.
 //!
 //! None of this is in a save: what led to the position a match opens at is not told.
 use crate::{Choice, Faction, Observation, reports::Report};
 
-/// How far the human has been told of the match, and whose the untold actions are.
+/// How far the human has been told of the match, and whose the untold actions are. A match
+/// opens with [`Untold::from`]; the default only stands in before there is one.
 #[derive(Debug, Default)]
 pub struct Untold {
     /// The revision the last report told, or the human's own action so far, ended at.

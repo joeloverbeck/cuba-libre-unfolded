@@ -945,7 +945,7 @@ fn raul_proclamations_and_reports_separate_speech_results_and_open_decisions() {
             let (owner, ()) = submit(&mut game, action);
             let seen = game.observe();
             reports.record(&seen);
-            told.extend(untold.decided(&seen, owner, |told| reports.since(told), plays));
+            told.extend(untold.decided(&seen, owner, |revision| reports.since(revision), plays));
         }
         (game.observe(), told)
     };
@@ -1485,7 +1485,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
         let told = agent_untold.decided(
             &after,
             Faction::Syndicate,
-            |told| agent_reports.since(told),
+            |revision| agent_reports.since(revision),
             [true, true, true, false],
         );
         let [report] = &told[..] else {
@@ -1507,7 +1507,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_pass_hands_off_to_directorio()
             human_untold.decided(
                 &after,
                 Faction::Syndicate,
-                |told| agent_reports.since(told),
+                |revision| agent_reports.since(revision),
                 [true, true, true, true],
             ),
             []
@@ -1677,7 +1677,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
         let told = agent_untold.decided(
             &after,
             Faction::Syndicate,
-            |told| agent_reports.since(told),
+            |revision| agent_reports.since(revision),
             [true, true, true, false],
         );
         let [report] = &told[..] else {
@@ -1690,7 +1690,7 @@ fn syndicate_pass_on_raul_after_directorio_fangio_rally_settles_card_once() {
             human_untold.decided(
                 &after,
                 Faction::Syndicate,
-                |told| agent_reports.since(told),
+                |revision| agent_reports.since(revision),
                 [true, true, true, true],
             ),
             []
@@ -2039,7 +2039,7 @@ fn raul_limited_construct_opens_places_reopens_and_settles_both_fangio_histories
         let told = untold.decided(
             &settled,
             Faction::Syndicate,
-            |told| agent_reports.since(told),
+            |revision| agent_reports.since(revision),
             [true, true, true, false],
         );
 

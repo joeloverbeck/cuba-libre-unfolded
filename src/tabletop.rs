@@ -1613,10 +1613,13 @@ fn submit(
         ui.piece_flips = flips;
     }
     let played = ui.played();
-    let untold = ui
-        .untold
-        .decided(&after, owner, |told| session.reports_since(told), played);
-    ui.editions.print(after.current_card, untold);
+    let reports = ui.untold.decided(
+        &after,
+        owner,
+        |revision| session.reports_since(revision),
+        played,
+    );
+    ui.editions.print(after.current_card, reports);
     if name.ends_with(":kidnap:roll") || name.ends_with(":attack:roll") {
         // The result is saved; the tray shows it from this frame's clock
         // (die::present), and the notice names it once the die lands.

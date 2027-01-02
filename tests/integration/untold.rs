@@ -51,7 +51,7 @@ impl Table {
             self.told.extend(self.untold.decided(
                 &seen,
                 choice.owner,
-                |told| reports.since(told),
+                |revision| reports.since(revision),
                 self.plays,
             ));
         }
@@ -63,7 +63,7 @@ impl Table {
         let reports = &self.reports;
         self.told.extend(
             self.untold
-                .seated(&seen, |told| reports.since(told), self.plays),
+                .seated(&seen, |revision| reports.since(revision), self.plays),
         );
     }
     /// What the human was told since the last take.
