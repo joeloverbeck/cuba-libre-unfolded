@@ -299,7 +299,7 @@ fn choice_panel_briefing_and_space_reason_invariants_hold_across_explored_states
             };
             // A transfer's row names both pieces and the Cash, so no two read alike without
             // the briefing (#824).
-            let said = if crate::game::cash_transfer::is_transfer(c.action()) {
+            let said = if c.cash_transfer.is_some() {
                 ""
             } else {
                 c.explanation.as_str()
@@ -3345,7 +3345,7 @@ fn drawn_results_are_what_changed_on_the_board() {
                 attacked.1.retain(|_, n| *n != 0);
             }
             // A Cash transfer is no part of what is done: only its commit lists it.
-            let transfers = action.starts_with("cash-transfer:");
+            let transfers = commit.cash_transfer.is_some();
             if !transfers {
                 for (key, n) in &change {
                     *asked.entry(key.clone()).or_default() += n;

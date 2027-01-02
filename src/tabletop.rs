@@ -1646,7 +1646,10 @@ fn notice(previous: &Observation, after: &Observation, owner: Faction, name: &st
             .find(|s| s.id == id)
             .map_or(id.to_owned(), |s| s.name.clone())
     };
-    if let Some(cash) = crate::game::cash_transfer::notice(previous, action) {
+    if let Some(cash) = choice
+        .and_then(|c| c.cash_transfer.as_ref())
+        .and_then(crate::CashTransferOffer::notice)
+    {
         return cash;
     }
     // What a Pass leads to: the card's end or the next faction's decision.

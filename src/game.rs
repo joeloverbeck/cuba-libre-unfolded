@@ -10,9 +10,9 @@ pub use bribe::{BribeEffect, BribeView, BribedPieces};
 mod activation;
 mod cards;
 pub(crate) mod cash;
-pub(crate) mod cash_transfer;
-pub use cash_transfer::CashTransfer;
+mod cash_transfer;
 pub(crate) use cash_transfer::transferred_cash;
+pub use cash_transfer::{CashTransfer, CashTransferOffer, CashTransferOutcome};
 mod committed;
 pub(crate) use committed::CommittedStep;
 mod construct;
@@ -1486,9 +1486,6 @@ pub struct Observation {
     /// A faction's Launder, from its opening until the card turns (R 2.3.6, #806, #807).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launder: Option<LaunderView>,
-    /// The space whose Cash no transfer changes now, for the table.
-    #[serde(skip)]
-    pub paused_cash: Option<String>,
     /// What Government's Operation in progress costs per payment, 0 when it is free, for the
     /// table.
     #[serde(skip)]
@@ -1803,6 +1800,9 @@ pub struct Choice {
     /// The enemy piece that a choice of Attack, Ambush or Assassinate removes, or refuses to.
     #[serde(skip)]
     pub enemy: Option<EnemyPiece>,
+    /// The voluntary Cash transfer that this choice offers or refuses (R 4.5.2, #918).
+    #[serde(skip)]
+    pub cash_transfer: Option<CashTransferOffer>,
 }
 impl Choice {
     /// This choice for the pieces that `words` tell from others of their kind.
@@ -2432,7 +2432,6 @@ impl Game {
             cash_question: self.cash_question_view(),
             finished_operation: self.finished_operation_view(),
             launder: self.launder_view(),
-            paused_cash: self.paused_by_cash().map(str::to_owned),
             operation_cost: self.operation_cost(),
             removal: self.removal.clone(),
             effected: if let Some(operation) = self
@@ -3785,6 +3784,7 @@ impl Game {
             rule_notes: vec![],
             pick: None,
             enemy: None,
+            cash_transfer: None,
         }
     }
 }

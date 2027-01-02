@@ -301,9 +301,9 @@ pub(super) struct State {
     pub pinned: Option<String>,
     /// The control that has keyboard focus, by its seat name.
     pub focus: Option<String>,
-    /// How many Cash markers each giving holder sends on the panel (#801), by holder action
-    /// prefix (`cash-transfer:<space>:<holder>`). Missing entries use the holder's maximum offered
-    /// amount.
+    /// How many Cash markers each giving holder sends on the panel (#801), keyed by the rules
+    /// authority's opaque holder handle (`CashTransferOffer::holder_id`). Missing entries use the
+    /// holder's maximum offered amount.
     pub cash_send: std::collections::BTreeMap<String, u8>,
     /// The page of a March's, Garrison's or Sweep's plan.
     pub planned: planned::State,
@@ -330,7 +330,12 @@ impl State {
     /// stays (#197, correction 2), except a planned group when the plan changed or a Cash
     /// transfer no longer offered. When the human decides (the agent made an out-of-turn Cash
     /// transfer), any pin no longer offered goes.
-    pub fn agent_decided(&mut self, after: &Observation, human_decides: bool) {
+    pub fn agent_decided(
+        &mut self,
+        before: &Observation,
+        after: &Observation,
+        human_decides: bool,
+    ) {
         self.done = 0;
         if !has_activity_gate(after) {
             self.activity_menu = false;
@@ -339,17 +344,23 @@ impl State {
         if self.planned.decided(after) && self.pinned.as_deref().is_some_and(planned::removes) {
             self.pinned = None;
         }
+        let pinned_was_transfer = |act: &str| {
+            before
+                .choices
+                .iter()
+                .any(|c| c.action() == act && c.cash_transfer.is_some())
+        };
         if self.pinned.as_deref().is_some_and(|act| {
-            (human_decides || crate::game::cash_transfer::is_transfer(act))
+            (human_decides || pinned_was_transfer(act))
                 && after.choices.iter().all(|c| c.action() != act)
         }) {
             self.pinned = None;
         }
         self.cash_send.retain(|holder, _| {
             after.choices.iter().any(|c| {
-                c.action()
-                    .strip_prefix(holder.as_str())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(":to:"))
+                c.cash_transfer
+                    .as_ref()
+                    .is_some_and(|offer| offer.holder_id == *holder)
             })
         });
     }
@@ -644,9 +655,8 @@ fn commit(view: &Observation, ui: &Interface) -> Commit {
                 "event:unshaded" => "Choose unshaded Event".into(),
                 crate::game::EVENT => "Choose Event".into(),
                 act if planned::removes(act) => "Remove plan".into(),
-                act if crate::game::cash_transfer::is_transfer(act) => {
-                    crate::game::transferred_cash(&view.spaces, act)
-                        .map_or_else(|| c.label.clone(), |transfer| transfer.commit_words())
+                _ if let Some(offer) = c.cash_transfer.as_ref() => {
+                    offer.commit_words().unwrap_or_else(|| c.label.clone())
                 }
                 act if act.starts_with("profit:unselect:")
                     || act.starts_with("fangio:shaded:unselect:") =>
@@ -781,7 +791,7 @@ pub(super) fn panel_options<'a>(
         })
     };
     view.choices.iter().filter(move |choice| {
-        if crate::game::cash_transfer::is_transfer(choice.action()) {
+        if choice.cash_transfer.is_some() {
             return !modal && played[choice.owner.index()];
         }
         // The asker's row stands above the asked faction's ([`pending_withdrawal`]).
@@ -1182,7 +1192,7 @@ fn sectioned_options(view: &Observation) -> Option<Sectioned<'_>> {
         let act = choice.action();
         choice.site.is_none()
             && !planned::removes(act)
-            && !crate::game::cash_transfer::is_transfer(act)
+            && choice.cash_transfer.is_none()
             && choice.enemy.is_none()
     }) {
         let act = choice.action();
@@ -1625,9 +1635,7 @@ fn rows_from<'a>(
     panel_options(view, ui)
         .filter(|choice| {
             let act = choice.action();
-            !planned::removes(act)
-                && !crate::game::cash_transfer::is_transfer(act)
-                && choice.enemy.is_none()
+            !planned::removes(act) && choice.cash_transfer.is_none() && choice.enemy.is_none()
         })
         .zip(tops)
 }
@@ -4460,7 +4468,7 @@ fn unavailable(view: &Observation, choice: &Choice) -> String {
         return "Profit is unavailable now".into();
     }
     // The label names the owner and the space, too long for the button.
-    if crate::game::cash_transfer::is_transfer(act) {
+    if choice.cash_transfer.is_some() {
         return "Cash transfer is unavailable".into();
     }
     // Only their cost refuses these, with no giver who could cover it.
@@ -4495,7 +4503,7 @@ pub(super) fn options_without_a_row(view: &Observation) -> Vec<&str> {
     panel_options(view, &ui)
         .filter(|choice| {
             let act = choice.action();
-            if planned::removes(act) || crate::game::cash_transfer::is_transfer(act) {
+            if planned::removes(act) || choice.cash_transfer.is_some() {
                 let mut in_lists = groups().map(|group| group.choice).chain(lines());
                 in_lists.all(|listed| listed.id != choice.id)
             } else {
@@ -4769,7 +4777,7 @@ fn is_known_non_operation_menu_choice(choice: &Choice) -> bool {
     Faction::from_pass_action(act).is_some()
         || act.starts_with("event:")
         || act == "event"
-        || crate::game::cash_transfer::is_transfer(act)
+        || choice.cash_transfer.is_some()
         || choice.accompanies.is_some()
         || choice.label.ends_with(" · Special Activity")
 }
@@ -5174,9 +5182,7 @@ fn side_decisions(faction: Faction) -> &'static str {
 fn strip_hint(view: &Observation, ui: &Interface, faction: Faction) -> Option<String> {
     let mut options = panel_options(view, ui).peekable();
     options.peek()?;
-    let own_cash = |choice: &Choice| {
-        crate::game::cash_transfer::is_transfer(choice.action()) && ui.can_confirm(choice)
-    };
+    let own_cash = |choice: &Choice| choice.cash_transfer.is_some() && ui.can_confirm(choice);
     Some(if options.any(own_cash) {
         format!(
             "{}'s seat decides. You may transfer your own Cash.",
@@ -6997,7 +7003,8 @@ mod tests {
         let mut ui = Interface::default();
         ui.seats[Faction::M26.index()] = crate::faction_seats::SeatState::Thinking;
         activate(&mut ui, &Action::Pin("kidnap:cancel".into()));
-        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        ui.choice
+            .agent_decided(&after, &after, ui.plays(after.owner));
         assert_eq!(ui.choice.pinned.as_deref(), Some("kidnap:cancel"));
         assert!(opened(&game, &ui, false));
         ui.choice.decided(&after);
@@ -7053,7 +7060,8 @@ mod tests {
             &Action::Pin("bribe:drop:flip:havana:directorio-underground:cash:2".into()),
         );
         // Directorio's agent transfers 1 of its 2 Cash out of turn while Syndicate decides.
-        let rev = game.observe().revision;
+        let before = game.observe();
+        let rev = before.revision;
         game.submit(
             Faction::Directorio,
             rev,
@@ -7064,12 +7072,14 @@ mod tests {
         .unwrap();
         let after = game.observe();
         assert_eq!(after.owner, Faction::Syndicate);
-        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        ui.choice
+            .agent_decided(&before, &after, ui.plays(after.owner));
         assert_eq!(ui.choice.pinned, None);
 
         // Pin a choice that stays offered (`bribe:commit`), then Directorio moves its last Cash.
         activate(&mut ui, &Action::Pin("bribe:commit".into()));
-        let rev = after.revision;
+        let before = after;
+        let rev = before.revision;
         game.submit(
             Faction::Directorio,
             rev,
@@ -7077,8 +7087,135 @@ mod tests {
         )
         .unwrap();
         let after = game.observe();
-        ui.choice.agent_decided(&after, ui.plays(after.owner));
+        ui.choice
+            .agent_decided(&before, &after, ui.plays(after.owner));
         assert_eq!(ui.choice.pinned.as_deref(), Some("bribe:commit"));
+    }
+
+    /// #918: while an agent decides, an action that pauses a space clears the human's vanished
+    /// Cash-transfer pin and drops its stale `cash_send` entry, while preserving a surviving
+    /// holder's `cash_send`, a surviving Cash-transfer pin, and a non-transfer pin.
+    #[test]
+    fn an_agents_decision_clears_a_vanished_cash_transfer_pin_and_stale_amount_while_keeping_live_ones()
+     {
+        use crate::{CashHolder, Group, Kind, Start, State as PieceState};
+        let mut start = Start {
+            current_card: 7,
+            draw_deck: vec![45],
+            resources: [20; 4],
+            ..Start::standard(1)
+        };
+        for (id, pieces, held) in [
+            (
+                "havana",
+                &[
+                    (Faction::Government, Kind::Police, PieceState::Ordinary),
+                    (
+                        Faction::Directorio,
+                        Kind::Guerrilla,
+                        PieceState::Underground,
+                    ),
+                ][..],
+                &[
+                    ((Faction::Government, Kind::Police, PieceState::Ordinary), 1),
+                    (
+                        (
+                            Faction::Directorio,
+                            Kind::Guerrilla,
+                            PieceState::Underground,
+                        ),
+                        2,
+                    ),
+                ][..],
+            ),
+            (
+                "santiago",
+                &[
+                    (
+                        Faction::Directorio,
+                        Kind::Guerrilla,
+                        PieceState::Underground,
+                    ),
+                    (Faction::Government, Kind::Troops, PieceState::Ordinary),
+                ][..],
+                &[(
+                    (
+                        Faction::Directorio,
+                        Kind::Guerrilla,
+                        PieceState::Underground,
+                    ),
+                    1,
+                )][..],
+            ),
+        ] {
+            let space = start.spaces.iter_mut().find(|s| s.id == id).unwrap();
+            space
+                .pieces
+                .retain(|g| matches!(g.kind, Kind::Base | Kind::Casino));
+            for &(faction, kind, state) in pieces {
+                space.pieces.push(Group {
+                    faction,
+                    kind,
+                    state,
+                    count: 1,
+                });
+            }
+            for &((faction, kind, state), cash) in held {
+                space.cash.push(CashHolder {
+                    faction,
+                    kind,
+                    state,
+                    cash,
+                });
+            }
+        }
+        let mut game = start.game().unwrap();
+        for action in [
+            "government:assault",
+            "assault:camaguey-city:none",
+            "launder",
+        ] {
+            decide(&mut game, action);
+        }
+        let before = game.observe();
+        assert_eq!(before.owner, Faction::Government);
+
+        let havana_holder = "cash-transfer:havana:directorio:underground:1";
+        let santiago_holder = "cash-transfer:santiago:directorio:underground:1";
+        let havana_pin = format!("{havana_holder}:to:government:police:1:amount:1");
+        let santiago_pin = format!("{santiago_holder}:to:government:troops");
+        assert!(before.choices.iter().any(|c| c.action() == havana_pin));
+        assert!(before.choices.iter().any(|c| c.action() == santiago_pin));
+
+        // Government (agent) chooses its Havana Cash marker for Launder -> Havana pauses while
+        // Government still decides which free Limited Operation to take (`human_decides == false`).
+        decide(&mut game, "launder:cash:havana:government:police:1");
+        let after = game.observe();
+        assert_eq!(after.owner, Faction::Government);
+
+        // 1. Pinned vanished Havana Cash transfer clears, Havana cash_send drops, Santiago stays.
+        let mut ui = Interface::default();
+        ui.seats[Faction::Government.index()] = crate::faction_seats::SeatState::Thinking;
+        ui.choice.cash_send.insert(havana_holder.into(), 1);
+        ui.choice.cash_send.insert(santiago_holder.into(), 1);
+        activate(&mut ui, &Action::Pin(havana_pin));
+        ui.choice
+            .agent_decided(&before, &after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned, None);
+        assert_eq!(ui.choice.cash_send.get(havana_holder), None);
+        assert_eq!(ui.choice.cash_send.get(santiago_holder), Some(&1));
+
+        // 2. A surviving Cash-transfer pin in Santiago stays pinned while the agent decides.
+        activate(&mut ui, &Action::Pin(santiago_pin.clone()));
+        ui.choice
+            .agent_decided(&before, &after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned.as_deref(), Some(santiago_pin.as_str()));
+
+        // 3. A non-transfer pin that vanished during the agent's turn stays pinned (#197 corr. 2).
+        ui.choice.pinned = Some("launder:back".into());
+        ui.choice
+            .agent_decided(&before, &after, ui.plays(after.owner));
+        assert_eq!(ui.choice.pinned.as_deref(), Some("launder:back"));
     }
 
     /// #803: when a Cash transfer lands on a cube in Muscle's selected origin, Muscle drops that
